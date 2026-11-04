@@ -118,7 +118,7 @@ describe("config", () => {
     expect(config.multimodalSinglePutMaxBytes).toBe(256 * 1024 * 1024);
     expect(config.multimodalMultipartPartBytes).toBe(64 * 1024 * 1024);
     expect(config.mediaUploadTokenSecret).toBe("");
-    expect(config.multimodalPipelineRunnerEnabled).toBe(false);
+    expect(config.multimodalPipelineRunnerEnabled).toBe(true);
     expect(config.multimodalPipelineRunnerPollIntervalMs).toBe(15000);
     expect(config.multimodalPipelineRunnerBatchLimit).toBe(8);
     expect(config.multimodalPipelineRunnerConcurrency).toBe(2);

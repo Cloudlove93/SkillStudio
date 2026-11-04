@@ -729,3 +729,55 @@ describe('guided creation persistence and retry', () => {
     expect(db.sessions[0].skill_version_id).toBeNull();
   });
 });
+
+describe('guided creation mode isolation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
+  });
+
+  const normalize = (value: unknown) => String(value).replace(/\s+/g, ' ');
+
+  it('scopes read paths to guided sessions', async () => {
+    await expect(
+      getGuidedCreationDetail({ auth_user_id: 'owner-1', session_id: '83' }),
+    ).rejects.toMatchObject({ code: 'GUIDED_SESSION_NOT_FOUND' });
+    expect(normalize(mocks.query.mock.calls[0][0])).toContain(
+      "creation_mode = 'guided'",
+    );
+
+    mocks.query.mockClear();
+    mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
+    await listGuidedCreations({ auth_user_id: 'owner-1' });
+    expect(normalize(mocks.query.mock.calls.at(-1)?.[0])).toContain(
+      "creation_mode = 'guided'",
+    );
+  });
+
+  it('scopes write paths to guided sessions', async () => {
+    await expect(
+      renameGuidedCreation({
+        auth_user_id: 'owner-1',
+        session_id: '83',
+        revision_no: 1,
+        display_name: '重命名',
+      }),
+    ).rejects.toMatchObject({ code: 'SESSION_REVISION_CONFLICT' });
+    expect(normalize(mocks.query.mock.calls[0][0])).toContain(
+      "creation_mode = 'guided'",
+    );
+
+    mocks.query.mockClear();
+    mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
+    await expect(
+      deleteGuidedCreation({
+        auth_user_id: 'owner-1',
+        session_id: '83',
+        revision_no: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'SESSION_REVISION_CONFLICT' });
+    expect(normalize(mocks.query.mock.calls[0][0])).toContain(
+      "creation_mode = 'guided'",
+    );
+  });
+});

@@ -28,8 +28,9 @@ describe('multimodal local deployment contract', () => {
     expect(
       compose.match(/educlaw-server:\s*\r?\n\s*condition: service_healthy/g),
     ).toHaveLength(3);
-    expect(compose).toContain('mc mb --ignore-existing');
-    expect(compose).toContain('MINIO_API_CORS_ALLOW_ORIGIN=${APP_ORIGIN:-http://eduskill.localhost}');
+    expect(compose).toContain('ghcr.io/chrislusf/seaweedfs:4.51');
+    expect(compose).toMatch(/-bucket=\$\{OBJECT_STORAGE_BUCKET:-educlaw-media\}/);
+    expect(compose).toContain('-s3.allowedOrigins=${APP_ORIGIN:-http://app.localhost}');
     expect(compose).not.toContain('mc cors set');
     expect(compose).toContain('educlaw-media-quality-worker:');
     expect(compose).toContain('educlaw-media-distillation-worker:');
@@ -41,9 +42,9 @@ describe('multimodal local deployment contract', () => {
     expect(workerDockerfile).toContain('ffmpeg');
     expect(workerDockerfile).toContain('asr-local');
     expect(workerProject).toContain('flatbuffers==25.9.23');
-    expect(serverDockerfile).toContain('FROM node:22-slim');
-    expect(serverDockerfile).not.toContain('FROM node:20-slim');
-    expect(webDockerfile).toContain('FROM node:22-slim');
+    expect(serverDockerfile).toMatch(/FROM \S*node:22-slim/);
+    expect(serverDockerfile).not.toMatch(/FROM \S*node:20-slim/);
+    expect(webDockerfile).toMatch(/FROM \S*node:22-slim/);
   });
 
   it('documents every server/worker storage and recovery setting without real secrets', () => {

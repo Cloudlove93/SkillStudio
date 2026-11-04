@@ -1068,7 +1068,8 @@ export async function getGuidedCreationDetail(input: {
   const sessionResult = await query<Record<string, unknown>>(
     `select *
        from skill_guided_creation_sessions
-      where id = $1 and user_id = $2 and deleted_at is null`,
+      where id = $1 and user_id = $2 and deleted_at is null
+        and creation_mode = 'guided'`,
     [input.session_id, input.auth_user_id],
   );
   const row = sessionResult.rows[0];
@@ -1085,6 +1086,7 @@ export async function getGuidedCreationDetail(input: {
        join skill_guided_creation_sessions s on s.id = m.session_id
       where m.session_id = $1 and s.user_id = $2
         and s.deleted_at is null
+        and s.creation_mode = 'guided'
       order by m.message_no asc`,
     [input.session_id, input.auth_user_id],
   );
@@ -1102,7 +1104,7 @@ export async function listGuidedCreations(input: {
     Math.max(1, Math.trunc(input.limit ?? DEFAULT_LIST_LIMIT)),
   );
   const values: unknown[] = [input.auth_user_id];
-  const where = ['user_id = $1', 'deleted_at is null'];
+  const where = ['user_id = $1', 'deleted_at is null', "creation_mode = 'guided'"];
   if (input.status?.length) {
     values.push(input.status);
     where.push(`status = any($${values.length}::text[])`);
@@ -1155,7 +1157,8 @@ export async function renameGuidedCreation(input: {
         and user_id = $2
         and revision_no = $3
         and deleted_at is null
-        and status <> 'finalizing'`,
+        and status <> 'finalizing'
+        and creation_mode = 'guided'`,
     [
       input.session_id,
       input.auth_user_id,
@@ -1192,6 +1195,7 @@ export async function deleteGuidedCreation(input: {
         and revision_no = $3
         and deleted_at is null
         and status <> 'finalizing'
+        and creation_mode = 'guided'
       returning id, deleted_at`,
     [input.session_id, input.auth_user_id, input.revision_no],
   );
@@ -1769,6 +1773,7 @@ export async function processGuidedCreationMessage(input: {
               and user_id = $2
               and revision_no = $3
               and status = 'collecting'
+              and creation_mode = 'guided'
               and updated_at < now() - interval '2 minutes'`
         : `update skill_guided_creation_sessions
               set status = 'collecting',
@@ -1777,7 +1782,8 @@ export async function processGuidedCreationMessage(input: {
             where id = $1
               and user_id = $2
               and revision_no = $3
-              and status = 'failed'`,
+              and status = 'failed'
+              and creation_mode = 'guided'`,
       [input.session_id, input.auth_user_id, session.revision_no],
     );
     if (reclaimed.rowCount !== 1) {
@@ -2043,8 +2049,8 @@ export async function startGuidedCreation(input: {
   const clientMessageId = normalizeClientMessageId(input.client_message_id);
   const result = await query<Record<string, unknown>>(
     `insert into skill_guided_creation_sessions (
-       user_id, model, documents_json, start_client_message_id, flow_version, draft_json
-     ) values ($1, $2, $3::jsonb, $4, 3, $5::jsonb)
+       user_id, model, documents_json, start_client_message_id, flow_version, draft_json, creation_mode
+     ) values ($1, $2, $3::jsonb, $4, 3, $5::jsonb, 'guided')
      on conflict (user_id, start_client_message_id)
        where start_client_message_id is not null
      do nothing
@@ -2097,6 +2103,7 @@ export async function cancelGuidedCreation(input: {
       where id = $1
         and user_id = $2
         and revision_no = $3
+        and creation_mode = 'guided'
         and status in ('collecting', 'ready_for_confirmation', 'failed')`,
     [input.session_id, input.auth_user_id, input.revision_no],
   );
@@ -2376,6 +2383,7 @@ export async function confirmGuidedCreation(input: {
       where id = $1
         and user_id = $2
         and revision_no = $3
+        and creation_mode = 'guided'
         and (
           status in ('ready_for_confirmation', 'failed')
           or (status = 'finalizing' and updated_at < now() - interval '10 minutes')

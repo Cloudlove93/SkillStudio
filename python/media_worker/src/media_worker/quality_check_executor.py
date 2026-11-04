@@ -61,8 +61,24 @@ def _required_object(value: Any, field_name: str) -> dict[str, object]:
     return dict(value)
 
 
+_CONTENT_TYPE_ALIASES = {
+    "audio/x-m4a": "audio/mp4",
+    "audio/m4a": "audio/mp4",
+    "audio/mp4a-latm": "audio/mp4",
+    "audio/x-wav": "audio/wav",
+    "audio/wave": "audio/wav",
+    "audio/vnd.wave": "audio/wav",
+    "audio/mp3": "audio/mpeg",
+    "application/ogg": "audio/ogg",
+    "video/quicktime": "video/mp4",
+    "video/x-m4v": "video/mp4",
+    "video/m4v": "video/mp4",
+}
+
+
 def _normalize_content_type(value: str) -> str:
-    return value.split(";", 1)[0].strip().lower()
+    normalized = value.split(";", 1)[0].strip().lower()
+    return _CONTENT_TYPE_ALIASES.get(normalized, normalized)
 
 
 @dataclass(frozen=True)

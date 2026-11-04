@@ -628,6 +628,93 @@ def test_rejects_content_type_mismatch_as_non_retryable(httpx_mock) -> None:
     assert error_info.value.retryable is False
 
 
+def test_accepts_m4a_content_type_alias_for_audio_mp4(httpx_mock) -> None:
+    source_bytes = b"fake-m4a-content"
+    httpx_mock.add_response(
+        method="GET",
+        url="https://signed.example/source",
+        content=source_bytes,
+        headers={"Content-Type": "audio/x-m4a"},
+    )
+    httpx_mock.add_response(
+        method="PUT",
+        url="https://signed.example/manifest",
+        status_code=200,
+    )
+    adapter = StubAdapter(StubProbeResult())
+    adapter.probe_result.format_name = "mov,mp4,m4a,3gp,3g2,mj2"
+    executor = QualityCheckExecutor(
+        ffprobe_adapter_factory=lambda workspace_root: adapter,
+    )
+    claim = make_claim(media_kind="audio")
+    claim["inputManifest"] = {
+        **claim["inputManifest"],
+        "objectKey": "skill-sessions/88/source/source.m4a",
+        "fileName": "source.m4a",
+        "expectedSizeBytes": len(source_bytes),
+        "expectedContentType": "audio/mp4",
+    }
+    claim["runtimeGrants"]["sourceRead"]["objectKey"] = "skill-sessions/88/source/source.m4a"
+
+    result = executor.run(claim)
+
+    assert result.output_manifest["sourceAsset"]["mimeType"] == "audio/mp4"
+
+
+def test_accepts_quicktime_content_type_alias_for_video_mp4(httpx_mock) -> None:
+    source_bytes = b"fake-mp4-content"
+    httpx_mock.add_response(
+        method="GET",
+        url="https://signed.example/source",
+        content=source_bytes,
+        headers={"Content-Type": "video/quicktime"},
+    )
+    httpx_mock.add_response(
+        method="PUT",
+        url="https://signed.example/manifest",
+        status_code=200,
+    )
+    adapter = StubAdapter(StubProbeResult())
+    adapter.probe_result.has_audio = True
+    adapter.probe_result.has_video = True
+    adapter.probe_result.format_name = "mov,mp4,m4a,3gp,3g2,mj2"
+    adapter.probe_result.streams = [
+        {
+            "index": 0,
+            "codecType": "video",
+            "codecName": "h264",
+            "durationMs": 5000,
+            "timeBase": "1/1000",
+            "disposition": {"default": True, "attachedPic": False},
+            "video": {"width": 1920, "height": 1080, "avgFrameRate": 30.0},
+        },
+        {
+            "index": 1,
+            "codecType": "audio",
+            "codecName": "aac",
+            "durationMs": 5000,
+            "timeBase": "1/48000",
+            "disposition": {"default": True, "attachedPic": False},
+            "audio": {"sampleRate": 48000, "channels": 2, "channelLayout": "stereo"},
+        },
+    ]
+    adapter.probe_result.primary_audio_stream_index = 1
+    adapter.probe_result.primary_video_stream_index = 0
+    executor = QualityCheckExecutor(
+        ffprobe_adapter_factory=lambda workspace_root: adapter,
+    )
+    claim = make_claim(media_kind="video")
+    claim["inputManifest"] = {
+        **claim["inputManifest"],
+        "expectedSizeBytes": len(source_bytes),
+        "expectedContentType": "video/mp4",
+    }
+
+    result = executor.run(claim)
+
+    assert result.output_manifest["sourceAsset"]["mimeType"] == "video/mp4"
+
+
 def test_rejects_video_manifest_when_probe_reports_audio_only_content(httpx_mock) -> None:
     httpx_mock.add_response(
         method="GET",

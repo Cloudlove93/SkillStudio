@@ -168,7 +168,7 @@ export const config = {
   mediaUploadTokenSecret,
   multimodalPipelineRunnerEnabled: readBoolean(
     "MULTIMODAL_PIPELINE_RUNNER_ENABLED",
-    false,
+    true,
   ),
   multimodalPipelineRunnerPollIntervalMs: readBoundedInteger(
     "MULTIMODAL_PIPELINE_RUNNER_POLL_INTERVAL_MS",

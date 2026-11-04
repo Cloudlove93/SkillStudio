@@ -9,6 +9,7 @@ import ipaddr from 'ipaddr.js';
 import { config } from '../config.js';
 import { readObjectStorageConfig } from '../config/object-storage-config.js';
 import { GuidedCreationError } from './guided-creation-service.js';
+import { normalizeMediaContentType } from './media-quality-check-contract.js';
 import {
   createMultimodalGuidedCreationService,
   type PersistedMediaQualityCheckReceipt,
@@ -459,7 +460,7 @@ function assertServerPendingUploadMatchesRemote(
 }
 
 function normalizeMediaType(value: string): string {
-  return value.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return normalizeMediaContentType(value.trim().toLowerCase());
 }
 
 function parseAndValidateUrl(value: string): URL {
@@ -560,7 +561,7 @@ function normalizeRemoteContentType(value: string | undefined): string {
   ) {
     fail('UNSUPPORTED_MEDIA_TYPE', '远程地址不是可直接下载的音视频媒体', 422);
   }
-  return normalized;
+  return normalizeMediaContentType(normalized);
 }
 
 function normalizeRemoteContentLength(

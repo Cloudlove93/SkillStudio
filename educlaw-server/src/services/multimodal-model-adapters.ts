@@ -1224,6 +1224,7 @@ export function createProductionMultimodalModelAdapters(options?: {
               'Never invent numeric thresholds for stopCriteria, completionCriteria or boundaries. A stop or completion rule may only reuse a condition quoted in sourceFacts; otherwise describe the signal qualitatively without a count, streak or round limit.',
               'Write every source-case quantity, threshold and count as a {参数名} placeholder in description, mechanism, futureApplicability and every execution field except execution.input; declare each parameter with its source value in execution.input. A bare source-case number in those fields fails the build.',
               'sourceEvidenceIds must bind to readable evidence. Frames with empty visualObservation.visibleText or unresolved uncertainties cannot support a confirmed source example; leave uncertain material as a draft rather than inventing it.',
+              'Evidence IDs are scoped per candidate: evidenceIds and sourceEvidenceIds of each skill may only contain IDs from that same candidate\'s evidenceIds. Never borrow evidence from another candidate, and keep sourceEvidenceIds as a subset of evidenceIds. Every sourceFacts.evidenceId must appear in sourceEvidenceIds.',
             ].join('\n'),
             MULTIMODAL_PROMPT_VERSIONS.ria,
           );
@@ -1363,19 +1364,40 @@ export function createProductionMultimodalModelAdapters(options?: {
                 true,
               );
               const candidateEvidenceIds = new Set(candidate.evidenceIds);
-              if (
-                evidenceIds.some(
-                  (evidenceId) => !candidateEvidenceIds.has(evidenceId),
-                ) ||
-                sourceEvidenceIds.some(
-                  (evidenceId) =>
-                    !candidateEvidenceIds.has(evidenceId) ||
-                    !evidenceIds.includes(evidenceId),
-                )
-              ) {
+              const allowedEvidenceIds = evidenceIds.filter((evidenceId) =>
+                candidateEvidenceIds.has(evidenceId),
+              );
+              const allowedSourceEvidenceIds = sourceEvidenceIds.filter(
+                (evidenceId) =>
+                  candidateEvidenceIds.has(evidenceId) &&
+                  allowedEvidenceIds.includes(evidenceId),
+              );
+              if (allowedEvidenceIds.length === 0) {
                 fail(
                   `RIA contract skill ${candidateId} cites evidence outside its candidate evidenceIds`,
                 );
+              }
+              if (allowedSourceEvidenceIds.length === 0) {
+                fail(
+                  `RIA contract skill ${candidateId} cites source evidence outside its candidate evidenceIds`,
+                );
+              }
+              if (
+                allowedEvidenceIds.length !== evidenceIds.length ||
+                allowedSourceEvidenceIds.length !== sourceEvidenceIds.length
+              ) {
+                getLogger({ component: 'multimodal-model-adapters' }).warn({
+                  event: 'multimodal.ria.evidence_pruned',
+                  candidateId,
+                  droppedEvidenceIds: evidenceIds.filter(
+                    (evidenceId) => !candidateEvidenceIds.has(evidenceId),
+                  ),
+                  droppedSourceEvidenceIds: sourceEvidenceIds.filter(
+                    (evidenceId) =>
+                      !candidateEvidenceIds.has(evidenceId) ||
+                      !allowedEvidenceIds.includes(evidenceId),
+                  ),
+                });
               }
               const sourceFactItems = readDenseArray(
                 record.sourceFacts,
@@ -1386,8 +1408,8 @@ export function createProductionMultimodalModelAdapters(options?: {
                   `RIA contract skill ${candidateId} must provide at least one sourceFacts quote`,
                 );
               }
-              const sourceFacts = sourceFactItems.map(
-                (fact, factIndex): RiaSourceFact => {
+              const sourceFacts = sourceFactItems
+                .map((fact, factIndex): RiaSourceFact | null => {
                   const factPath = `skills[${index}].sourceFacts[${factIndex}]`;
                   const factRecord = readRecord(fact);
                   ensureExactKeys(factRecord, ['evidenceId', 'quote']);
@@ -1396,10 +1418,8 @@ export function createProductionMultimodalModelAdapters(options?: {
                     `${factPath}.evidenceId`,
                     128,
                   );
-                  if (!sourceEvidenceIds.includes(evidenceId)) {
-                    fail(
-                      `RIA contract ${factPath}.evidenceId must belong to sourceEvidenceIds`,
-                    );
+                  if (!allowedSourceEvidenceIds.includes(evidenceId)) {
+                    return null;
                   }
                   return {
                     evidenceId,
@@ -1409,8 +1429,13 @@ export function createProductionMultimodalModelAdapters(options?: {
                       MAX_SOURCE_QUOTE,
                     ),
                   };
-                },
-              );
+                })
+                .filter((fact): fact is RiaSourceFact => fact !== null);
+              if (sourceFacts.length === 0) {
+                fail(
+                  `RIA contract skill ${candidateId} has no sourceFacts quote backed by its candidate evidenceIds`,
+                );
+              }
               const execution = readRecord(record.execution);
               ensureExactKeys(execution, [
                 'input',
@@ -1466,7 +1491,7 @@ export function createProductionMultimodalModelAdapters(options?: {
                   `skills[${index}].description`,
                   MAX_SHORT_TEXT,
                 ),
-                sourceEvidenceIds,
+                sourceEvidenceIds: allowedSourceEvidenceIds,
                 sourceFacts,
                 mechanism: readRiaString(
                   record.mechanism,
@@ -1530,7 +1555,7 @@ export function createProductionMultimodalModelAdapters(options?: {
                     MAX_BOUNDARY_ITEMS,
                   ),
                 },
-                evidenceIds,
+                evidenceIds: allowedEvidenceIds,
                 relations,
                 model: models.ria,
                 promptVersion: MULTIMODAL_PROMPT_VERSIONS.ria,

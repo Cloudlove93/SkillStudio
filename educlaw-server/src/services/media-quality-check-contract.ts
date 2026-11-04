@@ -67,6 +67,25 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 const SAFE_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{1,127}$/;
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
+const MEDIA_CONTENT_TYPE_ALIASES: Record<string, string> = {
+  'audio/x-m4a': 'audio/mp4',
+  'audio/m4a': 'audio/mp4',
+  'audio/mp4a-latm': 'audio/mp4',
+  'audio/x-wav': 'audio/wav',
+  'audio/wave': 'audio/wav',
+  'audio/vnd.wave': 'audio/wav',
+  'audio/mp3': 'audio/mpeg',
+  'application/ogg': 'audio/ogg',
+  'video/quicktime': 'video/mp4',
+  'video/x-m4v': 'video/mp4',
+  'video/m4v': 'video/mp4',
+};
+
+export function normalizeMediaContentType(value: string): string {
+  const normalized = value.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return MEDIA_CONTENT_TYPE_ALIASES[normalized] ?? normalized;
+}
+
 export class ContractValidationError extends Error {
   constructor(
     message: string,
@@ -193,7 +212,9 @@ export function parseQualityCheckInputManifest(
     objectKey: readString(value.objectKey, 'inputManifest.objectKey'),
     fileName: readString(value.fileName, 'inputManifest.fileName'),
     expectedSizeBytes: readInteger(value.expectedSizeBytes, 'inputManifest.expectedSizeBytes'),
-    expectedContentType: readString(value.expectedContentType, 'inputManifest.expectedContentType'),
+    expectedContentType: normalizeMediaContentType(
+      readString(value.expectedContentType, 'inputManifest.expectedContentType'),
+    ),
     uploadMode: readEnum(value.uploadMode, ['single_put', 'multipart'] as const, 'inputManifest.uploadMode'),
   };
 }
@@ -328,7 +349,9 @@ function parseSourceAsset(value: unknown): QualityCheckSourceAsset {
   );
   return {
     objectKey: readString(value.objectKey, 'sourceAsset.objectKey'),
-    mimeType: readString(value.mimeType, 'sourceAsset.mimeType'),
+    mimeType: normalizeMediaContentType(
+      readString(value.mimeType, 'sourceAsset.mimeType'),
+    ),
     sizeBytes: readInteger(value.sizeBytes, 'sourceAsset.sizeBytes'),
     sha256: readSha256(value.sha256, 'sourceAsset.sha256'),
   };
