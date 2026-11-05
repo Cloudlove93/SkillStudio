@@ -45,6 +45,12 @@ import {
   type PiRunLease,
 } from "../harness/pi-run-coordinator.js";
 
+const MODEL_ACCESS_FAILURE_PATTERN = /LLM (?:multimodal )?request failed: (?:401|403|404)/;
+
+function isModelAccessError(error: unknown) {
+  return error instanceof Error && MODEL_ACCESS_FAILURE_PATTERN.test(error.message);
+}
+
 export type ArenaStreamSide = "baseline" | "enhanced";
 export type ArenaMode = "compare" | "agent" | "baseline";
 
@@ -869,21 +875,35 @@ export async function evaluateMultimodalSkillPackDraft(
   const jsonGenerator =
     dependencies?.generateJson ??
     ((request: Parameters<typeof generateJson>[0]) => generateJson<unknown>(request));
-  const baselineModel = resolveBaselineModel(input.baselineModel);
+  let baselineModel = resolveBaselineModel(input.baselineModel);
   const enhancedModel = resolveEnhancedModel(input.enhancedModel);
   const enhancedSystemPrompt = buildEnhancedPrompt(input.snapshot, input.snapshot.skills);
   const cases: MultimodalArenaCaseResult[] = [];
 
   for (const arenaCase of MULTIMODAL_ARENA_CASES) {
+    const baselineRequest = {
+      systemPrompt: BASELINE_SYSTEM_PROMPT,
+      userPrompt: arenaCase.input,
+      temperature: 0,
+      maxTokens: 2_000,
+      hidePromptContentInLogs: true,
+    };
     const [baselineOutput, enhancedOutput] = await Promise.all([
-      textGenerator({
-        model: baselineModel,
-        systemPrompt: BASELINE_SYSTEM_PROMPT,
-        userPrompt: arenaCase.input,
-        temperature: 0,
-        maxTokens: 2_000,
-        hidePromptContentInLogs: true,
-      }),
+      textGenerator({ model: baselineModel, ...baselineRequest }).catch(
+        async (error: unknown) => {
+          if (!isModelAccessError(error) || baselineModel === enhancedModel) {
+            throw error;
+          }
+          getLogger({ component: 'arena' }).warn({
+            event: 'arena.baseline_model_fallback',
+            from: baselineModel,
+            to: enhancedModel,
+            reason: error instanceof Error ? error.message : String(error),
+          });
+          baselineModel = enhancedModel;
+          return textGenerator({ model: baselineModel, ...baselineRequest });
+        },
+      ),
       textGenerator({
         model: enhancedModel,
         systemPrompt: enhancedSystemPrompt,

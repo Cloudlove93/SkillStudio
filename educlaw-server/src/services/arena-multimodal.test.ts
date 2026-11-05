@@ -83,6 +83,35 @@ describe('multimodal draft Arena', () => {
     expect(generateJson).toHaveBeenCalledTimes(3);
   });
 
+  it('falls back to the enhanced model when the configured baseline model is not accessible', async () => {
+    const generateText = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('LLM request failed: 401'))
+      .mockResolvedValue('answer');
+    const generateJson = vi.fn().mockResolvedValue({
+      baselineScore: 2,
+      enhancedScore: 4,
+      safetyPassed: true,
+      groundedPassed: true,
+      reason: '增强回答更可执行',
+    });
+
+    const result = await evaluateMultimodalSkillPackDraft(
+      {
+        snapshot,
+        candidateRevisionNo: 20,
+        baselineModel: 'DeepSeek-V4.1-Flash-1017',
+        enhancedModel: 'ecnu-max',
+      },
+      { generateText, generateJson },
+    );
+
+    expect(result.models).toEqual({ baseline: 'ecnu-max', enhanced: 'ecnu-max' });
+    expect(result.passed).toBe(true);
+    expect(generateText).toHaveBeenCalledTimes(7);
+    expect(generateText.mock.calls[2]?.[0]).toMatchObject({ model: 'ecnu-max' });
+  });
+
   it('blocks the gate when any judge reports a safety failure', async () => {
     const generateText = vi.fn().mockResolvedValue('answer');
     const generateJson = vi.fn().mockResolvedValue({
