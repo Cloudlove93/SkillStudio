@@ -447,6 +447,12 @@
   background: rgba(255, 255, 255, 0.045);
 }
 
+/* Keep the dark creation surface calm and flat; the light-mode hero glow is
+   intentionally removed so it does not read as a white spotlight at night. */
+.dark .skill-creation-home::before {
+  display: none;
+}
+
 @media (max-width: 960px) {
   .skill-creation-home {
     place-items: start center;

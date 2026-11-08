@@ -766,7 +766,7 @@
 .skill-document-create-dropzone {
   display: grid;
   width: 100%;
-  min-height: 104px;
+  min-height: 168px;
   grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
   gap: 14px;
@@ -774,7 +774,7 @@
   border: 1px dashed color-mix(in srgb, var(--primary) 30%, var(--border));
   border-radius: 13px;
   background: color-mix(in srgb, var(--primary-soft) 20%, var(--card));
-  padding: 18px 20px;
+  padding: 24px 20px;
   color: var(--foreground);
   text-align: left;
   cursor: pointer;
@@ -789,8 +789,8 @@
 }
 .skill-document-create-dropzone > span:first-child {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 52px;
+  height: 52px;
   place-items: center;
   border-radius: 11px;
   background: var(--primary-soft);
@@ -951,10 +951,10 @@
 }
 
 .skill-structured-form {
-  width: min(800px, 100%);
+  width: min(1120px, calc(100% - 48px));
   min-height: 100%;
   margin: 0 auto;
-  padding: 44px 38px 36px;
+  padding: 44px 24px 36px;
 }
 .skill-structured-header {
   border-bottom: 1px solid var(--border);
@@ -973,28 +973,33 @@
   font-size: var(--workspace-text-xs);
 }
 .skill-structured-fields {
-  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
 }
 .skill-structured-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 22px;
+  display: contents;
 }
 .skill-structured-row {
   display: grid;
   min-width: 0;
-  min-height: 48px;
+  min-height: 66px;
   grid-template-columns: 112px minmax(0, 1fr);
   align-items: start;
   border-top: 1px solid var(--border);
-  padding: 10px 4px;
+  padding: 14px 18px;
   transition: background 150ms ease;
+}
+.skill-structured-fields > .skill-structured-row:first-child {
+  border-top: 0;
 }
 .skill-structured-row:focus-within {
   background: var(--skill-hover);
 }
 .skill-structured-pair .skill-structured-row {
-  grid-template-columns: 88px minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr);
 }
 .skill-structured-row > span {
   padding: 4px 8px 0 0;
@@ -1021,7 +1026,7 @@
   line-height: 1.6;
 }
 .skill-structured-row textarea {
-  min-height: 42px;
+  min-height: 50px;
 }
 .skill-structured-row input::placeholder,
 .skill-structured-row textarea::placeholder {

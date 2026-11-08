@@ -1350,6 +1350,38 @@
   color: #5ee0a8;
 }
 
+/* Conversation content is centered against the full available canvas when
+   the context panel is collapsed. Keep the rail visible without reserving a
+   second, narrow background strip on the right. */
+.skill-workspace-root:has(.skill-flat-conversation):not(.is-context-open)
+  .workspace-inspector:not(.is-open),
+.skill-workspace-root:has(.skill-conversation-shell):not(.is-context-open)
+  .workspace-inspector:not(.is-open) {
+  flex-basis: 0;
+  width: 0;
+}
+
+.dark .skill-workspace-root:has(.skill-flat-conversation):not(.is-context-open)
+  .workspace-inspector:not(.is-open),
+.dark
+  .skill-workspace-root:has(.skill-conversation-shell):not(.is-context-open)
+  .workspace-inspector:not(.is-open) {
+  background: #0e1016;
+}
+
+/* Match an expanded dark context panel to the deep blue-purple composer card
+   instead of the green-tinted workspace surface. */
+.dark .skill-workspace-root.is-context-open .workspace-inspector,
+.dark .skill-workspace-root.is-context-open .workspace-inspector-panel,
+.dark .skill-workspace-root.is-context-open .workspace-inspector-header,
+.dark .skill-workspace-root .workspace-inspector.is-open,
+.dark .skill-workspace-root .workspace-inspector.is-open .workspace-inspector-panel,
+.dark .skill-workspace-root .workspace-inspector.is-open .workspace-inspector-header {
+  --workspace-surface: var(--card);
+  --workspace-canvas: var(--card);
+  background: var(--card);
+}
+
 .isk-sidebar.is-collapsed .isk-sidebar-nav {
   overflow: visible;
 }
