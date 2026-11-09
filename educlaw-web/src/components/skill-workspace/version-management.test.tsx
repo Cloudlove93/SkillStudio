@@ -99,7 +99,8 @@ it('lets every version become the fixed comparison base', async () => {
 
   await act(async () => buttonInVersionRow(2, '对比')?.click());
   expect(
-    container.querySelector('.skill-version-compare-picker > strong')?.textContent,
+    container.querySelector('.skill-version-compare-picker > strong')
+      ?.textContent,
   ).toBe('v2');
   expect(container.querySelector('select')?.value).toBe('1');
   expect(container.querySelector('option[value="2"]')).toBeNull();
@@ -129,7 +130,8 @@ it('switches the comparison target without changing the selected base', async ()
   });
 
   expect(
-    container.querySelector('.skill-version-compare-picker > strong')?.textContent,
+    container.querySelector('.skill-version-compare-picker > strong')
+      ?.textContent,
   ).toBe('v2');
   expect(select.value).toBe('3');
   expect(container.textContent).toContain('v3');
@@ -149,6 +151,52 @@ it('returns directly to the Skill repository without relying on browser history'
   await click('返回 Skill 仓库');
   expect(onBackToRepository).toHaveBeenCalledOnce();
 });
+
+it('auto-opens the actual current version without guessing from the largest number', async () => {
+  const handled = vi.fn();
+  const onPreviewVersionChange = vi.fn();
+  await render({
+    currentVersionId: '1',
+    autoPreviewCurrentRequestId: 17,
+    onAutoPreviewCurrentHandled: handled,
+    onPreviewVersionChange,
+  });
+
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.querySelector('h3')?.textContent).toBe('Skill · v1');
+  expect(dialog?.textContent).not.toContain('Skill · v2');
+  expect(handled).toHaveBeenCalledWith(17);
+  expect(onPreviewVersionChange).toHaveBeenCalledWith('1');
+
+  await act(async () => {
+    document.body
+      .querySelector<HTMLButtonElement>('[aria-label="关闭 Skill 内容"]')
+      ?.click();
+  });
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  expect(onPreviewVersionChange).toHaveBeenLastCalledWith(null);
+});
+
+it('does not auto-open a preview for the ordinary version management entry', async () => {
+  await render();
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it('shows a clear state instead of an empty dialog when no current version exists', async () => {
+  const handled = vi.fn();
+  await render({
+    currentVersionId: null,
+    autoPreviewCurrentRequestId: 18,
+    onAutoPreviewCurrentHandled: handled,
+  });
+
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    '暂无可预览的使用版本',
+  );
+  expect(handled).toHaveBeenCalledWith(18);
+});
+
 it('rolls back against the package head, not the Skill creation package', async () => {
   await render();
   await click('回退');
@@ -240,7 +288,9 @@ it('opens the fixed SKILL.md snapshot and saves edits as a new version', async (
   expect(dialog?.parentElement).toBe(document.body);
   expect(container.querySelector('[role="dialog"]')).toBeNull();
   expect(dialog?.textContent).toContain('Skill · v2');
-  expect(dialog?.textContent).toContain('当前只展示此固定版本真实保存的 SKILL.md');
+  expect(dialog?.textContent).toContain(
+    '当前只展示此固定版本真实保存的 SKILL.md',
+  );
   await click('编辑 SKILL.md');
   const editor = document.body.querySelector<HTMLTextAreaElement>(
     'textarea[aria-label="SKILL.md 源码"]',

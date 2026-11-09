@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowUp, Check, ChevronDown, ChevronUp, FileText, GitCompare, Loader2, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, ChevronUp, FileText, GitCompare, Loader2, Play, Sparkles } from 'lucide-react';
 import { ANSWER_OPTIMIZATION_SUGGESTION_FALLBACKS } from '@educlaw/shared';
 import {
   answerSkillOptimizationApi,
   AnswerOptimizationApiError,
   type AnswerSkillOptimizationDetail,
+  type AnswerSkillRefinementTurn,
 } from '../../api/answer-skill-optimizations';
 import { MarkdownContent } from '../lite/lite-rendering';
 import type { AnswerOptimizationSelection } from './answer-optimization-selection';
@@ -14,10 +15,7 @@ import {
   resetPanelLayout,
   type AnswerOptimizationPanelLayout,
 } from './answer-optimization-panel-layout';
-import {
-  buildChangeRemovalFeedback,
-  createOptimizationReviewItems,
-} from './answer-optimization-review';
+import { createOptimizationReviewItems } from './answer-optimization-review';
 
 type Props = {
   token: string;
@@ -28,8 +26,34 @@ type Props = {
 
 type ReviewTab = 'changes' | 'preview' | 'tests';
 
+type PendingFeedback = {
+  id: string;
+  text: string;
+  status: 'pending' | 'failed';
+};
+
 function idempotencyKey() {
   return crypto.randomUUID();
+}
+
+export function refinementAssistantText(
+  turn: AnswerSkillRefinementTurn,
+): string | null {
+  const summary = turn.assistantSummary?.trim();
+  if (summary) return summary;
+  const outcome = turn.outcome;
+  if (!outcome) return null;
+  if (outcome.kind === 'applied') return outcome.assistantSummary.trim() || null;
+  if (outcome.kind === 'needs_clarification') {
+    return [outcome.message, outcome.clarificationQuestion]
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  if (outcome.kind === 'not_suitable_for_shared_rule') {
+    return outcome.message.trim() || null;
+  }
+  return outcome.userMessage.trim() || null;
 }
 
 function optimizationActionError(
@@ -60,6 +84,7 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
   const [statusTab, setStatusTab] = useState<ReviewTab>('changes');
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(true);
+  const [pendingFeedback, setPendingFeedback] = useState<PendingFeedback | null>(null);
   const [panelLayout, setPanelLayout] = useState<AnswerOptimizationPanelLayout>(resetPanelLayout());
   const requestRef = useRef(0);
   const suggestionsRequestRef = useRef(0);
@@ -77,6 +102,7 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
     setPanelLayout(resetPanelLayout());
     setSuggestions([]);
     setSuggestionsLoading(true);
+    setPendingFeedback(null);
 
     const restoreRequest = requestRef.current;
     setBusy('restore');
@@ -154,8 +180,17 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
     if (!feedback || busy) return;
 
     const request = ++requestRef.current;
+    const requestKey = idempotencyKey();
+    const failPendingFeedback = () => {
+      setPendingFeedback((current) =>
+        current?.id === requestKey ? { ...current, status: 'failed' } : current,
+      );
+      setFeedbackDraft((current) => (current.trim() ? current : feedback));
+    };
     setBusy(detail ? 'revise' : 'create');
     setError(null);
+    setPendingFeedback({ id: requestKey, text: feedback, status: 'pending' });
+    setFeedbackDraft('');
     try {
       let next: AnswerSkillOptimizationDetail;
       if (detail) {
@@ -167,7 +202,7 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
             additionalFeedback: feedback,
             revisionSource: 'draft_review',
           },
-          idempotencyKey(),
+          requestKey,
         )).data;
       } else {
         next = (await answerSkillOptimizationApi.create(token, {
@@ -179,7 +214,7 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
           answerSide: selection.answerSide,
           answerMessageId: selection.answerMessageId,
           feedback,
-        }, idempotencyKey())).data;
+        }, requestKey)).data;
       }
       next = (await answerSkillOptimizationApi.rebase(
         token,
@@ -188,7 +223,7 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
       )).data;
       if (request === requestRef.current) {
         setDetail(next);
-        setFeedbackDraft('');
+        setPendingFeedback(null);
         setStatusTab('changes');
         setPanelLayout(resetPanelLayout());
       }
@@ -206,6 +241,7 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
           )).data;
           const feedbackAlreadyApplied = existing.feedback === feedback
             || existing.refinementHistory.some((turn) => turn.userMessage === feedback);
+          let feedbackAccepted = feedbackAlreadyApplied;
           if (
             existing.status !== 'completed'
             && existing.status !== 'processing'
@@ -219,16 +255,21 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
                 additionalFeedback: feedback,
                 revisionSource: 'draft_review',
               },
-              idempotencyKey(),
+              requestKey,
             )).data;
             existing = (await answerSkillOptimizationApi.rebase(
               token,
               existing.optimizationId,
               existing.revision,
             )).data;
-            setFeedbackDraft('');
+            feedbackAccepted = true;
           }
           setDetail(existing);
+          if (feedbackAccepted) {
+            setPendingFeedback(null);
+          } else {
+            failPendingFeedback();
+          }
           if (existing.status === 'completed' && cause.payload.versionNumber !== null) {
             setSavedVersion(cause.payload.versionNumber ?? null);
           } else if (existing.status === 'processing' && !feedbackAlreadyApplied) {
@@ -237,9 +278,11 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
           setStatusTab(existing.testResult ? 'tests' : 'changes');
           setPanelLayout(resetPanelLayout());
         } catch {
+          failPendingFeedback();
           setError('上次的改进仍在保存，请稍后重新打开');
         }
       } else {
+        failPendingFeedback();
         setError('暂时无法生成改进建议，请稍后重试');
       }
     } finally {
@@ -341,33 +384,6 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
   const testResult = detail?.testResult ?? null;
   const reviewItems = detail ? createOptimizationReviewItems(detail) : [];
 
-  const removeReviewItem = async (item: (typeof reviewItems)[number]) => {
-    if (!detail || busy) return;
-    setBusy('revise');
-    setError(null);
-    try {
-      const next = (await answerSkillOptimizationApi.revise(
-        token,
-        detail.optimizationId,
-        {
-          expectedRevision: detail.revision,
-          additionalFeedback: buildChangeRemovalFeedback(item),
-          revisionSource: 'draft_review',
-        },
-        idempotencyKey(),
-      )).data;
-      setDetail(next);
-      setStatusTab('changes');
-      setPanelLayout(resetPanelLayout());
-    } catch (cause) {
-      setError(cause instanceof AnswerOptimizationApiError && cause.statusCode === 409
-        ? '草案刚刚发生了变化，请重新查看后再撤销'
-        : '这项修改暂时无法撤销，请稍后重试');
-    } finally {
-      setBusy(null);
-    }
-  };
-
   return (
     <div className="skill-answer-optimization-panel">
       <div ref={bodyRef} className="skill-answer-optimization-body">
@@ -387,30 +403,49 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
             </div>
           </details>
 
-          {(detail || (busy && busy !== 'restore')) && (
+          {(detail || pendingFeedback || (busy && busy !== 'restore')) && (
             <div className="skill-answer-optimization-chat">
-              <div className="skill-user-message">{detail?.feedback || feedbackDraft.trim()}</div>
-              {feedbackHistory.map((turn) => (
-                <div key={turn.id} className="skill-answer-optimization-turn">
-                  <div className="skill-user-message">{turn.userMessage}</div>
-                  {turn.assistantSummary && (
+              {detail ? (
+                <div className="skill-answer-optimization-turn">
+                  <div className="skill-user-message">{detail.feedback}</div>
+                  {detail.diagnosis && (
                     <div className="skill-assistant-block">
                       <div className="skill-assistant-avatar"><Sparkles size={14} /></div>
-                      <div className="skill-assistant-message"><MarkdownContent content={turn.assistantSummary} /></div>
+                      <div className="skill-assistant-message">
+                        <MarkdownContent content={detail.diagnosis.summary} />
+                      </div>
                     </div>
                   )}
                 </div>
-              ))}
-              {detail?.diagnosis && (
-                <div className="skill-assistant-block">
-                  <div className="skill-assistant-avatar"><Sparkles size={14} /></div>
-                  <div className="skill-assistant-message">
-                    <MarkdownContent content={detail.diagnosis.summary} />
+              ) : null}
+              {feedbackHistory.map((turn) => {
+                const assistantText = refinementAssistantText(turn);
+                return (
+                  <div key={turn.id} className="skill-answer-optimization-turn">
+                    <div className="skill-user-message">{turn.userMessage}</div>
+                    {assistantText && (
+                      <div className="skill-assistant-block">
+                        <div className="skill-assistant-avatar"><Sparkles size={14} /></div>
+                        <div className="skill-assistant-message"><MarkdownContent content={assistantText} /></div>
+                      </div>
+                    )}
                   </div>
+                );
+              })}
+              {pendingFeedback && (
+                <div className={`skill-answer-optimization-turn is-${pendingFeedback.status}`}>
+                  <div className="skill-user-message">{pendingFeedback.text}</div>
+                  {pendingFeedback.status === 'failed' && (
+                    <span className="skill-answer-optimization-message-status">
+                      发送失败，内容已恢复到输入框
+                    </span>
+                  )}
                 </div>
               )}
               {(busy === 'create' || busy === 'revise' || detail?.status === 'processing') && (
-                <div className="skill-assistant-message is-thinking"><span /><span /><span /></div>
+                <div className="skill-assistant-message is-thinking" role="status" aria-label="正在处理">
+                  <span /><span /><span /><em>正在处理…</em>
+                </div>
               )}
             </div>
           )}
@@ -483,12 +518,6 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
                           <div className="skill-answer-optimization-review-copy is-after">
                             <span>修改后</span><MarkdownContent content={item.after} />
                           </div>
-                          <button
-                            type="button"
-                            className="skill-answer-optimization-remove-change"
-                            disabled={Boolean(busy)}
-                            onClick={() => void removeReviewItem(item)}
-                          ><RotateCcw size={12} />撤销这一项</button>
                         </div>
                       </details>
                     )) : <p className="skill-context-muted">正在准备修改后的规则…</p>}

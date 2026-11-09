@@ -62,6 +62,9 @@ type Props = {
   versionsLoading: boolean;
   onPublishUpdate: (update: SkillPinnedUpdate, autoOpen?: boolean) => void;
   onReloadVersions: () => Promise<void>;
+  autoPreviewCurrentRequestId?: number | null;
+  onAutoPreviewCurrentHandled?: (requestId: number) => void;
+  onPreviewVersionChange?: (versionId: string | null) => void;
   onNavigate: (view: DetailView) => void;
   onBackToRepository: () => void;
   onRunStateChange?: (
@@ -316,6 +319,9 @@ export function SkillDetailWorkspace(props: Props) {
               onLoadMore={props.onLoadMoreVersions}
               onReload={props.onReloadVersions}
               onBackToRepository={props.onBackToRepository}
+              autoPreviewCurrentRequestId={props.autoPreviewCurrentRequestId}
+              onAutoPreviewCurrentHandled={props.onAutoPreviewCurrentHandled}
+              onPreviewVersionChange={props.onPreviewVersionChange}
               onVersionChanged={(message) =>
                 props.onPublishUpdate({
                   id: 'version-changed',

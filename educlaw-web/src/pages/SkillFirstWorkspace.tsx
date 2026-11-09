@@ -188,6 +188,14 @@ function SkillFirstWorkspaceContent() {
   const [sidebarRenameSkill, setSidebarRenameSkill] =
     useState<RepositorySkill | null>(null);
   const [exportSkill, setExportSkill] = useState<RepositorySkill | null>(null);
+  const [versionPreviewRequest, setVersionPreviewRequest] = useState<{
+    skillKey: string;
+    requestId: number;
+  } | null>(null);
+  const [inspectedVersionId, setInspectedVersionId] = useState<string | null>(
+    null,
+  );
+  const versionPreviewRequestId = useRef(0);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
   );
@@ -1050,6 +1058,8 @@ function SkillFirstWorkspaceContent() {
 
   const openRepository = () => {
     cancelOpeningSession();
+    setVersionPreviewRequest(null);
+    setInspectedVersionId(null);
     closeInspector({ force: true });
     navigateWorkspaceView('repository', null, true);
     dispatchWorkspace({ type: 'dismiss-update' });
@@ -1069,6 +1079,8 @@ function SkillFirstWorkspaceContent() {
     setPreviews([]);
     setError(null);
     setSelectedConversationId(null);
+    setVersionPreviewRequest(null);
+    setInspectedVersionId(null);
     closeInspector({ force: true });
 
     setSearch('');
@@ -1309,7 +1321,7 @@ function SkillFirstWorkspaceContent() {
     }
   };
 
-  const openRepositorySkill = (skill: RepositorySkill) => {
+  const activateRepositorySkill = (skill: RepositorySkill) => {
     cancelOpeningSession();
     activeRunRef.current = null;
     setPendingGuidedMessage(null);
@@ -1324,7 +1336,27 @@ function SkillFirstWorkspaceContent() {
       keys.includes(skill.key) ? keys : [...keys, skill.key],
     );
     closeInspector({ force: true });
+    setInspectedVersionId(null);
+  };
+
+  const openRepositorySkill = (skill: RepositorySkill) => {
+    activateRepositorySkill(skill);
+    setVersionPreviewRequest(null);
     navigateWorkspaceView('run', skill.key, true);
+    dispatchWorkspace({ type: 'dismiss-update' });
+  };
+
+  const openSkillVersions = (
+    skill: RepositorySkill,
+    previewCurrentVersion: boolean,
+  ) => {
+    activateRepositorySkill(skill);
+    setVersionPreviewRequest(
+      previewCurrentVersion
+        ? { skillKey: skill.key, requestId: ++versionPreviewRequestId.current }
+        : null,
+    );
+    navigateWorkspaceView('versions', skill.key, true);
     dispatchWorkspace({ type: 'dismiss-update' });
   };
 
@@ -1426,12 +1458,16 @@ function SkillFirstWorkspaceContent() {
       setExportSkill(skill);
       return;
     }
+    if (action === 'overview') {
+      openSkillVersions(skill, true);
+      return;
+    }
+    if (action === 'versions') {
+      openSkillVersions(skill, false);
+      return;
+    }
     openRepositorySkill(skill);
     if (action === 'open') return;
-    navigateWorkspaceView(
-      action === 'overview' ? 'overview' : action,
-      skill.key,
-    );
   };
 
   const addFiles = async (files: FileList) => {
@@ -1500,6 +1536,16 @@ function SkillFirstWorkspaceContent() {
       ? workspaceState.activeView
       : 'run'
   ) as 'overview' | 'run' | 'arena' | 'optimize' | 'versions';
+  const inspectorSkill = activeSkill
+    ? {
+        name: activeSkill.name,
+        description: activeSkill.description,
+        updatedAt:
+          selectedRepositorySkill?.key === activeSkillKey
+            ? selectedRepositorySkill.updatedAt
+            : null,
+      }
+    : null;
   const handlePinnedAction = (update: SkillPinnedUpdateValue) => {
     if (update.id === 'version-changed') {
       closeInspector({ force: true });
@@ -1575,7 +1621,8 @@ function SkillFirstWorkspaceContent() {
                 ? 'my-skills'
                 : activeSkill
                   ? `skill-${activeSkill.packageId}-${activeSkill.skillId}`
-                  : session?.id || (workspaceState.activeView === 'home' ? 'home' : 'new')
+                  : session?.id ||
+                    (workspaceState.activeView === 'home' ? 'home' : 'new')
             }
           >
             <Suspense
@@ -1602,10 +1649,10 @@ function SkillFirstWorkspaceContent() {
                   search={search}
                   onSearch={handleWorkspaceSearch}
                   onSelectSkill={openRepositorySkill}
-                  onVersionManagement={(skill) => {
-                    openRepositorySkill(skill);
-                    navigateWorkspaceView('versions', skill.key, true);
-                  }}
+                  onViewDetails={(skill) => openSkillVersions(skill, true)}
+                  onVersionManagement={(skill) =>
+                    openSkillVersions(skill, false)
+                  }
                   onExportSkill={setExportSkill}
                   onSelectDraft={(item) => void openSession(item)}
                   onDeleteSkills={deleteRepositorySkills}
@@ -1628,11 +1675,25 @@ function SkillFirstWorkspaceContent() {
                     closeInspector({ force: true });
                   }}
                   versionsLoading={versionsLoading}
-                  onNavigate={(view) => navigateWorkspaceView(view)}
+                  onNavigate={(view) => {
+                    if (view === 'versions') setVersionPreviewRequest(null);
+                    navigateWorkspaceView(view);
+                  }}
                   onBackToRepository={openRepository}
                   onRunStateChange={handleConversationRunState}
                   onPublishUpdate={publishUpdate}
                   onReloadVersions={reloadSkillVersions}
+                  autoPreviewCurrentRequestId={
+                    versionPreviewRequest?.skillKey === activeSkillKey
+                      ? versionPreviewRequest.requestId
+                      : null
+                  }
+                  onAutoPreviewCurrentHandled={(requestId) =>
+                    setVersionPreviewRequest((current) =>
+                      current?.requestId === requestId ? null : current,
+                    )
+                  }
+                  onPreviewVersionChange={setInspectedVersionId}
                   onOptimizeAnswer={(selection) => {
                     setAnswerOptimization(selection);
                     openInspector({
@@ -1757,6 +1818,8 @@ function SkillFirstWorkspaceContent() {
             activeView={workspaceState.activeView}
             versions={versions}
             currentVersionId={currentVersionId}
+            inspectedVersionId={inspectedVersionId}
+            skill={inspectorSkill}
             versionsLoading={versionsLoading}
             answerOptimization={answerOptimization}
             onAnswerOptimizationSaved={() => {
@@ -1777,6 +1840,8 @@ function SkillFirstWorkspaceContent() {
             activeView={workspaceState.activeView}
             versions={versions}
             currentVersionId={currentVersionId}
+            inspectedVersionId={inspectedVersionId}
+            skill={inspectorSkill}
             versionsLoading={versionsLoading}
             answerOptimization={answerOptimization}
             onAnswerOptimizationSaved={() => {
@@ -1828,7 +1893,11 @@ function SkillFirstWorkspaceContent() {
                     : {
                         owner: activeSkill ? 'skill' : 'guided',
                         view: 'summary',
-                        title: activeSkill ? '当前 Skill' : '需求摘要',
+                        title: activeSkill
+                          ? detailView === 'versions'
+                            ? 'Skill 信息'
+                            : '当前 Skill'
+                          : '需求摘要',
                       }
           }
         />

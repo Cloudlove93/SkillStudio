@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  buildChangeRemovalFeedback,
-  createOptimizationReviewItems,
-} from './answer-optimization-review';
+import { createOptimizationReviewItems } from './answer-optimization-review';
 
 describe('answer optimization review', () => {
   it('turns the generated patch into a compact review item', () => {
@@ -57,13 +54,5 @@ describe('answer optimization review', () => {
       before: '偏差超过 20%。',
       after: '人数误差超过 5 人时确认。',
     });
-  });
-
-  it('creates explicit feedback for removing one change without reverting other edits', () => {
-    expect(buildChangeRemovalFeedback({
-      title: '调整 Instructions',
-      summary: '减少确认节点。',
-      after: '只保留两处确认。',
-    })).toBe('撤销“调整 Instructions”这一项修改：只保留两处确认。保留本轮草案中的其他修改不变。');
   });
 });

@@ -31,6 +31,12 @@ type Props = {
   activeView: SkillWorkspaceView;
   versions: SkillVersionDetail[];
   currentVersionId: string | null;
+  inspectedVersionId?: string | null;
+  skill?: {
+    name: string;
+    description: string;
+    updatedAt: string | null;
+  } | null;
   versionsLoading?: boolean;
   onOpenVersionManager: () => void;
   token: string;
@@ -74,6 +80,7 @@ const versionSourceLabels: Record<SkillVersionDetail['source'], string> = {
   manual: '手动修改',
   interactive: '交互式优化',
   rollback: '版本回退',
+  distilled: '提炼生成',
 };
 
 const inspectorDateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -82,13 +89,20 @@ const inspectorDateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
 });
 
 export function SkillInspectorContent(props: Props) {
+  if (props.activeView === 'versions') {
+    return <SkillVersionInformation {...props} />;
+  }
   if (props.descriptor?.view === 'versions') {
     return <VersionSummary {...props} />;
   }
   if (props.descriptor?.view === 'optimization' && props.answerOptimization) {
     return (
       <Suspense
-        fallback={<div className="skill-workspace-loading" role="status">正在打开优化建议…</div>}
+        fallback={
+          <div className="skill-workspace-loading" role="status">
+            正在打开优化建议…
+          </div>
+        }
       >
         <SkillAnswerOptimizationPanel
           token={props.token}
@@ -106,6 +120,94 @@ export function SkillInspectorContent(props: Props) {
       versions={props.versions}
       currentVersionId={props.currentVersionId}
     />
+  );
+}
+
+function SkillVersionInformation({
+  skill,
+  versions,
+  currentVersionId,
+  inspectedVersionId,
+  versionsLoading,
+}: Props) {
+  if (versionsLoading) {
+    return <p className="skill-context-muted">正在读取 Skill 信息…</p>;
+  }
+  const current = versions.find((version) => version.id === currentVersionId);
+  const inspected = versions.find(
+    (version) => version.id === inspectedVersionId,
+  );
+  const viewed = inspected ?? current;
+  const activeVersionCount = versions.filter(
+    (version) => version.status !== 'discarded',
+  ).length;
+  const latestVersionDate = versions.reduce<string | null>(
+    (latest, version) => {
+      if (!latest) return version.createdAt;
+      return new Date(version.createdAt) > new Date(latest)
+        ? version.createdAt
+        : latest;
+    },
+    null,
+  );
+  const updatedAt = skill?.updatedAt ?? latestVersionDate;
+
+  return (
+    <div className="skill-context-scroll skill-version-information">
+      <section className="skill-version-information-intro">
+        <span>基本信息</span>
+        <h3>{skill?.name || current?.skill.name || '未命名 Skill'}</h3>
+        <p>
+          {skill?.description || current?.skill.description || '暂无功能简介'}
+        </p>
+      </section>
+      <dl className="skill-version-information-list">
+        <div>
+          <dt>当前使用版本</dt>
+          <dd>{current ? `v${current.versionNumber}` : '暂无'}</dd>
+        </div>
+        <div>
+          <dt>有效版本</dt>
+          <dd>{activeVersionCount} 个</dd>
+        </div>
+        <div>
+          <dt>历史记录</dt>
+          <dd>{versions.length} 个版本</dd>
+        </div>
+        <div>
+          <dt>最近更新</dt>
+          <dd>
+            {updatedAt
+              ? inspectorDateTimeFormatter.format(new Date(updatedAt))
+              : '暂无信息'}
+          </dd>
+        </div>
+      </dl>
+      <section className="skill-version-information-viewed">
+        <span>{inspected ? '当前预览版本' : '默认查看版本'}</span>
+        {viewed ? (
+          <>
+            <div>
+              <strong>v{viewed.versionNumber}</strong>
+              <em className={`is-${viewed.status}`}>
+                {viewed.id === currentVersionId
+                  ? '当前使用'
+                  : viewed.status === 'discarded'
+                    ? '已废弃'
+                    : '历史版本'}
+              </em>
+            </div>
+            <p>
+              {versionSourceLabels[viewed.source]} ·{' '}
+              {inspectorDateTimeFormatter.format(new Date(viewed.createdAt))}
+            </p>
+            {viewed.note ? <small>{viewed.note}</small> : null}
+          </>
+        ) : (
+          <p>当前 Skill 暂无可查看的版本。</p>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -312,7 +414,9 @@ function GuidedRequirementSummary({
           <section
             key={step.key}
             className={`skill-guided-summary-group is-${step.status}`}
-            aria-current={progress.currentStep === step.key ? 'step' : undefined}
+            aria-current={
+              progress.currentStep === step.key ? 'step' : undefined
+            }
           >
             <header>
               <span className="skill-guided-summary-step-icon">

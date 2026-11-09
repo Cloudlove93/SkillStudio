@@ -5,8 +5,12 @@ import type { GuidedCreationSession } from '@educlaw/shared';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SkillRepositoryWorkspace, type RepositorySkill } from './SkillRepositoryWorkspace';
+import {
+  SkillRepositoryWorkspace,
+  type RepositorySkill,
+} from './SkillRepositoryWorkspace';
 import { RepositorySkillCard } from './RepositoryCards';
+import { calculateSkillMenuPosition } from './SkillContextMenu';
 import { WorkspaceInspectorProvider } from './WorkspaceInspectorProvider';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -93,6 +97,7 @@ describe('Skill repository cards', () => {
     sessions = [],
     onSelectDraft = vi.fn(),
     onRenameSkill = vi.fn().mockResolvedValue(undefined),
+    onViewDetails = vi.fn(),
     onVersionManagement = vi.fn(),
     onExportSkill = vi.fn(),
   }: {
@@ -100,6 +105,7 @@ describe('Skill repository cards', () => {
     sessions?: GuidedCreationSession[];
     onSelectDraft?: ReturnType<typeof vi.fn>;
     onRenameSkill?: ReturnType<typeof vi.fn>;
+    onViewDetails?: (skill: RepositorySkill) => void;
     onVersionManagement?: ReturnType<typeof vi.fn>;
     onExportSkill?: ReturnType<typeof vi.fn>;
   } = {}) {
@@ -113,6 +119,7 @@ describe('Skill repository cards', () => {
               search=""
               onSearch={vi.fn()}
               onSelectSkill={onSelectSkill}
+              onViewDetails={(skill) => onViewDetails(skill)}
               onSelectDraft={onSelectDraft}
               onVersionManagement={onVersionManagement}
               onExportSkill={onExportSkill}
@@ -128,6 +135,7 @@ describe('Skill repository cards', () => {
       onSelectSkill,
       onSelectDraft,
       onRenameSkill,
+      onViewDetails,
       onVersionManagement,
       onExportSkill,
     };
@@ -167,8 +175,9 @@ describe('Skill repository cards', () => {
         .querySelector<HTMLButtonElement>('[aria-label="函数概念教学操作"]')
         ?.click();
     });
-    const versionButton = [...container.querySelectorAll('[role="menuitem"]')]
-      .find((item) => item.textContent?.includes('版本管理')) as
+    const versionButton = [
+      ...document.body.querySelectorAll('[role="menuitem"]'),
+    ].find((item) => item.textContent?.includes('版本管理')) as
       | HTMLButtonElement
       | undefined;
     await act(async () => versionButton?.click());
@@ -179,12 +188,91 @@ describe('Skill repository cards', () => {
         .querySelector<HTMLButtonElement>('[aria-label="函数概念教学操作"]')
         ?.click();
     });
-    const exportButton = [...container.querySelectorAll('[role="menuitem"]')]
-      .find((item) => item.textContent?.includes('导出 Skill')) as
+    const exportButton = [
+      ...document.body.querySelectorAll('[role="menuitem"]'),
+    ].find((item) => item.textContent?.includes('导出 Skill')) as
       | HTMLButtonElement
       | undefined;
     await act(async () => exportButton?.click());
     expect(onExportSkill).toHaveBeenCalledWith(skills[0]);
+  });
+
+  it('keeps details distinct from version management and opens the selected Skill', async () => {
+    const { onViewDetails, onVersionManagement } = await renderRepository();
+    const menuButton = container.querySelector<HTMLButtonElement>(
+      '[aria-label="函数概念教学操作"]',
+    );
+
+    await act(async () => menuButton?.click());
+    const detailsButton = [
+      ...document.body.querySelectorAll('[role="menuitem"]'),
+    ].find((item) => item.textContent?.includes('查看详情')) as
+      | HTMLButtonElement
+      | undefined;
+    await act(async () => detailsButton?.click());
+
+    expect(onViewDetails).toHaveBeenCalledWith(skills[0]);
+    expect(onVersionManagement).not.toHaveBeenCalled();
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('renders the card menu in a portal and closes it on outside click', async () => {
+    await renderRepository();
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="函数概念教学操作"]')
+        ?.click();
+    });
+
+    const menu = document.body.querySelector('[role="menu"]');
+    expect(menu?.parentElement).toBe(document.body);
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+
+    await act(async () => {
+      document.body.dispatchEvent(
+        new MouseEvent('pointerdown', { bubbles: true }),
+      );
+    });
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('keeps only one menu open and returns focus to its trigger on Escape', async () => {
+    await renderRepository();
+    const triggers = container.querySelectorAll<HTMLButtonElement>(
+      '.skill-repository-card-menu > button',
+    );
+
+    triggers[0].focus();
+    await act(async () => triggers[0].click());
+    expect(document.body.querySelectorAll('[role="menu"]')).toHaveLength(1);
+
+    await act(async () => triggers[1].click());
+    expect(document.body.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(
+      document.body.querySelector('[role="menu"]')?.getAttribute('aria-label'),
+    ).toBe('分段函数分析操作');
+
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(triggers[1]);
+  });
+
+  it('positions menus inside the viewport and flips above a bottom anchor', () => {
+    const position = calculateSkillMenuPosition({
+      x: 0,
+      y: 0,
+      menuWidth: 180,
+      menuHeight: 260,
+      viewportWidth: 600,
+      viewportHeight: 500,
+      anchorRect: { top: 430, right: 630, bottom: 454 },
+    });
+
+    expect(position).toEqual({ left: 412, top: 166, maxHeight: 260 });
   });
 
   it('opens a Skill from its card action', async () => {
@@ -216,6 +304,7 @@ describe('Skill repository cards', () => {
           onExport={vi.fn()}
           onToggleSelection={vi.fn()}
           onToggleMenu={onToggleMenu}
+          onCloseMenu={vi.fn()}
           onRequestRename={vi.fn()}
           onRequestDelete={vi.fn()}
         />,
@@ -250,12 +339,14 @@ describe('Skill repository cards', () => {
       '[aria-label="函数概念教学操作"]',
     );
     await act(async () => menuButton?.click());
-    const renameButton = [...container.querySelectorAll('button')].find(
+    const renameButton = [...document.body.querySelectorAll('button')].find(
       (button) => button.textContent?.includes('重命名 Skill'),
     );
     await act(async () => renameButton?.click());
 
-    const dialog = container.querySelector('[role="dialog"][aria-label="重命名 Skill"]');
+    const dialog = container.querySelector(
+      '[role="dialog"][aria-label="重命名 Skill"]',
+    );
     const input = dialog?.querySelector<HTMLInputElement>(
       'input[name="skill-display-name"]',
     );
@@ -268,10 +359,7 @@ describe('Skill repository cards', () => {
     );
     await act(async () => saveButton?.click());
 
-    expect(onRenameSkill).toHaveBeenCalledWith(
-      skills[0],
-      '函数概念辨析',
-    );
+    expect(onRenameSkill).toHaveBeenCalledWith(skills[0], '函数概念辨析');
     expect(
       container.querySelector('[role="dialog"][aria-label="重命名 Skill"]'),
     ).toBeNull();
@@ -288,7 +376,7 @@ describe('Skill repository cards', () => {
         .querySelector<HTMLButtonElement>('[aria-label="函数概念教学操作"]')
         ?.click();
     });
-    const renameButton = [...container.querySelectorAll('button')].find(
+    const renameButton = [...document.body.querySelectorAll('button')].find(
       (button) => button.textContent?.includes('重命名 Skill'),
     );
     await act(async () => renameButton?.click());
@@ -322,7 +410,7 @@ describe('Skill repository cards', () => {
         .querySelector<HTMLButtonElement>('[aria-label="函数概念教学操作"]')
         ?.click();
     });
-    const renameButton = [...container.querySelectorAll('button')].find(
+    const renameButton = [...document.body.querySelectorAll('button')].find(
       (button) => button.textContent?.includes('重命名 Skill'),
     );
     await act(async () => renameButton?.click());
@@ -335,8 +423,12 @@ describe('Skill repository cards', () => {
     );
 
     await act(async () => {
-      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      form?.dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true }),
+      );
+      form?.dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true }),
+      );
     });
 
     expect(onRenameSkill).toHaveBeenCalledTimes(1);

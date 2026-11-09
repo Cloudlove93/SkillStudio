@@ -36,6 +36,9 @@ type Props = {
   onReload: () => Promise<void>;
   onVersionChanged: (message: string) => void;
   onBackToRepository: () => void;
+  autoPreviewCurrentRequestId?: number | null;
+  onAutoPreviewCurrentHandled?: (requestId: number) => void;
+  onPreviewVersionChange?: (versionId: string | null) => void;
 };
 
 type VersionComparison = {
@@ -66,12 +69,15 @@ const versionDateFormatter = new Intl.DateTimeFormat('zh-CN', {
 });
 
 export function SkillVersionWorkspace(props: Props) {
+  const { onAutoPreviewCurrentHandled, onPreviewVersionChange } = props;
   const [includeDiscarded, setIncludeDiscarded] = useState(false);
   const [preview, setPreview] = useState<SkillVersionDetail | null>(null);
   const [comparison, setComparison] = useState<VersionComparison | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [autoPreviewUnavailable, setAutoPreviewUnavailable] = useState(false);
   const [mutating, setMutating] = useState(false);
   const mutationLock = useRef(false);
+  const handledAutoPreviewRequest = useRef<number | null>(null);
   const mounted = useRef(false);
   const identity = JSON.stringify([props.token, props.packageId]);
   const identityRef = useRef(identity);
@@ -90,11 +96,54 @@ export function SkillVersionWorkspace(props: Props) {
     props.versions.find((version) => version.id === props.currentVersionId) ??
     null;
   const comparisonBase = comparison
-    ? visible.find((version) => version.id === comparison.baseVersionId) ?? null
+    ? (visible.find((version) => version.id === comparison.baseVersionId) ??
+      null)
     : null;
   const comparisonTarget = comparison
-    ? visible.find((version) => version.id === comparison.targetVersionId) ?? null
+    ? (visible.find((version) => version.id === comparison.targetVersionId) ??
+      null)
     : null;
+
+  const showPreview = (version: SkillVersionDetail) => {
+    setAutoPreviewUnavailable(false);
+    setPreview(version);
+    onPreviewVersionChange?.(version.id);
+  };
+
+  const closePreview = () => {
+    setPreview(null);
+    onPreviewVersionChange?.(null);
+  };
+
+  useEffect(
+    () => () => {
+      onPreviewVersionChange?.(null);
+    },
+    [onPreviewVersionChange],
+  );
+
+  useEffect(() => {
+    const requestId = props.autoPreviewCurrentRequestId;
+    if (
+      requestId == null ||
+      props.loading ||
+      handledAutoPreviewRequest.current === requestId
+    )
+      return;
+    handledAutoPreviewRequest.current = requestId;
+    if (current) {
+      setAutoPreviewUnavailable(false);
+      setPreview(current);
+      onPreviewVersionChange?.(current.id);
+    } else setAutoPreviewUnavailable(true);
+    onAutoPreviewCurrentHandled?.(requestId);
+  }, [
+    current,
+    props.autoPreviewCurrentRequestId,
+    props.loading,
+    onAutoPreviewCurrentHandled,
+    onPreviewVersionChange,
+  ]);
 
   useEffect(() => {
     if (!comparison) return;
@@ -109,9 +158,7 @@ export function SkillVersionWorkspace(props: Props) {
       return;
     const target = defaultComparisonTarget(base, visible);
     setComparison(
-      target
-        ? { baseVersionId: base.id, targetVersionId: target.id }
-        : null,
+      target ? { baseVersionId: base.id, targetVersionId: target.id } : null,
     );
   }, [comparison, visible]);
 
@@ -194,7 +241,7 @@ export function SkillVersionWorkspace(props: Props) {
       props.packageId,
       result.skillVersionId,
     );
-    setPreview(created);
+    showPreview(created);
     props.onVersionChanged(
       `已从 Skill v${baseVersionNumber ?? '历史'} 创建手动编辑版本 v${result.skillVersionNumber}`,
     );
@@ -243,7 +290,9 @@ export function SkillVersionWorkspace(props: Props) {
                     .map((version) => (
                       <option key={version.id} value={version.id}>
                         v{version.versionNumber}
-                        {version.id === props.currentVersionId ? '（当前）' : ''}
+                        {version.id === props.currentVersionId
+                          ? '（当前）'
+                          : ''}
                       </option>
                     ))}
                 </select>
@@ -340,7 +389,7 @@ export function SkillVersionWorkspace(props: Props) {
                   {versionDateFormatter.format(new Date(version.createdAt))}
                 </time>
                 <div className="skill-version-actions">
-                  <button onClick={() => setPreview(version)}>预览</button>
+                  <button onClick={() => showPreview(version)}>预览</button>
                   <button
                     disabled={visible.length < 2}
                     title={
@@ -390,6 +439,11 @@ export function SkillVersionWorkspace(props: Props) {
           })}
         </div>
       )}
+      {autoPreviewUnavailable && !props.loading ? (
+        <p className="skill-version-inline-notice" role="status">
+          当前 Skill 暂无可预览的使用版本。
+        </p>
+      ) : null}
       {props.hasMore && !props.loading && (
         <button
           className="skill-secondary-button"
@@ -406,7 +460,7 @@ export function SkillVersionWorkspace(props: Props) {
           packageId={props.packageId}
           version={preview}
           currentPackageVersionId={props.currentPackageVersionId}
-          onClose={() => setPreview(null)}
+          onClose={closePreview}
           onSaved={handleManualVersionSaved}
         />
       )}

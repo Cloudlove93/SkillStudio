@@ -12,10 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { getSessionName } from './SkillWorkspaceSidebar';
-import {
-  RepositoryDraftCard,
-  RepositorySkillCard,
-} from './RepositoryCards';
+import { RepositoryDraftCard, RepositorySkillCard } from './RepositoryCards';
 import { SkillDeleteConfirmDialog } from './SkillDeleteConfirmDialog';
 import { SkillRenameDialog } from './SkillRenameDialog';
 import { InspectorPortal } from './InspectorPortal';
@@ -51,6 +48,7 @@ type Props = {
   search: string;
   onSearch: (value: string) => void;
   onSelectSkill: (skill: RepositorySkill) => void;
+  onViewDetails: (skill: RepositorySkill) => void;
   onVersionManagement: (skill: RepositorySkill) => void;
   onExportSkill: (skill: RepositorySkill) => void;
   onSelectDraft: (session: GuidedCreationSession) => void;
@@ -65,6 +63,7 @@ export function SkillRepositoryWorkspace({
   search,
   onSearch,
   onSelectSkill,
+  onViewDetails,
   onVersionManagement,
   onExportSkill,
   onSelectDraft,
@@ -146,17 +145,6 @@ export function SkillRepositoryWorkspace({
     setMenuSkillId(null);
     setPreviewSkill(null);
     closeInspector({ force: true });
-  };
-
-  const previewRepositorySkill = (skill: RepositorySkill) => {
-    setPreviewSkill(skill);
-    openInspector({
-      owner: 'repository',
-      view: 'repository-selection',
-      title: skill.name,
-      description: '快速预览',
-      itemId: skill.skillId,
-    });
   };
 
   const startManaging = () => {
@@ -330,7 +318,10 @@ export function SkillRepositoryWorkspace({
                   managing={managing}
                   selected={selectedSkillIds.has(skill.skillId)}
                   menuOpen={menuSkillId === skill.skillId}
-                  onPreview={() => previewRepositorySkill(skill)}
+                  onPreview={() => {
+                    setMenuSkillId(null);
+                    onViewDetails(skill);
+                  }}
                   onOpen={() => onSelectSkill(skill)}
                   onVersionManagement={() => {
                     setMenuSkillId(null);
@@ -346,6 +337,7 @@ export function SkillRepositoryWorkspace({
                       current === skill.skillId ? null : skill.skillId,
                     )
                   }
+                  onCloseMenu={() => setMenuSkillId(null)}
                   onRequestRename={() => {
                     setMenuSkillId(null);
                     setPendingRename(skill);

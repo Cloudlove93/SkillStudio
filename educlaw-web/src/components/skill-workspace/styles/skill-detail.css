@@ -1427,6 +1427,15 @@
   color: var(--muted-foreground);
   font-size: var(--workspace-text-xs);
 }
+.skill-version-inline-notice {
+  margin: 12px 0 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+  padding: 10px 12px;
+  color: var(--muted-foreground);
+  font-size: var(--workspace-text-xs);
+}
 .skill-version-row {
   display: grid;
   min-height: 76px;

@@ -356,7 +356,7 @@
   background: var(--isk-hover);
 }
 
-.isk-sidebar-skill > button {
+.isk-sidebar-skill-main {
   display: flex;
   min-width: 0;
   flex: 1;
@@ -371,13 +371,13 @@
   cursor: pointer;
 }
 
-.isk-sidebar-skill > button svg {
+.isk-sidebar-skill-main svg {
   width: 16px;
   height: 16px;
   flex: none;
 }
 
-.isk-sidebar-skill > button span {
+.isk-sidebar-skill-main span {
   min-width: 0;
   overflow: hidden;
   font-size: 12.5px;
@@ -388,6 +388,31 @@
 .isk-sidebar-skill > details {
   position: relative;
   flex: 0 0 27px;
+}
+
+.isk-sidebar-skill-more {
+  display: grid;
+  width: 27px;
+  height: 35px;
+  flex: 0 0 27px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--isk-muted);
+  cursor: pointer;
+}
+
+.isk-sidebar-skill-more:hover,
+.isk-sidebar-skill-more:focus-visible,
+.isk-sidebar-skill-more[aria-expanded='true'] {
+  background: var(--isk-accent-softer);
+  color: var(--isk-accent-deep);
+  outline: 0;
+}
+
+.isk-sidebar-skill-more svg {
+  width: 15px;
 }
 
 .isk-sidebar-skill > details > summary {

@@ -400,48 +400,9 @@
   accent-color: var(--workspace-primary);
   cursor: pointer;
 }
-.skill-repository-card-menu > div {
-  position: absolute;
-  z-index: 12;
-  top: 43px;
-  right: 0;
+.skill-context-menu.skill-repository-action-menu {
   width: 168px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--workspace-surface);
-  padding: 4px;
-  box-shadow: var(--shadow-lg);
-}
-.skill-repository-card-menu > div button {
-  display: flex;
-  width: 100%;
-  min-height: 36px;
-  align-items: center;
-  gap: 7px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  padding: 0 8px;
-  color: var(--workspace-ink);
-  font-size: var(--workspace-text-xs);
-  cursor: pointer;
-}
-.skill-repository-card-menu > div button:hover,
-.skill-repository-card-menu > div button:focus-visible {
-  background: color-mix(in srgb, var(--workspace-primary) 8%, transparent);
-  color: var(--workspace-primary);
-}
-.skill-repository-card-menu > div button.is-destructive {
-  color: var(--destructive);
-}
-.skill-repository-card-menu > div button.is-destructive:hover,
-.skill-repository-card-menu > div button.is-destructive:focus-visible {
-  background: color-mix(in srgb, var(--destructive) 9%, transparent);
-  color: var(--destructive);
-}
-.skill-repository-card-menu > div button:disabled {
-  cursor: not-allowed;
-  opacity: 0.48;
+  min-width: 168px;
 }
 .skill-export-dialog {
   width: min(460px, calc(100vw - 32px));

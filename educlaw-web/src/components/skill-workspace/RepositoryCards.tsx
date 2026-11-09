@@ -1,4 +1,5 @@
 import type { GuidedCreationSession } from '@educlaw/shared';
+import { useRef } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
@@ -12,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { getSessionName } from './SkillWorkspaceSidebar';
+import { SkillContextMenu } from './SkillContextMenu';
 import type { RepositorySkill } from './SkillRepositoryWorkspace';
 
 const repositoryDateFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -31,6 +33,7 @@ export function RepositorySkillCard({
   onExport,
   onToggleSelection,
   onToggleMenu,
+  onCloseMenu,
   onRequestRename,
   onRequestDelete,
 }: {
@@ -44,10 +47,12 @@ export function RepositorySkillCard({
   onExport: () => void;
   onToggleSelection: () => void;
   onToggleMenu: () => void;
+  onCloseMenu: () => void;
   onRequestRename: () => void;
   onRequestDelete: () => void;
 }) {
   const cardAction = managing ? onToggleSelection : onOpen;
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   return (
     <article
@@ -108,6 +113,7 @@ export function RepositorySkillCard({
       ) : (
         <div className="skill-repository-card-menu">
           <button
+            ref={menuTriggerRef}
             type="button"
             aria-label={`${skill.name}操作`}
             title={`${skill.name}操作`}
@@ -122,51 +128,43 @@ export function RepositorySkillCard({
             <MoreHorizontal size={17} aria-hidden="true" />
           </button>
           {menuOpen ? (
-            <div role="menu" onClick={(event) => event.stopPropagation()}>
-              <button type="button" role="menuitem" onClick={onOpen}>
-                <Play size={14} aria-hidden="true" />
-                打开并使用
-              </button>
-              <button type="button" role="menuitem" onClick={onPreview}>
-                <ArrowUpRight size={14} aria-hidden="true" />
-                查看详情
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={onVersionManagement}
-              >
-                <History size={14} aria-hidden="true" />
-                版本管理
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={onExport}
-                disabled={skill.latestVersionId === null}
-                title={
-                  skill.latestVersionId === null
-                    ? '当前 Skill 暂无可导出的正常版本'
-                    : undefined
-                }
-              >
-                <Download size={14} aria-hidden="true" />
-                导出 Skill
-              </button>
-              <button type="button" role="menuitem" onClick={onRequestRename}>
-                <PencilLine size={14} aria-hidden="true" />
-                重命名 Skill
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="is-destructive"
-                onClick={onRequestDelete}
-              >
-                <Trash2 size={14} aria-hidden="true" />
-                删除 Skill
-              </button>
-            </div>
+            <SkillContextMenu
+              anchor={menuTriggerRef.current}
+              className="skill-repository-action-menu"
+              ariaLabel={`${skill.name}操作`}
+              items={[
+                { id: 'open', label: '打开并使用', icon: Play },
+                { id: 'details', label: '查看详情', icon: ArrowUpRight },
+                { id: 'versions', label: '版本管理', icon: History },
+                {
+                  id: 'export',
+                  label: '导出 Skill',
+                  icon: Download,
+                  disabled: skill.latestVersionId === null,
+                  title:
+                    skill.latestVersionId === null
+                      ? '当前 Skill 暂无可导出的正常版本'
+                      : undefined,
+                },
+                { id: 'rename', label: '重命名 Skill', icon: PencilLine },
+                {
+                  id: 'delete',
+                  label: '删除 Skill',
+                  icon: Trash2,
+                  destructive: true,
+                },
+              ]}
+              onClose={onCloseMenu}
+              onSelect={(action) => {
+                onCloseMenu();
+                if (action === 'open') onOpen();
+                if (action === 'details') onPreview();
+                if (action === 'versions') onVersionManagement();
+                if (action === 'export') onExport();
+                if (action === 'rename') onRequestRename();
+                if (action === 'delete') onRequestDelete();
+              }}
+            />
           ) : null}
         </div>
       )}

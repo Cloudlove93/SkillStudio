@@ -354,6 +354,115 @@ it('resumes an unfinished guided draft after opening the Skill repository', asyn
   });
 });
 
+it('opens repository details at the current version while version management stays list-only', async () => {
+  const newerVersion = {
+    ...version,
+    id: '2',
+    versionNumber: 2,
+    skill: { ...version.skill, skillMd: 'newer but not current' },
+  };
+  api.listRepositorySkills.mockResolvedValue({
+    items: [
+      {
+        id: '11',
+        packageId: '7',
+        name: 'Fixture',
+        description: 'Repository fixture',
+        updatedAt: '2026-10-17T00:00:00Z',
+        latestVersionId: '2',
+        latestVersionNumber: 2,
+        currentVersionId: '1',
+        currentVersionNumber: 1,
+      },
+    ],
+    nextCursor: null,
+  });
+  api.listSkillVersions.mockResolvedValue({
+    items: [newerVersion, version],
+    currentVersionId: '1',
+    currentPackageVersionId: '99',
+    nextCursor: null,
+  });
+  await Promise.all([
+    import('../components/skill-workspace/SkillRepositoryWorkspace'),
+    import('../components/skill-workspace/SkillDetailWorkspace'),
+    import('../components/skill-workspace/SkillVersionWorkspace'),
+  ]);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=repository']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(
+      container.querySelector<HTMLButtonElement>('[aria-label="Fixture操作"]'),
+    ).not.toBeNull();
+  });
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Fixture操作"]')
+      ?.click();
+  });
+  const details = [...document.body.querySelectorAll('[role="menuitem"]')].find(
+    (item) => item.textContent?.includes('查看详情'),
+  ) as HTMLButtonElement;
+  await act(async () => details.click());
+
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('versions');
+    expect(document.body.querySelector('[role="dialog"] h3')?.textContent).toBe(
+      'Fixture · v1',
+    );
+  });
+
+  await act(async () => {
+    document.body
+      .querySelector<HTMLButtonElement>('[aria-label="关闭 Skill 内容"]')
+      ?.click();
+  });
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  expect(
+    new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    ).get('view'),
+  ).toBe('versions');
+
+  await act(async () => button('返回 Skill 仓库')?.click());
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(
+      container.querySelector<HTMLButtonElement>('[aria-label="Fixture操作"]'),
+    ).not.toBeNull();
+  });
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Fixture操作"]')
+      ?.click();
+  });
+  const versionsButton = [
+    ...document.body.querySelectorAll('[role="menuitem"]'),
+  ].find((item) => item.textContent?.includes('版本管理')) as HTMLButtonElement;
+  await act(async () => versionsButton.click());
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(
+      new URLSearchParams(
+        container.querySelector('[data-route]')!.textContent!,
+      ).get('view'),
+    ).toBe('versions');
+  });
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+});
+
 it.each(['run', 'test'] as const)(
   'opens a %s conversation from versions without stale synchronization restoring the previous view and inspector',
   async (surface) => {

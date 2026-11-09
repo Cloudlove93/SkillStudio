@@ -489,9 +489,9 @@ describe('Skill-first workspace UI contract', () => {
     expect(panel).toContain('表现最佳');
     expect(panel).toContain("type ReviewTab = 'changes' | 'preview' | 'tests'");
     expect(panel).toContain('完整预览');
-    expect(panel).toContain('撤销这一项');
+    expect(panel).not.toContain('撤销这一项');
     expect(panel).toContain('detail.draft?.previewContent');
-    expect(panel).toContain('buildChangeRemovalFeedback');
+    expect(panel).not.toContain('buildChangeRemovalFeedback');
     expect(panel).toContain('准备生成新版本');
     expect(panel).not.toContain(
       "cause instanceof Error ? cause.message : '测试没有完成，请重试'",

@@ -4,9 +4,12 @@ import {
   AudioLines,
   BookOpen,
   ChevronDown,
+  Download,
   FileText,
   FileUp,
+  History,
   Home,
+  Info,
   Layers3,
   LogOut,
   MessageSquareText,
@@ -20,6 +23,7 @@ import {
 import { PRODUCT_NAME } from '../../lib/brand';
 import { ThemeToggle } from '../theme-toggle';
 import { SkillConversationList } from './SkillConversationList';
+import { SkillContextMenu } from './SkillContextMenu';
 import type { RepositorySkill } from './SkillRepositoryWorkspace';
 import {
   getSessionName,
@@ -91,6 +95,10 @@ export function InnoSkillSidebar(props: Props) {
   } | null>(null);
   const [draftName, setDraftName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [skillMenu, setSkillMenu] = useState<{
+    skill: RepositorySkill;
+    anchor: HTMLButtonElement;
+  } | null>(null);
   const drafts = props.sessions.filter((item) => item.status !== 'completed');
   const showConversations = Boolean(
     props.activeSkillName &&
@@ -237,48 +245,29 @@ export function InnoSkillSidebar(props: Props) {
               >
                 <button
                   type="button"
+                  className="isk-sidebar-skill-main"
                   onClick={() => props.onSelectSkill(skill)}
                 >
                   <Layers3 />
                   <span>{skill.name}</span>
                 </button>
-                <details>
-                  <summary aria-label={`${skill.name} 更多操作`}>
-                    <MoreHorizontal />
-                  </summary>
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => props.onSkillAction(skill, 'overview')}
-                    >
-                      查看详情
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => props.onSkillAction(skill, 'versions')}
-                    >
-                      版本管理
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => props.onSkillAction(skill, 'export')}
-                    >
-                      导出 Skill
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => props.onSkillAction(skill, 'rename')}
-                    >
-                      重命名
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => props.onSkillAction(skill, 'remove')}
-                    >
-                      从工作区移除
-                    </button>
-                  </div>
-                </details>
+                <button
+                  type="button"
+                  className="isk-sidebar-skill-more"
+                  aria-label={`${skill.name} 更多操作`}
+                  aria-expanded={skillMenu?.skill.key === skill.key}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    const anchor = event.currentTarget;
+                    setSkillMenu((current) =>
+                      current?.skill.key === skill.key
+                        ? null
+                        : { skill, anchor },
+                    );
+                  }}
+                >
+                  <MoreHorizontal />
+                </button>
               </div>
             ))}
           </>
@@ -316,6 +305,26 @@ export function InnoSkillSidebar(props: Props) {
           </>
         ) : null}
       </nav>
+
+      {skillMenu ? (
+        <SkillContextMenu
+          anchor={skillMenu.anchor}
+          ariaLabel={`${skillMenu.skill.name} 更多操作`}
+          items={[
+            { id: 'overview', label: '查看详情', icon: Info },
+            { id: 'versions', label: '版本管理', icon: History },
+            { id: 'export', label: '导出 Skill', icon: Download },
+            { id: 'rename', label: '重命名', icon: PencilLine },
+            { id: 'remove', label: '从工作区移除', icon: LogOut },
+          ]}
+          onClose={() => setSkillMenu(null)}
+          onSelect={(action) => {
+            const selected = skillMenu.skill;
+            setSkillMenu(null);
+            props.onSkillAction(selected, action as SkillMenuAction);
+          }}
+        />
+      ) : null}
 
       <div className="skill-sidebar-footer">
         <details className="skill-user-menu">

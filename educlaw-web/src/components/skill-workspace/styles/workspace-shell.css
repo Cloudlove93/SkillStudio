@@ -1710,6 +1710,10 @@
 .skill-context-menu button.is-destructive:focus-visible {
   background: color-mix(in srgb, var(--destructive) 10%, transparent);
 }
+.skill-context-menu button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
 .skill-context-menu-separator {
   margin-top: 4px;
   padding-top: 4px;
