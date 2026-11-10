@@ -343,6 +343,29 @@
   letter-spacing: 0.1em;
 }
 
+.skill-home-way-heading {
+  display: flex;
+  width: min(720px, 100%);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.skill-home-import-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: #584cff;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.skill-home-import-link:hover {
+  text-decoration: underline;
+}
+
 .skill-home-way-grid {
   display: grid;
   width: min(720px, 100%);

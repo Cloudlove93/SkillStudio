@@ -15,6 +15,7 @@ import type {
   GuidedEducationDraftOp,
   GuidedEducationEvidenceSource,
   GuidedSkillDraft,
+  StructuredGuidedInput,
 } from '@educlaw/shared';
 import { query, withTransaction } from './db.js';
 import {
@@ -157,7 +158,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function cleanAcknowledgement(value: string): string {
-  const cleaned = value.replace(/[？?]+/g, '。').replace(/\s+/g, ' ').trim();
+  const cleaned = value
+    .replace(/[？?]+/g, '。')
+    .replace(/\s+/g, ' ')
+    .trim();
   return cleaned.slice(0, 200) || '明白了。';
 }
 
@@ -334,7 +338,9 @@ export function buildGuidedAssistantTurn(input: {
     input.extraction.operations,
   );
   const evaluation = evaluateDraft(draft, stateOverrides);
-  const acknowledgement = cleanAcknowledgement(input.extraction.acknowledgement);
+  const acknowledgement = cleanAcknowledgement(
+    input.extraction.acknowledgement,
+  );
 
   if (evaluation.ready_for_confirmation) {
     return {
@@ -407,10 +413,9 @@ function parseStagePhrasing(
   const fallbackQuestion = field
     ? FALLBACK_QUESTIONS[field]
     : `我已经记下${confirmationSummary ? `：${confirmationSummary}` : '这些信息'}。这个理解准确吗？`;
-  const question =
-    candidateIsUsable
-      ? firstQuestion.replace(/\?$/, '？')
-      : fallbackQuestion;
+  const question = candidateIsUsable
+    ? firstQuestion.replace(/\?$/, '？')
+    : fallbackQuestion;
   const candidateOptions = Array.isArray(phrasing?.suggested_options)
     ? phrasing.suggested_options
         .filter((option): option is string => typeof option === 'string')
@@ -443,7 +448,7 @@ function isEducationStepConfirmation(value: string): boolean {
   const normalized = value
     .normalize('NFKC')
     .toLocaleLowerCase()
-    .replace(/[\s，,。.!！、；;：:\/]+/g, '');
+    .replace(/[\s，,。.!！、；;：:/]+/g, '');
   if (isClearStageConfirmation(normalized)) return true;
   if (!normalized) return false;
 
@@ -520,12 +525,10 @@ export function buildGuidedAssistantTurnV2(input: {
     }
   }
 
-  const evaluation = evaluateGuidedFlow(
-    draft,
-    stateOverrides,
-    confirmedStages,
+  const evaluation = evaluateGuidedFlow(draft, stateOverrides, confirmedStages);
+  const acknowledgement = cleanAcknowledgement(
+    input.extraction.acknowledgement,
   );
-  const acknowledgement = cleanAcknowledgement(input.extraction.acknowledgement);
   if (evaluation.ready_for_confirmation) {
     return {
       draft: evaluation.normalized_draft,
@@ -640,7 +643,11 @@ const STEP_FALLBACK_OPTIONS: Record<GuidedCreationStep, string[]> = {
   intent_context: ['理解关键概念', '能够独立实践', '能解释并迁移应用'],
   teacher_experience: ['说说常见困难', '分享一次有效做法', '说明你会关注什么'],
   strategy_co_creation: ['先诊断再引导', '通过探究形成理解', '用反馈推动修正'],
-  action_adjustment: ['根据错误类型调整', '逐步增减学习支架', '关键节点由教师确认'],
+  action_adjustment: [
+    '根据错误类型调整',
+    '逐步增减学习支架',
+    '关键节点由教师确认',
+  ],
   evidence_review: ['用作品或表现判断', '用真实任务验证', '结合过程与结果判断'],
 };
 
@@ -707,9 +714,11 @@ function parseEducationPhrasing(
     ? step === 'intent_context'
       ? `${intentFallback}需要补充的地方可以直接告诉我。`
       : STEP_CONFIRMATION_QUESTIONS[step]
-    : usesExpectedStep && firstQuestion.length > 0 && firstQuestion.length <= 180
-    ? firstQuestion.replace(/\?$/, '？')
-    : intentFallback;
+    : usesExpectedStep &&
+        firstQuestion.length > 0 &&
+        firstQuestion.length <= 180
+      ? firstQuestion.replace(/\?$/, '？')
+      : intentFallback;
 
   const candidateOptions = Array.isArray(phrasing?.suggested_options)
     ? phrasing.suggested_options
@@ -775,11 +784,10 @@ export function buildGuidedAssistantTurnV3(input: {
     const hasRequiredEvidence = requiredDimensions.every((dimension) =>
       hasUserOwnedEvidence(draft, dimension),
     );
-    const hasConflictedInStep = requiredDimensions.some(
-      (dimension) =>
-        Boolean(draft[dimension]?.evidence.some(
-          (item) => item.source === 'conflicted',
-        )),
+    const hasConflictedInStep = requiredDimensions.some((dimension) =>
+      Boolean(
+        draft[dimension]?.evidence.some((item) => item.source === 'conflicted'),
+      ),
     );
     if (
       confirmedByUser &&
@@ -816,7 +824,9 @@ export function buildGuidedAssistantTurnV3(input: {
   }
 
   const evaluation = evaluateEducationFlow(draft, completedSteps);
-  const acknowledgement = cleanAcknowledgement(input.extraction.acknowledgement);
+  const acknowledgement = cleanAcknowledgement(
+    input.extraction.acknowledgement,
+  );
   const legacyStates = Object.fromEntries(
     GUIDED_DRAFT_FIELDS.map((field) => [field, 'missing']),
   ) as Record<GuidedDraftField, GuidedFieldState>;
@@ -922,10 +932,7 @@ function mapSession(row: Record<string, unknown>): GuidedCreationSession {
     Partial<Record<GuidedDraftField, GuidedFieldState>>
   >(row.field_states_json, {});
   const flowVersion = Math.max(1, Number(row.flow_version ?? 1));
-  const storedProgress = parseJson<unknown[]>(
-    row.confirmed_stages_json,
-    [],
-  );
+  const storedProgress = parseJson<unknown[]>(row.confirmed_stages_json, []);
   const confirmedStages = storedProgress.filter(
     (stage): stage is GuidedCreationStage =>
       typeof stage === 'string' && GUIDED_STAGE_SET.has(stage),
@@ -958,7 +965,26 @@ function mapSession(row: Record<string, unknown>): GuidedCreationSession {
     deleted_at: row.deleted_at ? asIso(row.deleted_at) : null,
     status: row.status as GuidedCreationStatus,
     model: typeof row.model === 'string' ? row.model : null,
+    creation_source:
+      row.creation_source === 'structured' || row.creation_source === 'document'
+        ? row.creation_source
+        : 'conversation',
     documents: parseJson<GuidedCreationDocument[]>(row.documents_json, []),
+    structured_fields: (() => {
+      const value = parseJson<StructuredGuidedInput | undefined>(
+        row.structured_fields_json,
+        undefined,
+      );
+      try {
+        return parseStructuredGuidedInput(value);
+      } catch {
+        return undefined;
+      }
+    })(),
+    generation_instruction:
+      typeof row.generation_instruction === 'string'
+        ? row.generation_instruction
+        : '',
     draft: flowVersion >= 3 ? {} : legacyEvaluation.normalized_draft,
     field_states: legacyEvaluation.field_states,
     education_draft: educationEvaluation?.normalized_draft,
@@ -991,9 +1017,7 @@ function mapMessage(row: Record<string, unknown>): GuidedCreationMessage {
     session_id: String(row.session_id),
     message_no: Number(row.message_no),
     client_message_id:
-      typeof row.client_message_id === 'string'
-        ? row.client_message_id
-        : null,
+      typeof row.client_message_id === 'string' ? row.client_message_id : null,
     role: row.role as GuidedCreationMessage['role'],
     content: String(row.content),
     metadata: parseJson<Record<string, unknown>>(row.metadata_json, {}),
@@ -1104,7 +1128,11 @@ export async function listGuidedCreations(input: {
     Math.max(1, Math.trunc(input.limit ?? DEFAULT_LIST_LIMIT)),
   );
   const values: unknown[] = [input.auth_user_id];
-  const where = ['user_id = $1', 'deleted_at is null', "creation_mode = 'guided'"];
+  const where = [
+    'user_id = $1',
+    'deleted_at is null',
+    "creation_mode = 'guided'",
+  ];
   if (input.status?.length) {
     values.push(input.status);
     where.push(`status = any($${values.length}::text[])`);
@@ -1159,12 +1187,7 @@ export async function renameGuidedCreation(input: {
         and deleted_at is null
         and status <> 'finalizing'
         and creation_mode = 'guided'`,
-    [
-      input.session_id,
-      input.auth_user_id,
-      input.revision_no,
-      displayName,
-    ],
+    [input.session_id, input.auth_user_id, input.revision_no, displayName],
   );
   if (result.rowCount !== 1) {
     throw new GuidedCreationError(
@@ -1364,7 +1387,8 @@ function currentFocusStep(
   const focusStep = [...session.messages]
     .reverse()
     .find((message) => message.role === 'assistant')?.metadata.focus_step;
-  return typeof focusStep === 'string' && GUIDED_CREATION_STEP_SET.has(focusStep)
+  return typeof focusStep === 'string' &&
+    GUIDED_CREATION_STEP_SET.has(focusStep)
     ? (focusStep as GuidedCreationStep)
     : null;
 }
@@ -1491,9 +1515,9 @@ async function generateAssistantTurn(input: {
     }
     const effectiveDraft = input.session.education_draft ?? {};
     const effectiveCompletedSteps = [...(input.session.completed_steps ?? [])];
-      const totalUserMessages = input.session.messages.filter(
-        (m) => m.role === 'user',
-      ).length;
+    const totalUserMessages = input.session.messages.filter(
+      (m) => m.role === 'user',
+    ).length;
     const stepRounds = currentStep
       ? input.session.messages.filter(
           (m) =>
@@ -1687,9 +1711,9 @@ async function generateAssistantTurn(input: {
       phrasing: null,
     });
   }
-      const totalUserMessages = input.session.messages.filter(
-        (m) => m.role === 'user',
-      ).length;
+  const totalUserMessages = input.session.messages.filter(
+    (m) => m.role === 'user',
+  ).length;
   if (totalUserMessages >= MAX_TOTAL_USER_MESSAGES) {
     const forcedExtraction: GuidedExtractionResult = {
       operations: [],
@@ -1754,7 +1778,8 @@ export async function processGuidedCreationMessage(input: {
   if (existingUserMessage) {
     const messageLeaseExpired =
       session.status === 'collecting' &&
-      Date.now() - new Date(session.updated_at).getTime() >= GUIDED_MESSAGE_LEASE_MS;
+      Date.now() - new Date(session.updated_at).getTime() >=
+        GUIDED_MESSAGE_LEASE_MS;
     if (session.status !== 'failed' && !messageLeaseExpired) {
       throw new GuidedCreationError(
         'MESSAGE_PROCESSING',
@@ -1956,7 +1981,7 @@ export async function processGuidedCreationMessage(input: {
         for update`,
       [input.session_id, input.auth_user_id],
     );
-      const lockedRow = locked.rows[0];
+    const lockedRow = locked.rows[0];
     if (
       !lockedRow ||
       Number(lockedRow.revision_no) !== acceptedRevision ||
@@ -2032,7 +2057,7 @@ export async function startGuidedCreation(input: {
   client_message_id: string;
   model?: string;
   documents?: GuidedCreationDocument[];
-  structured_fields?: import('@educlaw/shared').StructuredGuidedInput;
+  structured_fields?: StructuredGuidedInput;
 }): Promise<GuidedCreationSessionDetail> {
   let structuredFields;
   try {
@@ -2049,8 +2074,11 @@ export async function startGuidedCreation(input: {
   const clientMessageId = normalizeClientMessageId(input.client_message_id);
   const result = await query<Record<string, unknown>>(
     `insert into skill_guided_creation_sessions (
-       user_id, model, documents_json, start_client_message_id, flow_version, draft_json, creation_mode
-     ) values ($1, $2, $3::jsonb, $4, 3, $5::jsonb, 'guided')
+       user_id, model, documents_json, start_client_message_id, flow_version,
+       draft_json, creation_mode, creation_source, structured_fields_json
+     ) values (
+       $1, $2, $3::jsonb, $4, 3, $5::jsonb, 'guided', $6, $7::jsonb
+     )
      on conflict (user_id, start_client_message_id)
        where start_client_message_id is not null
      do nothing
@@ -2061,6 +2089,8 @@ export async function startGuidedCreation(input: {
       JSON.stringify(documents),
       clientMessageId,
       JSON.stringify(structuredInputToEducationDraft(structuredFields)),
+      structuredFields ? 'structured' : 'conversation',
+      JSON.stringify(structuredFields ?? {}),
     ],
   );
   let sessionId = String(result.rows[0]?.id ?? '');
@@ -2187,7 +2217,7 @@ export async function summarizeGuidedCreation(input: {
         where session_id = $1`,
       [input.session_id],
     );
-      const messageNo = Number(sequence.rows[0]?.last_message_no ?? 0) + 1;
+    const messageNo = Number(sequence.rows[0]?.last_message_no ?? 0) + 1;
     await client.query(
       `insert into skill_guided_creation_messages (
          session_id, message_no, role, content, metadata_json
@@ -2388,12 +2418,7 @@ export async function confirmGuidedCreation(input: {
           status in ('ready_for_confirmation', 'failed')
           or (status = 'finalizing' and updated_at < now() - interval '10 minutes')
         )`,
-    [
-      input.session_id,
-      input.auth_user_id,
-      input.revision_no,
-      input.request_id,
-    ],
+    [input.session_id, input.auth_user_id, input.revision_no, input.request_id],
   );
   if (claimed.rowCount !== 1) {
     throw new GuidedCreationError(
@@ -2491,6 +2516,7 @@ export async function confirmGuidedCreation(input: {
             set status = 'completed',
                 generated_snapshot_json = $5::jsonb,
                 validation_result_json = $6::jsonb,
+                display_name = coalesce(display_name, $10),
                 package_id = $7,
                 skill_id = $8,
                 skill_version_id = $9,
@@ -2512,6 +2538,7 @@ export async function confirmGuidedCreation(input: {
           created.packageId,
           skillId,
           skillVersionId,
+          snapshot!.skills[0]?.name || snapshot!.name,
         ],
       );
       if (completed.rowCount !== 1) {

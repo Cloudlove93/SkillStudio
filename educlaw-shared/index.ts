@@ -516,7 +516,13 @@ export interface GuidedCreationSession {
   deleted_at: string | null;
   status: GuidedCreationStatus;
   model: string | null;
+  /** How this completed Skill was originally created. Older rows default to conversation. */
+  creation_source?: 'conversation' | 'structured' | 'document';
   documents: GuidedCreationDocument[];
+  /** Original structured form values, retained for generation-history playback. */
+  structured_fields?: StructuredGuidedInput;
+  /** Optional instruction submitted with document-based generation. */
+  generation_instruction?: string;
   draft: GuidedSkillDraft;
   field_states: Record<GuidedDraftField, GuidedFieldState>;
   education_draft?: GuidedEducationDraft;

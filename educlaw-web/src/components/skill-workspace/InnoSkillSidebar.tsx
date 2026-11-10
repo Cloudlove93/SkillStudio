@@ -1,23 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ArenaThread, GuidedCreationSession } from '@educlaw/shared';
 import {
-  AudioLines,
   BookOpen,
-  ChevronDown,
   Download,
-  FileText,
-  FileUp,
   History,
   Home,
   Info,
   Layers3,
   LogOut,
-  MessageSquareText,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   PencilLine,
-  Plus,
   Settings,
 } from 'lucide-react';
 import { PRODUCT_NAME } from '../../lib/brand';
@@ -25,19 +19,13 @@ import { ThemeToggle } from '../theme-toggle';
 import { SkillConversationList } from './SkillConversationList';
 import { SkillContextMenu } from './SkillContextMenu';
 import type { RepositorySkill } from './SkillRepositoryWorkspace';
-import {
-  getSessionName,
-  type SkillCreateAction,
-  type SkillCreateMode,
-  type SkillMenuAction,
-} from './SkillWorkspaceSidebar';
+import { getSessionName, type SkillMenuAction } from './SkillWorkspaceSidebar';
 
 export type InnoSkillNavSection = 'home' | 'my-skills' | 'create';
 
 type Props = {
   sessions: GuidedCreationSession[];
   selectedSessionId: string | null;
-  selectedCreateMode: SkillCreateMode;
   activeSection: InnoSkillNavSection;
   collapsed: boolean;
   userName: string;
@@ -52,8 +40,8 @@ type Props = {
   completedConversationIds?: ReadonlySet<string>;
   onToggle: () => void;
   onNavigate: (section: Exclude<InnoSkillNavSection, 'create'>) => void;
-  onCreateMode: (mode: SkillCreateAction) => void;
   onSelectDraft: (session: GuidedCreationSession) => void;
+  onSelectGenerated: (session: GuidedCreationSession) => void;
   onRenameDraft: (
     session: GuidedCreationSession,
     displayName: string,
@@ -72,14 +60,6 @@ type Props = {
   onLogout: () => void;
 };
 
-const creationModes = [
-  { mode: 'conversation', label: '对话共创', icon: MessageSquareText },
-  { mode: 'multimodal', label: '实录蒸馏', icon: AudioLines },
-  { mode: 'document', label: '文档生成', icon: FileText },
-  { mode: 'manual', label: '结构视图', icon: PencilLine },
-  { mode: 'import', label: '导入 Skill ZIP', icon: FileUp },
-] as const;
-
 const statusLabel: Record<string, string> = {
   collecting: '待完善',
   ready_for_confirmation: '待确认',
@@ -88,7 +68,6 @@ const statusLabel: Record<string, string> = {
 };
 
 export function InnoSkillSidebar(props: Props) {
-  const menuRef = useRef<HTMLDetailsElement>(null);
   const [draftDialog, setDraftDialog] = useState<{
     mode: 'rename' | 'delete';
     session: GuidedCreationSession;
@@ -99,7 +78,12 @@ export function InnoSkillSidebar(props: Props) {
     skill: RepositorySkill;
     anchor: HTMLButtonElement;
   } | null>(null);
-  const drafts = props.sessions.filter((item) => item.status !== 'completed');
+  const drafts = props.sessions.filter(
+    (item) => item.status !== 'completed' && item.status !== 'cancelled',
+  );
+  const generated = props.sessions.filter(
+    (item) => item.status === 'completed',
+  );
   const showConversations = Boolean(
     props.activeSkillName &&
     props.onConversationSelect &&
@@ -107,15 +91,6 @@ export function InnoSkillSidebar(props: Props) {
     props.onConversationRename &&
     props.onConversationDelete,
   );
-
-  useEffect(() => {
-    const close = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node))
-        menuRef.current?.removeAttribute('open');
-    };
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, []);
 
   return (
     <aside
@@ -144,7 +119,7 @@ export function InnoSkillSidebar(props: Props) {
         <NavButton
           active={props.activeSection === 'home'}
           icon={<Home />}
-          label="主页"
+          label="新建 Skill"
           onClick={() => props.onNavigate('home')}
         />
         <NavButton
@@ -154,89 +129,77 @@ export function InnoSkillSidebar(props: Props) {
           onClick={() => props.onNavigate('my-skills')}
         />
 
-        <span className="isk-sidebar-section-label">生成</span>
-        <div
-          className={`isk-sidebar-create ${props.activeSection === 'create' ? 'is-active' : ''}`}
-        >
-          <button
-            type="button"
-            onClick={() => props.onCreateMode('conversation')}
-          >
-            <Plus />
-            <span>新建 Skill</span>
-          </button>
-          <details ref={menuRef}>
-            <summary aria-label="选择创建方式">
-              <ChevronDown />
-            </summary>
-            <div>
-              {creationModes.map(({ mode, label, icon: Icon }) => (
-                <button
-                  type="button"
-                  key={mode}
-                  className={
-                    props.selectedCreateMode === mode ? 'is-active' : ''
-                  }
-                  onClick={() => {
-                    menuRef.current?.removeAttribute('open');
-                    props.onCreateMode(mode);
-                  }}
-                >
-                  <Icon size={15} />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-          </details>
-        </div>
-
-        {drafts.slice(0, 4).map((draft) => (
+        <span className="isk-sidebar-section-label">最近生成 Skill</span>
+        {generated.slice(0, 5).map((item) => (
           <div
-            className={`isk-sidebar-draft ${props.selectedSessionId === draft.id ? 'is-active' : ''}`}
-            key={draft.id}
+            className={`isk-sidebar-skill ${props.selectedSessionId === item.id ? 'is-active' : ''}`}
+            key={item.id}
           >
             <button
               type="button"
-              className="skill-session-item"
-              onClick={() => props.onSelectDraft(draft)}
+              className="isk-sidebar-skill-main"
+              onClick={() => props.onSelectGenerated(item)}
             >
-              <span>{getSessionName(draft)}</span>
-              <em className={`is-${draft.status}`}>
-                {statusLabel[draft.status] || '草稿'}
-              </em>
+              <Layers3 />
+              <span>{getSessionName(item)}</span>
             </button>
-            <details>
-              <summary aria-label={`${getSessionName(draft)} 更多操作`}>
-                <MoreHorizontal />
-              </summary>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftName(getSessionName(draft));
-                    setDraftDialog({ mode: 'rename', session: draft });
-                  }}
-                >
-                  重命名
-                </button>
-                <button
-                  type="button"
-                  className="is-danger"
-                  onClick={() =>
-                    setDraftDialog({ mode: 'delete', session: draft })
-                  }
-                >
-                  删除
-                </button>
-              </div>
-            </details>
           </div>
         ))}
+
+        {drafts.length ? (
+          <>
+            <span className="isk-sidebar-section-label is-compact">
+              未完成草稿
+            </span>
+            {drafts.slice(0, 4).map((draft) => (
+              <div
+                className={`isk-sidebar-draft ${props.selectedSessionId === draft.id ? 'is-active' : ''}`}
+                key={draft.id}
+              >
+                <button
+                  type="button"
+                  className="skill-session-item"
+                  onClick={() => props.onSelectDraft(draft)}
+                >
+                  <span>{getSessionName(draft)}</span>
+                  <em className={`is-${draft.status}`}>
+                    {statusLabel[draft.status] || '草稿'}
+                  </em>
+                </button>
+                <details>
+                  <summary aria-label={`${getSessionName(draft)} 更多操作`}>
+                    <MoreHorizontal />
+                  </summary>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftName(getSessionName(draft));
+                        setDraftDialog({ mode: 'rename', session: draft });
+                      }}
+                    >
+                      重命名
+                    </button>
+                    <button
+                      type="button"
+                      className="is-danger"
+                      onClick={() =>
+                        setDraftDialog({ mode: 'delete', session: draft })
+                      }
+                    >
+                      删除
+                    </button>
+                  </div>
+                </details>
+              </div>
+            ))}
+          </>
+        ) : null}
 
         {props.skills.length ? (
           <>
             <span className="isk-sidebar-section-label is-compact">
-              最近 Skill
+              最近调试 Skill
             </span>
             {props.skills.slice(0, 5).map((skill) => (
               <div

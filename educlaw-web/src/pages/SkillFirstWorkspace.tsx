@@ -86,6 +86,11 @@ const GuidedSkillCreationPanel = lazy(() =>
     (module) => ({ default: module.GuidedSkillCreationPanel }),
   ),
 );
+const SkillGenerationHistoryPanel = lazy(() =>
+  import('../components/skill-workspace/SkillGenerationHistoryPanel').then(
+    (module) => ({ default: module.SkillGenerationHistoryPanel }),
+  ),
+);
 const DocumentSkillCreationPanel = lazy(() =>
   import('../components/skill-workspace/DocumentSkillCreationPanel').then(
     (module) => ({ default: module.DocumentSkillCreationPanel }),
@@ -181,6 +186,8 @@ function SkillFirstWorkspaceContent() {
   const [session, setSession] = useState<GuidedCreationSessionDetail | null>(
     null,
   );
+  const [generationHistory, setGenerationHistory] =
+    useState<GuidedCreationSessionDetail | null>(null);
   const [pendingGuidedMessage, setPendingGuidedMessage] =
     useState<PendingGuidedMessage | null>(null);
   const [selectedRepositorySkill, setSelectedRepositorySkill] =
@@ -592,6 +599,7 @@ function SkillFirstWorkspaceContent() {
           current?.key === restoredSkill.key ? current : restoredSkill,
         );
         setSession(null);
+        setGenerationHistory(null);
         setSelectedSessionId(null);
         selectedRef.current = null;
         const restoredView = [
@@ -618,6 +626,7 @@ function SkillFirstWorkspaceContent() {
     }
     if (PORTAL_VIEWS.has(route.view)) {
       setSession(null);
+      setGenerationHistory(null);
       setSelectedSessionId(null);
       selectedRef.current = null;
       setPendingGuidedMessage(null);
@@ -631,6 +640,12 @@ function SkillFirstWorkspaceContent() {
     repositoryReady,
     repositorySkills,
   ]);
+
+  const refreshGuidedCreations = useCallback(async () => {
+    const result = await liteApi.listGuidedCreations(token, { limit: 100 });
+    setSessions(result.items);
+    return result.items;
+  }, [token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -908,6 +923,7 @@ function SkillFirstWorkspaceContent() {
 
   const openSession = async (summary: GuidedCreationSession) => {
     activeRunRef.current = null;
+    setGenerationHistory(null);
     openingSessionRef.current = { id: summary.id, search: location.search };
     setPendingGuidedMessage(null);
     setSelectedRepositorySkill(null);
@@ -968,6 +984,39 @@ function SkillFirstWorkspaceContent() {
         openingSessionRef.current = null;
       toast.error(
         loadError instanceof Error ? loadError.message : '内容加载失败',
+      );
+    }
+  };
+
+  const openGenerationHistory = async (summary: GuidedCreationSession) => {
+    cancelOpeningSession();
+    activeRunRef.current = null;
+    setPendingGuidedMessage(null);
+    setSelectedRepositorySkill(null);
+    setSession(null);
+    setGenerationHistory(null);
+    setSelectedSessionId(summary.id);
+    selectedRef.current = summary.id;
+    setBusy(false);
+    setError(null);
+    setPhase(null);
+    setPreviews([]);
+    closeInspector({ force: true });
+    navigateWorkspaceView('create', null, true);
+    try {
+      const detail = await liteApi.getGuidedCreationDetail(token, {
+        session_id: summary.id,
+      });
+      if (selectedRef.current !== summary.id) return;
+      setGenerationHistory(detail);
+      setDocuments(detail.documents);
+    } catch (loadError) {
+      if (selectedRef.current === summary.id) {
+        setSelectedSessionId(null);
+        selectedRef.current = null;
+      }
+      toast.error(
+        loadError instanceof Error ? loadError.message : '生成记录加载失败',
       );
     }
   };
@@ -1043,6 +1092,7 @@ function SkillFirstWorkspaceContent() {
       setMultimodalCreationKey((current) => current + 1);
     }
     setSession(null);
+    setGenerationHistory(null);
     setSelectedRepositorySkill(null);
     setSelectedSessionId(null);
     selectedRef.current = null;
@@ -1058,6 +1108,7 @@ function SkillFirstWorkspaceContent() {
 
   const openRepository = () => {
     cancelOpeningSession();
+    setGenerationHistory(null);
     setVersionPreviewRequest(null);
     setInspectedVersionId(null);
     closeInspector({ force: true });
@@ -1071,6 +1122,7 @@ function SkillFirstWorkspaceContent() {
     setPendingGuidedMessage(null);
     setSelectedRepositorySkill(null);
     setSession(null);
+    setGenerationHistory(null);
     setSelectedSessionId(null);
     selectedRef.current = null;
     setDocuments([]);
@@ -1144,6 +1196,7 @@ function SkillFirstWorkspaceContent() {
         activeRunRef.current = null;
         setPendingGuidedMessage(null);
         setSession(null);
+        setGenerationHistory(null);
         setSelectedRepositorySkill(null);
         setSelectedSessionId(null);
         selectedRef.current = null;
@@ -1327,6 +1380,7 @@ function SkillFirstWorkspaceContent() {
     setPendingGuidedMessage(null);
     setSelectedRepositorySkill(skill);
     setSession(null);
+    setGenerationHistory(null);
     setSelectedSessionId(null);
     selectedRef.current = null;
     setDocuments([]);
@@ -1520,6 +1574,7 @@ function SkillFirstWorkspaceContent() {
     (workspaceState.activeView === 'create' &&
       !activeSkill &&
       !session &&
+      !generationHistory &&
       createMode === 'conversation' &&
       !visiblePendingGuidedMessage);
   const activeSidebarSection: InnoSkillNavSection =
@@ -1577,7 +1632,6 @@ function SkillFirstWorkspaceContent() {
       <InnoSkillSidebar
         sessions={sessions}
         selectedSessionId={selectedSessionId}
-        selectedCreateMode={createMode}
         activeSection={activeSidebarSection}
         collapsed={leftCollapsed}
         userName={user?.username || '用户'}
@@ -1592,8 +1646,8 @@ function SkillFirstWorkspaceContent() {
         completedConversationIds={completedConversationIds}
         onToggle={() => setLeftCollapsed((value) => !value)}
         onNavigate={(section) => openPortalView(section)}
-        onCreateMode={newSkill}
         onSelectDraft={(item) => void openSession(item)}
+        onSelectGenerated={(item) => void openGenerationHistory(item)}
         onRenameDraft={renameSession}
         onDeleteDraft={deleteSession}
         onSelectSkill={openRepositorySkill}
@@ -1621,8 +1675,10 @@ function SkillFirstWorkspaceContent() {
                 ? 'my-skills'
                 : activeSkill
                   ? `skill-${activeSkill.packageId}-${activeSkill.skillId}`
-                  : session?.id ||
-                    (workspaceState.activeView === 'home' ? 'home' : 'new')
+                  : generationHistory
+                    ? `history-${generationHistory.id}`
+                    : session?.id ||
+                      (workspaceState.activeView === 'home' ? 'home' : 'new')
             }
           >
             <Suspense
@@ -1641,6 +1697,8 @@ function SkillFirstWorkspaceContent() {
                   }
                   onOpenMultimodal={() => newSkill('multimodal')}
                   onOpenManual={() => newSkill('manual')}
+                  onOpenDocument={() => newSkill('document')}
+                  onOpenImport={() => newSkill('import')}
                 />
               ) : isRepositoryView ? (
                 <SkillRepositoryWorkspace
@@ -1715,6 +1773,8 @@ function SkillFirstWorkspaceContent() {
                     )
                   }
                 />
+              ) : generationHistory ? (
+                <SkillGenerationHistoryPanel session={generationHistory} />
               ) : session ? (
                 <GuidedSkillCreationPanel
                   session={session}
@@ -1755,7 +1815,10 @@ function SkillFirstWorkspaceContent() {
                 <DocumentSkillCreationPanel
                   token={token}
                   onGenerated={async () => {
-                    await refreshRepository();
+                    await Promise.all([
+                      refreshRepository(),
+                      refreshGuidedCreations(),
+                    ]);
                     closeInspector({ force: true });
                     navigateWorkspaceView('repository', null, true);
                   }}
@@ -1805,6 +1868,8 @@ function SkillFirstWorkspaceContent() {
                   }
                   onOpenMultimodal={() => newSkill('multimodal')}
                   onOpenManual={() => newSkill('manual')}
+                  onOpenDocument={() => newSkill('document')}
+                  onOpenImport={() => newSkill('import')}
                 />
               )}
             </Suspense>

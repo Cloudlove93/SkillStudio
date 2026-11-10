@@ -3,10 +3,12 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GuidedCreationSession } from '@educlaw/shared';
 import { InnoSkillSidebar } from './InnoSkillSidebar';
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean })
-  .IS_REACT_ACT_ENVIRONMENT = true;
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const skill = {
   key: '7:11',
@@ -55,7 +57,9 @@ describe('InnoSkill sidebar menu positioning', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
-    document.body.querySelectorAll('[role="menu"]').forEach((menu) => menu.remove());
+    document.body
+      .querySelectorAll('[role="menu"]')
+      .forEach((menu) => menu.remove());
     if (scrollHeightDescriptor) {
       Object.defineProperty(
         HTMLElement.prototype,
@@ -71,7 +75,6 @@ describe('InnoSkill sidebar menu positioning', () => {
         <InnoSkillSidebar
           sessions={[]}
           selectedSessionId={null}
-          selectedCreateMode="conversation"
           activeSection="my-skills"
           collapsed={false}
           userName="教师"
@@ -79,8 +82,8 @@ describe('InnoSkill sidebar menu positioning', () => {
           skills={[skill]}
           onToggle={vi.fn()}
           onNavigate={vi.fn()}
-          onCreateMode={vi.fn()}
           onSelectDraft={vi.fn()}
+          onSelectGenerated={vi.fn()}
           onRenameDraft={vi.fn().mockResolvedValue(undefined)}
           onDeleteDraft={vi.fn().mockResolvedValue(undefined)}
           onSelectSkill={vi.fn()}
@@ -113,5 +116,55 @@ describe('InnoSkill sidebar menu positioning', () => {
     expect(menu.style.top).toBe('456px');
     expect(menu.style.visibility).toBe('visible');
     expect(menu.style.maxHeight).toBe('240px');
+  });
+
+  it('separates generated history from the recent debug Skill list', async () => {
+    const generated = {
+      id: 'generated-1',
+      display_name: '分层作业 Skill',
+      status: 'completed',
+      documents: [],
+      draft: {},
+      field_states: {},
+      confirmation: null,
+      revision_no: 1,
+      package_id: '7',
+      skill_id: '11',
+    } as unknown as GuidedCreationSession;
+    const onSelectGenerated = vi.fn();
+    await act(async () => {
+      root.render(
+        <InnoSkillSidebar
+          sessions={[generated]}
+          selectedSessionId={null}
+          activeSection="home"
+          collapsed={false}
+          userName="教师"
+          isAdmin={false}
+          skills={[skill]}
+          onToggle={vi.fn()}
+          onNavigate={vi.fn()}
+          onSelectDraft={vi.fn()}
+          onSelectGenerated={onSelectGenerated}
+          onRenameDraft={vi.fn().mockResolvedValue(undefined)}
+          onDeleteDraft={vi.fn().mockResolvedValue(undefined)}
+          onSelectSkill={vi.fn()}
+          onSkillAction={vi.fn()}
+          onAdmin={vi.fn()}
+          onLogout={vi.fn()}
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain('新建 Skill');
+    expect(container.textContent).toContain('最近生成 Skill');
+    expect(container.textContent).toContain('最近调试 Skill');
+    expect(container.textContent).toContain('分层作业 Skill');
+    expect(container.textContent).not.toContain('+ 新建 Skill');
+    const generatedButton = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent?.includes('分层作业 Skill'),
+    );
+    await act(async () => generatedButton?.click());
+    expect(onSelectGenerated).toHaveBeenCalledWith(generated);
   });
 });

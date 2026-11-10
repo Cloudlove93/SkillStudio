@@ -3,6 +3,7 @@ import type { GuidedCreationDocument } from '@educlaw/shared';
 import {
   ArrowUp,
   FileText,
+  FileUp,
   MessageCircle,
   PencilLine,
   Plus,
@@ -18,6 +19,8 @@ type SkillCreationHomeProps = {
   onRemoveDocument: (index: number) => void;
   onOpenMultimodal: () => void;
   onOpenManual: () => void;
+  onOpenDocument?: () => void;
+  onOpenImport?: () => void;
 };
 
 export function SkillCreationHome({
@@ -28,6 +31,8 @@ export function SkillCreationHome({
   onRemoveDocument,
   onOpenMultimodal,
   onOpenManual,
+  onOpenDocument,
+  onOpenImport,
 }: SkillCreationHomeProps) {
   const [input, setInput] = useState('');
   const [dragActive, setDragActive] = useState(false);
@@ -147,7 +152,17 @@ export function SkillCreationHome({
           </div>
         </div>
 
-        <p className="skill-home-way-label">更多触发方式</p>
+        <div className="skill-home-way-heading">
+          <p className="skill-home-way-label">更多触发方式</p>
+          <button
+            type="button"
+            className="skill-home-import-link"
+            onClick={() => onOpenImport?.()}
+          >
+            <FileUp size={13} aria-hidden="true" />
+            导入 Skill ZIP
+          </button>
+        </div>
         <div className="skill-home-way-grid">
           <button type="button" onClick={onOpenMultimodal}>
             <span className="skill-home-way-icon is-video">
@@ -159,17 +174,14 @@ export function SkillCreationHome({
             <small>课堂音视频的证据对齐与回放核对，未确认不生成</small>
           </button>
 
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-          >
+          <button type="button" onClick={() => onOpenDocument?.()}>
             <span className="skill-home-way-icon is-document">
               <FileText size={19} aria-hidden="true" />
             </span>
             <strong>
-              材料提炼 <em>对话内完成</em>
+              文档生成 <em>单独处理</em>
             </strong>
-            <small>教案、课例、反思文档拖入上方对话框即可提炼</small>
+            <small>上传教案、课例或说明文档，并补充统一生成要求</small>
           </button>
 
           <button type="button" onClick={onOpenManual}>

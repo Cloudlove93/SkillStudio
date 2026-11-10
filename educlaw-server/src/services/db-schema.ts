@@ -191,10 +191,17 @@ const historicalSchemaStatements = [
         )
       ),
         model text,
+        creation_source text not null default 'conversation' check (
+          creation_source in ('conversation', 'structured', 'document')
+        ),
         start_client_message_id text,
         documents_json jsonb not null default '[]'::jsonb check (
         jsonb_typeof(documents_json) = 'array'
       ),
+      structured_fields_json jsonb not null default '{}'::jsonb check (
+        jsonb_typeof(structured_fields_json) = 'object'
+      ),
+      generation_instruction text not null default '',
       draft_json jsonb not null default '{}'::jsonb check (
         jsonb_typeof(draft_json) = 'object'
       ),
@@ -225,32 +232,44 @@ const historicalSchemaStatements = [
       check (error_json is null or jsonb_typeof(error_json) = 'object')
       )
     `,
-    `
+  `
       alter table skill_guided_creation_sessions
         add column if not exists start_client_message_id text
     `,
-    `
+  `
       alter table skill_guided_creation_sessions
         add column if not exists flow_version integer not null default 1
     `,
-    `
+  `
       alter table skill_guided_creation_sessions
         add column if not exists confirmed_stages_json jsonb not null default '[]'::jsonb
     `,
-    `
+  `
       alter table skill_guided_creation_sessions
         add column if not exists display_name varchar(200)
     `,
-    `
+  `
       alter table skill_guided_creation_sessions
         add column if not exists deleted_at timestamptz
     `,
-    `
+  `
+      alter table skill_guided_creation_sessions
+        add column if not exists creation_source text not null default 'conversation'
+    `,
+  `
+      alter table skill_guided_creation_sessions
+        add column if not exists structured_fields_json jsonb not null default '{}'::jsonb
+    `,
+  `
+      alter table skill_guided_creation_sessions
+        add column if not exists generation_instruction text not null default ''
+    `,
+  `
       create unique index if not exists uq_guided_session_start_message
         on skill_guided_creation_sessions (user_id, start_client_message_id)
         where start_client_message_id is not null
     `,
-    `
+  `
       create index if not exists idx_guided_sessions_user_status_updated
       on skill_guided_creation_sessions (user_id, status, updated_at desc)
   `,
