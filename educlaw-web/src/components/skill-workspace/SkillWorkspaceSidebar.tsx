@@ -38,6 +38,7 @@ export type SkillCreateMode =
 export type SkillCreateAction = SkillCreateMode | 'import';
 export type SkillMenuAction =
   | 'open'
+  | 'arena'
   | 'overview'
   | 'versions'
   | 'export'

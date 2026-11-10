@@ -167,4 +167,68 @@ describe('InnoSkill sidebar menu positioning', () => {
     await act(async () => generatedButton?.click());
     expect(onSelectGenerated).toHaveBeenCalledWith(generated);
   });
+
+  it('shows all debug Skills, nests the current Skill below its row, and exposes only supported actions', async () => {
+    const skills = [
+      skill,
+      ...Array.from({ length: 5 }, (_, index) => ({
+        ...skill,
+        key: `7:${index + 12}`,
+        skillId: String(index + 12),
+        name: `历史调试 Skill ${index + 1}`,
+      })),
+    ];
+
+    await act(async () => {
+      root.render(
+        <InnoSkillSidebar
+          sessions={[]}
+          selectedSessionId={null}
+          activeSection="my-skills"
+          collapsed={false}
+          userName="教师"
+          isAdmin={false}
+          skills={skills}
+          activeSkillKey={skill.key}
+          activeSkillName={skill.name}
+          conversations={[]}
+          selectedConversationId={null}
+          onToggle={vi.fn()}
+          onNavigate={vi.fn()}
+          onSelectDraft={vi.fn()}
+          onSelectGenerated={vi.fn()}
+          onRenameDraft={vi.fn().mockResolvedValue(undefined)}
+          onDeleteDraft={vi.fn().mockResolvedValue(undefined)}
+          onSelectSkill={vi.fn()}
+          onSkillAction={vi.fn()}
+          onConversationSelect={vi.fn()}
+          onNewConversation={vi.fn()}
+          onConversationRename={vi.fn()}
+          onConversationDelete={vi.fn()}
+          onAdmin={vi.fn()}
+          onLogout={vi.fn()}
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain('历史调试 Skill 5');
+    const activeRow = container.querySelector(
+      `.isk-sidebar-skill.is-active`,
+    )!;
+    expect(activeRow.nextElementSibling?.className).toContain(
+      'isk-sidebar-current-skill',
+    );
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      `[aria-label="${skill.name} 更多操作"]`,
+    )!;
+    await act(async () => trigger.click());
+    const menu = document.body.querySelector('[role="menu"]')!;
+    expect(menu.textContent).toContain('版本对比');
+    expect(menu.textContent).toContain('重命名');
+    expect(menu.textContent).toContain('从工作区移除');
+    expect(menu.textContent).not.toContain('查看详情');
+    expect(menu.textContent).not.toContain('版本管理');
+    expect(menu.textContent).not.toContain('导出 Skill');
+  });
 });

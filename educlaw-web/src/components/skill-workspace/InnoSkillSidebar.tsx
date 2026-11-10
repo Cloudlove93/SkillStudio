@@ -2,10 +2,8 @@ import { useState, type ReactNode } from 'react';
 import type { ArenaThread, GuidedCreationSession } from '@educlaw/shared';
 import {
   BookOpen,
-  Download,
-  History,
   Home,
-  Info,
+  Scale,
   Layers3,
   LogOut,
   MoreHorizontal,
@@ -31,6 +29,7 @@ type Props = {
   userName: string;
   isAdmin: boolean;
   skills: RepositorySkill[];
+  allRepositorySkills?: RepositorySkill[];
   activeSkillKey?: string | null;
   activeSkillName?: string | null;
   conversations?: ArenaThread[];
@@ -81,9 +80,25 @@ export function InnoSkillSidebar(props: Props) {
   const drafts = props.sessions.filter(
     (item) => item.status !== 'completed' && item.status !== 'cancelled',
   );
-  const generated = props.sessions.filter(
-    (item) => item.status === 'completed',
-  );
+  const generated = props.sessions
+    .filter((item) => item.status === 'completed')
+    .sort((left, right) => {
+      const updatedAt = (session: GuidedCreationSession) => {
+        if (session.package_id && session.skill_id) {
+          const skill = props.allRepositorySkills?.find(
+            (item) =>
+              item.packageId === session.package_id &&
+              item.skillId === session.skill_id,
+          );
+          if (skill?.updatedAt) return skill.updatedAt;
+        }
+        return session.updated_at;
+      };
+      return (
+        new Date(updatedAt(right)).getTime() -
+        new Date(updatedAt(left)).getTime()
+      );
+    });
   const showConversations = Boolean(
     props.activeSkillName &&
     props.onConversationSelect &&
@@ -129,22 +144,28 @@ export function InnoSkillSidebar(props: Props) {
           onClick={() => props.onNavigate('my-skills')}
         />
 
-        <span className="isk-sidebar-section-label">最近生成 Skill</span>
-        {generated.slice(0, 5).map((item) => (
-          <div
-            className={`isk-sidebar-skill ${props.selectedSessionId === item.id ? 'is-active' : ''}`}
-            key={item.id}
-          >
-            <button
-              type="button"
-              className="isk-sidebar-skill-main"
-              onClick={() => props.onSelectGenerated(item)}
-            >
-              <Layers3 />
-              <span>{getSessionName(item)}</span>
-            </button>
-          </div>
-        ))}
+        {generated.length ? (
+          <>
+            <span className="isk-sidebar-section-label">最近生成 Skill</span>
+            <div className="isk-sidebar-history-list is-generated-history">
+              {generated.map((item) => (
+                <div
+                  className={`isk-sidebar-skill ${props.selectedSessionId === item.id ? 'is-active' : ''}`}
+                  key={item.id}
+                >
+                  <button
+                    type="button"
+                    className="isk-sidebar-skill-main"
+                    onClick={() => props.onSelectGenerated(item)}
+                  >
+                    <Layers3 />
+                    <span>{getSessionName(item)}</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : null}
 
         {drafts.length ? (
           <>
@@ -196,65 +217,82 @@ export function InnoSkillSidebar(props: Props) {
           </>
         ) : null}
 
-        {props.skills.length ? (
+        {props.skills.length || showConversations ? (
           <>
             <span className="isk-sidebar-section-label is-compact">
               最近调试 Skill
             </span>
-            {props.skills.slice(0, 5).map((skill) => (
-              <div
-                className={`isk-sidebar-skill ${props.activeSkillKey === skill.key ? 'is-active' : ''}`}
-                key={skill.key}
-              >
-                <button
-                  type="button"
-                  className="isk-sidebar-skill-main"
-                  onClick={() => props.onSelectSkill(skill)}
-                >
-                  <Layers3 />
-                  <span>{skill.name}</span>
-                </button>
-                <button
-                  type="button"
-                  className="isk-sidebar-skill-more"
-                  aria-label={`${skill.name} 更多操作`}
-                  aria-expanded={skillMenu?.skill.key === skill.key}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    const anchor = event.currentTarget;
-                    setSkillMenu((current) =>
-                      current?.skill.key === skill.key
-                        ? null
-                        : { skill, anchor },
-                    );
-                  }}
-                >
-                  <MoreHorizontal />
-                </button>
-              </div>
-            ))}
+            <div
+              className={`isk-sidebar-history-list is-debug-history ${showConversations ? 'has-current-skill' : ''}`}
+            >
+              {props.skills.map((skill) => (
+                <div key={skill.key}>
+                  <div
+                    className={`isk-sidebar-skill ${props.activeSkillKey === skill.key ? 'is-active' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="isk-sidebar-skill-main"
+                      onClick={() => props.onSelectSkill(skill)}
+                    >
+                      <Layers3 />
+                      <span>{skill.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="isk-sidebar-skill-more"
+                      aria-label={`${skill.name} 更多操作`}
+                      aria-expanded={skillMenu?.skill.key === skill.key}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const anchor = event.currentTarget;
+                        setSkillMenu((current) =>
+                          current?.skill.key === skill.key
+                            ? null
+                            : { skill, anchor },
+                        );
+                      }}
+                    >
+                      <MoreHorizontal />
+                    </button>
+                  </div>
+                  {showConversations && props.activeSkillKey === skill.key ? (
+                    <CurrentSkillPanel
+                      activeSkillName={props.activeSkillName}
+                      conversations={props.conversations}
+                      selectedConversationId={props.selectedConversationId}
+                      conversationLoading={props.conversationLoading}
+                      conversationRunningIds={props.conversationRunningIds}
+                      completedConversationIds={
+                        props.completedConversationIds
+                      }
+                      onConversationSelect={props.onConversationSelect!}
+                      onNewConversation={props.onNewConversation!}
+                      onConversationRename={props.onConversationRename!}
+                      onConversationDelete={props.onConversationDelete!}
+                    />
+                  ) : null}
+                </div>
+              ))}
+              {showConversations &&
+              !props.skills.some(
+                (skill) => skill.key === props.activeSkillKey,
+              ) ? (
+                <CurrentSkillPanel
+                  activeSkillName={props.activeSkillName}
+                  conversations={props.conversations}
+                  selectedConversationId={props.selectedConversationId}
+                  conversationLoading={props.conversationLoading}
+                  conversationRunningIds={props.conversationRunningIds}
+                  completedConversationIds={props.completedConversationIds}
+                  onConversationSelect={props.onConversationSelect!}
+                  onNewConversation={props.onNewConversation!}
+                  onConversationRename={props.onConversationRename!}
+                  onConversationDelete={props.onConversationDelete!}
+                />
+              ) : null}
+            </div>
           </>
-        ) : null}
-
-        {showConversations ? (
-          <div className="isk-sidebar-current-skill">
-            <span>当前 Skill</span>
-            <strong>
-              <Layers3 size={14} />
-              {props.activeSkillName}
-            </strong>
-            <SkillConversationList
-              conversations={props.conversations ?? []}
-              selectedConversationId={props.selectedConversationId ?? null}
-              runningConversationIds={props.conversationRunningIds}
-              completedConversationIds={props.completedConversationIds}
-              loading={props.conversationLoading ?? false}
-              onConversationSelect={props.onConversationSelect!}
-              onNewConversation={props.onNewConversation!}
-              onRename={props.onConversationRename!}
-              onDelete={props.onConversationDelete!}
-            />
-          </div>
         ) : null}
 
         {props.isAdmin ? (
@@ -274,11 +312,15 @@ export function InnoSkillSidebar(props: Props) {
           anchor={skillMenu.anchor}
           ariaLabel={`${skillMenu.skill.name} 更多操作`}
           items={[
-            { id: 'overview', label: '查看详情', icon: Info },
-            { id: 'versions', label: '版本管理', icon: History },
-            { id: 'export', label: '导出 Skill', icon: Download },
+            { id: 'arena', label: '版本对比', icon: Scale },
             { id: 'rename', label: '重命名', icon: PencilLine },
-            { id: 'remove', label: '从工作区移除', icon: LogOut },
+            {
+              id: 'remove',
+              label: '从工作区移除',
+              icon: LogOut,
+              destructive: true,
+              separatorBefore: true,
+            },
           ]}
           onClose={() => setSkillMenu(null)}
           onSelect={(action) => {
@@ -400,5 +442,53 @@ function NavButton({
       <b>{label}</b>
       {badge ? <em>{badge} 待办</em> : null}
     </button>
+  );
+}
+
+function CurrentSkillPanel({
+  activeSkillName,
+  conversations,
+  selectedConversationId,
+  conversationLoading,
+  conversationRunningIds,
+  completedConversationIds,
+  onConversationSelect,
+  onNewConversation,
+  onConversationRename,
+  onConversationDelete,
+}: {
+  activeSkillName?: string | null;
+  conversations?: ArenaThread[];
+  selectedConversationId?: string | null;
+  conversationLoading?: boolean;
+  conversationRunningIds?: ReadonlySet<string>;
+  completedConversationIds?: ReadonlySet<string>;
+  onConversationSelect: (id: string) => void;
+  onNewConversation: () => void;
+  onConversationRename: (
+    thread: ArenaThread,
+    title: string,
+  ) => Promise<void> | void;
+  onConversationDelete: (thread: ArenaThread) => Promise<void> | void;
+}) {
+  return (
+    <div className="isk-sidebar-current-skill">
+      <span>当前 Skill</span>
+      <strong>
+        <Layers3 size={14} />
+        {activeSkillName}
+      </strong>
+      <SkillConversationList
+        conversations={conversations ?? []}
+        selectedConversationId={selectedConversationId ?? null}
+        runningConversationIds={conversationRunningIds}
+        completedConversationIds={completedConversationIds}
+        loading={conversationLoading ?? false}
+        onConversationSelect={onConversationSelect}
+        onNewConversation={onNewConversation}
+        onRename={onConversationRename}
+        onDelete={onConversationDelete}
+      />
+    </div>
   );
 }

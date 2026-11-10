@@ -1220,7 +1220,16 @@ function SkillFirstWorkspaceContent() {
     }
   };
 
+  const touchWorkspaceSkill = (skillKey: string | null) => {
+    if (!skillKey) return;
+    setWorkspaceSkillKeys((keys) => [
+      skillKey,
+      ...keys.filter((key) => key !== skillKey),
+    ]);
+  };
+
   const handleConversationCreated = (thread: ArenaThread) => {
+    touchWorkspaceSkill(activeSkillKey);
     setConversations((current) => [
       thread,
       ...current.filter((item) => item.id !== thread.id),
@@ -1253,6 +1262,7 @@ function SkillFirstWorkspaceContent() {
   ) => {
     const id = threadId ?? selectedConversationId;
     if (!id) return;
+    if (running) touchWorkspaceSkill(activeSkillKey);
     setRunningConversationIds((current) => {
       const next = new Set(current);
       if (running) next.add(id);
@@ -1386,9 +1396,6 @@ function SkillFirstWorkspaceContent() {
     setDocuments([]);
     setBusy(false);
     setError(null);
-    setWorkspaceSkillKeys((keys) =>
-      keys.includes(skill.key) ? keys : [...keys, skill.key],
-    );
     closeInspector({ force: true });
     setInspectedVersionId(null);
   };
@@ -1411,6 +1418,13 @@ function SkillFirstWorkspaceContent() {
         : null,
     );
     navigateWorkspaceView('versions', skill.key, true);
+    dispatchWorkspace({ type: 'dismiss-update' });
+  };
+
+  const openSkillArena = (skill: RepositorySkill) => {
+    activateRepositorySkill(skill);
+    setVersionPreviewRequest(null);
+    navigateWorkspaceView('arena', skill.key, true);
     dispatchWorkspace({ type: 'dismiss-update' });
   };
 
@@ -1508,6 +1522,10 @@ function SkillFirstWorkspaceContent() {
       setSidebarRenameSkill(skill);
       return;
     }
+    if (action === 'arena') {
+      openSkillArena(skill);
+      return;
+    }
     if (action === 'export') {
       setExportSkill(skill);
       return;
@@ -1563,9 +1581,9 @@ function SkillFirstWorkspaceContent() {
     repositorySkills.find((skill) => skill.key === activeSkillKey)?.name ||
     activeSkill?.name ||
     null;
-  const workspaceSkills = repositorySkills.filter((skill) =>
-    workspaceSkillKeys.includes(skill.key),
-  );
+  const workspaceSkills = workspaceSkillKeys
+    .map((key) => repositorySkills.find((skill) => skill.key === key))
+    .filter((skill): skill is RepositorySkill => Boolean(skill));
   const isRepositoryView =
     workspaceState.activeView === 'repository' ||
     workspaceState.activeView === 'my-skills';
@@ -1637,6 +1655,7 @@ function SkillFirstWorkspaceContent() {
         userName={user?.username || '用户'}
         isAdmin={isAdmin}
         skills={workspaceSkills}
+        allRepositorySkills={repositorySkills}
         activeSkillKey={activeSkillKey}
         activeSkillName={activeSkillName}
         conversations={conversations}

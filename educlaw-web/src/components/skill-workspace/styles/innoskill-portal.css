@@ -141,6 +141,53 @@
   padding-top: 11px;
 }
 
+.isk-sidebar-history-list {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-color: rgba(220, 222, 227, 0.65) transparent;
+  scrollbar-width: thin;
+}
+
+.isk-sidebar-history-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.isk-sidebar-history-list::-webkit-scrollbar-button,
+.isk-sidebar-history-list::-webkit-scrollbar-corner {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.isk-sidebar-history-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.isk-sidebar-history-list::-webkit-scrollbar-thumb {
+  min-height: 28px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background: rgba(220, 222, 227, 0.65);
+  background-clip: content-box;
+}
+
+.isk-sidebar-history-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(220, 222, 227, 0.75);
+  background-clip: content-box;
+}
+
+.isk-sidebar-history-list.is-generated-history {
+  height: 176px;
+}
+
+.isk-sidebar-history-list.is-debug-history {
+  height: 176px;
+}
+
+.isk-sidebar-history-list.is-debug-history.has-current-skill {
+  height: 430px;
+}
+
 .isk-sidebar-create {
   position: relative;
   display: grid;
@@ -1416,6 +1463,7 @@
 .isk-sidebar.is-collapsed .isk-nav-button em,
 .isk-sidebar.is-collapsed .isk-sidebar-create > button span,
 .isk-sidebar.is-collapsed .isk-sidebar-create > details,
+.isk-sidebar.is-collapsed .isk-sidebar-history-list,
 .isk-sidebar.is-collapsed .isk-sidebar-draft,
 .isk-sidebar.is-collapsed .isk-sidebar-skill,
 .isk-sidebar.is-collapsed .isk-sidebar-current-skill {
@@ -1445,6 +1493,7 @@
   .isk-sidebar .isk-nav-button em,
   .isk-sidebar .isk-sidebar-create > button span,
   .isk-sidebar .isk-sidebar-create > details,
+  .isk-sidebar .isk-sidebar-history-list,
   .isk-sidebar .isk-sidebar-draft,
   .isk-sidebar .isk-sidebar-skill,
   .isk-sidebar .isk-sidebar-current-skill {
