@@ -80,6 +80,7 @@ describe('InnoSkill sidebar menu positioning', () => {
           userName="教师"
           isAdmin={false}
           skills={[skill]}
+          allRepositorySkills={[skill]}
           onToggle={vi.fn()}
           onNavigate={vi.fn()}
           onSelectDraft={vi.fn()}
@@ -142,6 +143,7 @@ describe('InnoSkill sidebar menu positioning', () => {
           userName="教师"
           isAdmin={false}
           skills={[skill]}
+          allRepositorySkills={[skill]}
           onToggle={vi.fn()}
           onNavigate={vi.fn()}
           onSelectDraft={vi.fn()}
@@ -159,10 +161,10 @@ describe('InnoSkill sidebar menu positioning', () => {
     expect(container.textContent).toContain('新建 Skill');
     expect(container.textContent).toContain('最近生成 Skill');
     expect(container.textContent).toContain('最近调试 Skill');
-    expect(container.textContent).toContain('分层作业 Skill');
+    expect(container.textContent).toContain('底部 Skill');
     expect(container.textContent).not.toContain('+ 新建 Skill');
     const generatedButton = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent?.includes('分层作业 Skill'),
+      (button) => button.textContent?.includes('底部 Skill'),
     );
     await act(async () => generatedButton?.click());
     expect(onSelectGenerated).toHaveBeenCalledWith(generated);

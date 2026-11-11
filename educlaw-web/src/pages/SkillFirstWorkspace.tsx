@@ -1407,6 +1407,38 @@ function SkillFirstWorkspaceContent() {
     dispatchWorkspace({ type: 'dismiss-update' });
   };
 
+  const openSkillOptimization = (skill: RepositorySkill) => {
+    activateRepositorySkill(skill);
+    setVersionPreviewRequest(null);
+    navigateWorkspaceView('optimize', skill.key, true);
+    dispatchWorkspace({ type: 'dismiss-update' });
+  };
+
+  const continueGenerationOptimization = async (
+    generation: GuidedCreationSessionDetail,
+  ) => {
+    if (!generation.package_id || !generation.skill_id) return;
+    const findSkill = (skills: RepositorySkill[]) =>
+      skills.find(
+        (skill) =>
+          skill.packageId === generation.package_id &&
+          skill.skillId === generation.skill_id,
+      );
+    const current = findSkill(repositorySkills);
+    if (current) {
+      openSkillOptimization(current);
+      return;
+    }
+    try {
+      const skills = await refreshRepository();
+      const skill = findSkill(skills);
+      if (!skill) throw new Error('找不到对应的 Skill，可能已被移除');
+      openSkillOptimization(skill);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '打开优化功能失败');
+    }
+  };
+
   const openSkillVersions = (
     skill: RepositorySkill,
     previewCurrentVersion: boolean,
@@ -1793,7 +1825,24 @@ function SkillFirstWorkspaceContent() {
                   }
                 />
               ) : generationHistory ? (
-                <SkillGenerationHistoryPanel session={generationHistory} />
+                <SkillGenerationHistoryPanel
+                  session={generationHistory}
+                  token={token}
+                  packageId={generationHistory.package_id}
+                  skillId={generationHistory.skill_id}
+                  onContinueOptimize={() =>
+                    void continueGenerationOptimization(generationHistory)
+                  }
+                  skillName={
+                    generationHistory.package_id && generationHistory.skill_id
+                      ? repositorySkills.find(
+                          (skill) =>
+                            skill.packageId === generationHistory.package_id &&
+                            skill.skillId === generationHistory.skill_id,
+                        )?.name
+                      : null
+                  }
+                />
               ) : session ? (
                 <GuidedSkillCreationPanel
                   session={session}

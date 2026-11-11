@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { GuidedCreationSessionDetail } from '@educlaw/shared';
-import { SkillGenerationHistoryPanel } from './SkillGenerationHistoryPanel';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  GuidedCreationSessionDetail,
+  SkillVersionDetail,
+} from '@educlaw/shared';
+import type { InteractiveOptimizationSession } from '../../api/lite-api';
+import {
+  buildOptimizationRecords,
+  getOptimizationDiffChunks,
+  SkillGenerationHistoryPanel,
+} from './SkillGenerationHistoryPanel';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -104,6 +112,8 @@ describe('SkillGenerationHistoryPanel', () => {
       root.render(<SkillGenerationHistoryPanel session={session} />),
     );
     expect(container.textContent).toContain('面向初中教师，输出可执行步骤');
+    expect(container.textContent).toContain('补充说明');
+    expect(container.querySelector('a[download="教学设计.md"]')).not.toBeNull();
     const details = container.querySelector('details') as HTMLDetailsElement;
     expect(details).not.toBeNull();
     await act(async () =>
@@ -112,5 +122,152 @@ describe('SkillGenerationHistoryPanel', () => {
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
     );
     expect(container.textContent).toContain('# 分层教学');
+  });
+
+  it('shows uploaded files together with conversation-generated history', async () => {
+    const session: GuidedCreationSessionDetail = {
+      ...base,
+      creation_source: 'conversation',
+      structured_fields: undefined,
+      documents: [{ name: '课堂安全要求.md', content: '# 操作边界' }],
+      messages: [
+        {
+          ...base.messages[0],
+          role: 'user',
+          content: '请根据上传文件生成课堂安全 Skill',
+        },
+        base.messages[1],
+      ],
+    };
+    await act(async () =>
+      root.render(
+        <SkillGenerationHistoryPanel
+          session={session}
+          skillName="融合教学设计助手"
+        />,
+      ),
+    );
+
+    expect(container.querySelector('h1')?.textContent).toBe('融合教学设计助手');
+    expect(container.textContent).toContain('对话中上传的文件');
+    expect(container.textContent).toContain('课堂安全要求.md');
+    expect(container.textContent).toContain('请根据上传文件生成课堂安全 Skill');
+    const details = container.querySelector('details') as HTMLDetailsElement;
+    await act(async () =>
+      details
+        .querySelector('summary')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
+    );
+    expect(container.textContent).toContain('# 操作边界');
+  });
+
+  it('offers a one-click entry to continue optimizing the generated Skill', async () => {
+    const onContinueOptimize = vi.fn();
+    await act(async () =>
+      root.render(
+        <SkillGenerationHistoryPanel
+          session={base}
+          skillName="融合教学设计助手"
+          onContinueOptimize={onContinueOptimize}
+        />,
+      ),
+    );
+    const button = container.querySelector<HTMLButtonElement>(
+      '.skill-generation-history-continue-button',
+    );
+    expect(button?.textContent).toBe('继续优化');
+    await act(async () => button?.click());
+    expect(onContinueOptimize).toHaveBeenCalledTimes(1);
+  });
+
+  it('merges saved optimization versions with their persisted conversations', () => {
+    const version = {
+      id: 'skill-version-2',
+      skillId: '11',
+      packageId: '7',
+      createdInPackageVersionId: 'package-version-2',
+      versionNumber: 2,
+      source: 'interactive',
+      basedOnVersionId: 'skill-version-1',
+      skill: {
+        id: '11',
+        dirName: 'lesson-plan',
+        name: '函数分层作业',
+        description: '',
+        skillMd: '# Skill',
+      },
+      contentHash: 'hash',
+      status: 'active',
+      note: '补充执行步骤',
+      createdAt: '2026-11-11T10:00:00Z',
+      discardedAt: null,
+      discardedBy: null,
+      discardReason: null,
+      restoredAt: null,
+      restoredBy: null,
+    } as unknown as SkillVersionDetail;
+    const optimization = {
+      id: 'optimization-1',
+      packageId: '7',
+      threadId: 'thread-1',
+      targetSkillDirName: 'lesson-plan',
+      status: 'saved',
+      messages: [
+        { role: 'user', content: '补充执行步骤' },
+        { role: 'assistant', content: '已生成新的执行步骤。' },
+      ],
+      issues: [],
+      adoptedChanges: [
+        {
+          id: 'change-1',
+          target: 'skill',
+          targetId: 'lesson-plan',
+          targetName: '函数分层作业',
+          original: '旧的执行步骤',
+          modified: '新的执行步骤',
+          reason: '补充执行步骤',
+        },
+      ],
+      summary: '已采纳 1 项修改',
+      versionId: 'package-version-2',
+      versionNumber: 2,
+      createdAt: '2026-11-11T09:55:00Z',
+      updatedAt: '2026-11-11T10:01:00Z',
+    } as unknown as InteractiveOptimizationSession;
+    const draft = {
+      ...optimization,
+      id: 'optimization-draft',
+      status: 'active',
+      versionId: undefined,
+      versionNumber: undefined,
+      updatedAt: '2026-11-11T10:02:00Z',
+    } as unknown as InteractiveOptimizationSession;
+
+    const records = buildOptimizationRecords(
+      [optimization, draft],
+      [version],
+      '11',
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      versionNumber: 2,
+      source: 'interactive',
+      note: '补充执行步骤',
+      session: optimization,
+    });
+    expect(records.some((record) => record.id === 'session-optimization-draft')).toBe(
+      false,
+    );
+  });
+
+  it('keeps only added and removed chunks in the optimization diff', () => {
+    const chunks = getOptimizationDiffChunks(
+      'unchanged\nremove this\n',
+      'unchanged\nadd this\n',
+    );
+    expect(chunks).toEqual([
+      { count: 1, added: false, removed: true, value: 'remove this\n' },
+      { count: 1, added: true, removed: false, value: 'add this\n' },
+    ]);
   });
 });

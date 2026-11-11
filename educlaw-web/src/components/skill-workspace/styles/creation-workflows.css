@@ -20,14 +20,46 @@
 .skill-generation-history-header {
   flex: none;
   border-bottom: 1px solid var(--border);
-  padding: 0 4px 18px;
+  padding: 0 4px 12px;
 }
 .skill-generation-history-header h1 {
-  margin: 5px 0 8px;
+  margin: 4px 0 5px;
   color: var(--foreground);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 650;
   letter-spacing: -0.02em;
+}
+.skill-generation-history-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.skill-generation-history-title-row h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-generation-history-continue-button {
+  position: relative;
+  top: 68px;
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  padding: 6px 11px;
+  color: var(--primary);
+  font: inherit;
+  font-size: var(--workspace-text-xs);
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+}
+.skill-generation-history-continue-button:hover {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 17%, var(--card));
 }
 .skill-generation-history-header p {
   display: flex;
@@ -41,6 +73,32 @@
   margin-left: 6px;
   border-left: 1px solid var(--border);
   padding-left: 12px;
+}
+.skill-generation-history-tabs {
+  display: flex;
+  gap: 18px;
+  margin-top: 15px;
+  border-bottom: 1px solid var(--border);
+}
+.skill-generation-history-tabs button {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 8px 1px 9px;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: var(--workspace-text-xs);
+  cursor: pointer;
+}
+.skill-generation-history-tabs button:hover {
+  color: var(--foreground);
+}
+.skill-generation-history-tabs button.is-active {
+  border-bottom-color: var(--primary);
+  color: var(--foreground);
+  font-weight: 620;
 }
 .skill-generation-structured {
   flex: none;
@@ -105,10 +163,219 @@
 .skill-generation-conversation .skill-message-list {
   padding: 12px 6px 20px;
 }
+.skill-generation-conversation-documents {
+  flex: none;
+  padding: 18px 4px 0;
+}
+.skill-generation-conversation-documents .skill-generation-document-list {
+  gap: 8px;
+}
 .skill-generation-history-empty {
   margin: auto;
   color: var(--muted-foreground);
   font-size: 12px;
+}
+.skill-generation-optimization {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 4px 30px;
+}
+.skill-generation-optimization-list {
+  display: grid;
+  gap: 12px;
+}
+.skill-generation-optimization-card {
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--card);
+  padding: 14px 16px;
+}
+.skill-generation-optimization-card > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.skill-generation-optimization-card > header > div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+}
+.skill-generation-optimization-card strong {
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 650;
+}
+.skill-generation-optimization-card header span {
+  border-radius: 99px;
+  background: var(--muted);
+  padding: 3px 7px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.skill-generation-optimization-card time {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.skill-generation-optimization-note {
+  margin: 9px 0 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.skill-generation-optimization-changes {
+  margin-top: 13px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.skill-generation-optimization-changes > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--foreground);
+  font-size: 11px;
+  cursor: pointer;
+  list-style: none;
+}
+.skill-generation-optimization-changes > summary::-webkit-details-marker {
+  display: none;
+}
+.skill-generation-optimization-changes > summary::before {
+  margin-right: 7px;
+  color: var(--primary);
+  content: '▸';
+}
+.skill-generation-optimization-changes[open] > summary::before {
+  content: '▾';
+}
+.skill-generation-optimization-changes > summary span {
+  margin-left: auto;
+  border-radius: 99px;
+  background: var(--muted);
+  padding: 2px 7px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+.skill-generation-optimization-changes > div {
+  display: grid;
+  gap: 8px;
+  margin-top: 9px;
+}
+.skill-generation-optimization-changes article {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--muted) 18%, var(--card));
+}
+.skill-generation-optimization-changes article > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+}
+.skill-generation-optimization-changes article > header strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-generation-optimization-changes article > header span {
+  flex: none;
+  border-radius: 99px;
+  background: var(--muted);
+  padding: 2px 6px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+.skill-generation-optimization-changes article > header span.is-added {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.skill-generation-optimization-changes article > header span.is-removed {
+  background: var(--destructive-soft);
+  color: var(--destructive);
+}
+.skill-generation-optimization-changes article > p {
+  margin: 0;
+  border-top: 1px solid var(--border);
+  padding: 7px 10px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.skill-generation-optimization-diff {
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+}
+.skill-generation-optimization-diff-line {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  padding: 5px 10px;
+}
+.skill-generation-optimization-diff-line > span {
+  color: currentcolor;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+}
+.skill-generation-optimization-diff-line pre {
+  overflow: auto;
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.skill-generation-optimization-diff-line.is-removed {
+  background: color-mix(in srgb, var(--destructive-soft) 68%, var(--card));
+  color: var(--destructive);
+}
+.skill-generation-optimization-diff-line.is-added {
+  background: color-mix(in srgb, var(--success-soft) 68%, var(--card));
+  color: var(--success);
+}
+.skill-generation-optimization-no-diff {
+  margin: 0;
+  border-top: 1px solid var(--border);
+  padding: 8px 10px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.skill-generation-optimization-dialogue {
+  margin-top: 11px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.skill-generation-optimization-dialogue summary {
+  color: var(--primary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.skill-generation-optimization-dialogue > div {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+  padding: 2px 2px 3px;
+}
+.skill-generation-optimization-dialogue .skill-user-message {
+  max-width: 92%;
+}
+.skill-generation-optimization-system,
+.skill-generation-optimization-no-dialogue {
+  margin: 11px 0 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.6;
 }
 .skill-generation-documents {
   display: grid;
@@ -116,6 +383,15 @@
   gap: 22px;
   overflow-y: auto;
   padding: 22px 4px 40px;
+}
+.skill-generation-documents > .skill-generation-document-list {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  padding: 18px 20px 20px;
+}
+.skill-generation-documents > .skill-generation-document-list details {
+  background: color-mix(in srgb, var(--muted) 22%, var(--card));
 }
 .skill-generation-instruction {
   border: 1px solid var(--border);
@@ -171,6 +447,15 @@
   color: var(--muted-foreground);
   font-size: 10.5px;
   font-style: normal;
+}
+.skill-generation-document-list summary a {
+  flex: none;
+  color: var(--primary);
+  font-size: 11px;
+  text-decoration: none;
+}
+.skill-generation-document-list summary a:hover {
+  text-decoration: underline;
 }
 .skill-generation-document-list pre {
   overflow: auto;
@@ -1125,6 +1410,11 @@
   }
   .skill-generation-structured article:last-child {
     border-bottom: 0;
+  }
+  .skill-generation-optimization-card > header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
   }
   .skill-document-create-page {
     width: calc(100% - 34px);

@@ -84,6 +84,7 @@ export interface InteractiveOptimizationSession {
   id: string;
   packageId: string;
   threadId: string;
+  targetSkillDirName?: string;
   status: string;
   messages: InteractiveOptimizationMessage[];
   issues: DiagnosisIssue[];

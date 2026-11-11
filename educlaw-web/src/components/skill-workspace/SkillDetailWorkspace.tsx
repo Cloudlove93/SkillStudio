@@ -211,40 +211,6 @@ export function SkillDetailWorkspace(props: Props) {
               </button>
             </span>
           )}
-          <label className="skill-active-version skill-version-picker">
-            <span>新对话版本</span>
-            <select
-              disabled={props.versionsLoading || !selectedRunVersion}
-              value={selectedRunVersion?.id ?? ''}
-              onChange={(event) => setSelectedRunVersionId(event.target.value)}
-            >
-              {props.versions
-                .filter((version) => version.status !== 'discarded')
-                .map((version) => (
-                  <option value={version.id} key={version.id}>
-                    v{version.versionNumber}
-                  </option>
-                ))}
-            </select>
-          </label>
-          {props.selectedConversationId && (
-            <button
-              className="skill-secondary-button"
-              disabled={!selectedRunVersion || props.versionsLoading}
-              onClick={props.onNewConversation}
-            >
-              用所选版本新建对话
-            </button>
-          )}
-          {props.versionsHasMore && (
-            <button
-              className="skill-text-button"
-              disabled={props.versionsLoadingMore}
-              onClick={() => void props.onLoadMoreVersions?.()}
-            >
-              {props.versionsLoadingMore ? '正在加载…' : '加载更多版本'}
-            </button>
-          )}
         </header>
       )}
 
