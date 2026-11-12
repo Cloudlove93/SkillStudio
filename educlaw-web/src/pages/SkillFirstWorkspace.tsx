@@ -1718,6 +1718,7 @@ function SkillFirstWorkspaceContent() {
                   onOpenManual={() => newSkill('manual')}
                   onOpenDocument={() => newSkill('document')}
                   onOpenImport={() => newSkill('import')}
+                  onOpenRepository={openRepository}
                 />
               ) : isRepositoryView ? (
                 <SkillRepositoryWorkspace
@@ -1889,6 +1890,7 @@ function SkillFirstWorkspaceContent() {
                   onOpenManual={() => newSkill('manual')}
                   onOpenDocument={() => newSkill('document')}
                   onOpenImport={() => newSkill('import')}
+                  onOpenRepository={openRepository}
                 />
               )}
             </Suspense>
