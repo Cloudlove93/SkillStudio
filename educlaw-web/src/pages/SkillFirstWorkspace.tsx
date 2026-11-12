@@ -235,6 +235,11 @@ function SkillFirstWorkspaceContent() {
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
   >(() => initialConversationId.current);
+  const [runVersionRequest, setRunVersionRequest] = useState<{
+    requestId: number;
+    versionId: string;
+  } | null>(null);
+  const runVersionRequestId = useRef(0);
   const [conversationLoading, setConversationLoading] = useState(false);
   const conversationLoadRef = useRef(0);
   const [runningConversationIds, setRunningConversationIds] = useState<
@@ -295,6 +300,7 @@ function SkillFirstWorkspaceContent() {
       view: SkillWorkspaceView,
       skillKey: string | null,
       clearInspector = false,
+      replace = false,
     ) => {
       let baseSearch = location.search;
       if (clearInspector) {
@@ -315,7 +321,7 @@ function SkillFirstWorkspaceContent() {
           search: nextSearch,
           hash: location.hash,
         },
-        { replace: true },
+        { replace },
       );
     },
     [location.hash, location.pathname, location.search, navigate, search],
@@ -326,10 +332,11 @@ function SkillFirstWorkspaceContent() {
       view: SkillWorkspaceView,
       skillKey: string | null = activeSkillKey,
       clearInspector = false,
+      replace = false,
     ) => {
       const normalizedView = view === 'test' ? 'run' : view;
       dispatchWorkspace({ type: 'navigate', view: normalizedView });
-      replaceWorkspaceRoute(normalizedView, skillKey, clearInspector);
+      replaceWorkspaceRoute(normalizedView, skillKey, clearInspector, replace);
     },
     [activeSkillKey, replaceWorkspaceRoute],
   );
@@ -461,9 +468,7 @@ function SkillFirstWorkspaceContent() {
             String(thread.id) === (current ?? initialConversationId.current),
         )
           ? (current ?? initialConversationId.current)
-          : next[0]
-            ? String(next[0].id)
-            : null,
+          : null,
       );
       initialConversationId.current = null;
     } catch (loadError) {
@@ -604,11 +609,13 @@ function SkillFirstWorkspaceContent() {
         selectedRef.current = null;
         const restoredView = [
           'overview',
+          'debug',
           'run',
           'test',
           'arena',
           'optimize',
           'versions',
+          'settings',
         ].includes(route.view)
           ? route.view
           : 'overview';
@@ -1230,6 +1237,7 @@ function SkillFirstWorkspaceContent() {
 
   const handleConversationCreated = (thread: ArenaThread) => {
     touchWorkspaceSkill(activeSkillKey);
+    setRunVersionRequest(null);
     setConversations((current) => [
       thread,
       ...current.filter((item) => item.id !== thread.id),
@@ -1243,13 +1251,16 @@ function SkillFirstWorkspaceContent() {
   };
 
   const handleConversationUpdated = (thread: ArenaThread) => {
-    setConversations((current) =>
-      current.map((item) => (item.id === thread.id ? thread : item)),
-    );
+    touchWorkspaceSkill(activeSkillKey);
+    setConversations((current) => [
+      thread,
+      ...current.filter((item) => item.id !== thread.id),
+    ]);
   };
 
   const handleConversationSelect = (id: string) => {
     cancelOpeningSession();
+    setRunVersionRequest(null);
     setSelectedConversationId(id);
     closeInspector({ force: true });
     navigateWorkspaceView('run', activeSkillKey, true);
@@ -1335,10 +1346,23 @@ function SkillFirstWorkspaceContent() {
     };
   }, [runningConversationIds, token]);
 
-  const handleNewConversation = () => {
+  const handleStartConversation = (versionId: string) => {
+    cancelOpeningSession();
     setSelectedConversationId(null);
+    setRunVersionRequest({
+      requestId: ++runVersionRequestId.current,
+      versionId,
+    });
     closeInspector({ force: true });
     navigateWorkspaceView('run', activeSkillKey, true);
+  };
+
+  const handleNewConversation = () => {
+    if (!currentVersionId) {
+      toast.error('当前 Skill 暂无可调试版本');
+      return;
+    }
+    handleStartConversation(currentVersionId);
   };
 
   const renameConversation = async (thread: ArenaThread, title: string) => {
@@ -1389,6 +1413,7 @@ function SkillFirstWorkspaceContent() {
     activeRunRef.current = null;
     setPendingGuidedMessage(null);
     setSelectedRepositorySkill(skill);
+    setRunVersionRequest(null);
     setSession(null);
     setGenerationHistory(null);
     setSelectedSessionId(null);
@@ -1403,7 +1428,14 @@ function SkillFirstWorkspaceContent() {
   const openRepositorySkill = (skill: RepositorySkill) => {
     activateRepositorySkill(skill);
     setVersionPreviewRequest(null);
-    navigateWorkspaceView('run', skill.key, true);
+    navigateWorkspaceView('overview', skill.key, true);
+    dispatchWorkspace({ type: 'dismiss-update' });
+  };
+
+  const openRecentDebugSkill = (skill: RepositorySkill) => {
+    activateRepositorySkill(skill);
+    setVersionPreviewRequest(null);
+    navigateWorkspaceView('debug', skill.key, true);
     dispatchWorkspace({ type: 'dismiss-update' });
   };
 
@@ -1563,7 +1595,7 @@ function SkillFirstWorkspaceContent() {
       return;
     }
     if (action === 'overview') {
-      openSkillVersions(skill, true);
+      openRepositorySkill(skill);
       return;
     }
     if (action === 'versions') {
@@ -1635,12 +1667,21 @@ function SkillFirstWorkspaceContent() {
         : 'home';
 
   const detailView = (
-    ['overview', 'run', 'arena', 'optimize', 'versions'].includes(
+    ['overview', 'debug', 'run', 'arena', 'optimize', 'versions', 'settings'].includes(
       workspaceState.activeView,
     )
       ? workspaceState.activeView
-      : 'run'
-  ) as 'overview' | 'run' | 'arena' | 'optimize' | 'versions';
+      : 'overview'
+  ) as 'overview' | 'debug' | 'run' | 'arena' | 'optimize' | 'versions' | 'settings';
+  const currentRepositorySkill =
+    repositorySkills.find((skill) => skill.key === activeSkillKey) ??
+    selectedRepositorySkill;
+  const isSkillHomeView =
+    Boolean(activeSkill) &&
+    (detailView === 'overview' ||
+      detailView === 'debug' ||
+      detailView === 'versions' ||
+      detailView === 'settings');
   const inspectorSkill = activeSkill
     ? {
         name: activeSkill.name,
@@ -1670,12 +1711,14 @@ function SkillFirstWorkspaceContent() {
 
   return (
     <div
-      className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${isCreationHome ? 'is-create-home' : ''}`}
+      className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${isCreationHome ? 'is-create-home' : ''} ${isSkillHomeView ? 'is-skill-home' : ''}`}
       style={
         {
           '--skill-context-current': inspectorState.open
             ? `${inspectorWidth}px`
-            : '46px',
+            : isSkillHomeView
+              ? '0px'
+              : '46px',
         } as React.CSSProperties
       }
     >
@@ -1701,7 +1744,7 @@ function SkillFirstWorkspaceContent() {
         onSelectGenerated={(item) => void openGenerationHistory(item)}
         onRenameDraft={renameSession}
         onDeleteDraft={deleteSession}
-        onSelectSkill={openRepositorySkill}
+        onSelectSkill={openRecentDebugSkill}
         onSkillAction={handleSkillMenuAction}
         onConversationSelect={handleConversationSelect}
         onNewConversation={handleNewConversation}
@@ -1720,7 +1763,7 @@ function SkillFirstWorkspaceContent() {
           <div
             id="main-content"
             tabIndex={-1}
-            className={`skill-main-stage ${isRepositoryView ? 'is-repository' : ''}`}
+            className={`skill-main-stage ${isRepositoryView ? 'is-repository skill-primary-scroll-surface' : ''}`}
             key={
               isRepositoryView
                 ? 'my-skills'
@@ -1758,20 +1801,15 @@ function SkillFirstWorkspaceContent() {
                   search={search}
                   onSearch={handleWorkspaceSearch}
                   onSelectSkill={openRepositorySkill}
-                  onViewDetails={(skill) => openSkillVersions(skill, true)}
-                  onVersionManagement={(skill) =>
-                    openSkillVersions(skill, false)
-                  }
-                  onExportSkill={setExportSkill}
                   onSelectDraft={(item) => void openSession(item)}
                   onDeleteSkills={deleteRepositorySkills}
-                  onRenameSkill={renameRepositorySkill}
                   onNew={newSkill}
                 />
               ) : activeSkill ? (
                 <SkillDetailWorkspace
                   token={token}
                   skill={activeSkill}
+                  repositorySkill={currentRepositorySkill}
                   view={detailView}
                   versions={versions}
                   currentVersionId={currentVersionId}
@@ -1779,16 +1817,25 @@ function SkillFirstWorkspaceContent() {
                   versionsHasMore={versionsHasMore}
                   versionsLoadingMore={versionsLoadingMore}
                   onLoadMoreVersions={loadMoreVersions}
-                  onNewConversation={() => {
-                    setSelectedConversationId(null);
-                    closeInspector({ force: true });
-                  }}
+                  onOpenConversation={handleConversationSelect}
+                  onStartConversation={handleStartConversation}
+                  runVersionRequest={runVersionRequest}
+                  onRunVersionRequestHandled={(requestId) =>
+                    setRunVersionRequest((current) =>
+                      current?.requestId === requestId ? null : current,
+                    )
+                  }
                   versionsLoading={versionsLoading}
                   onNavigate={(view) => {
                     if (view === 'versions') setVersionPreviewRequest(null);
+                    if (view !== 'run') setSelectedConversationId(null);
                     navigateWorkspaceView(view);
                   }}
                   onBackToRepository={openRepository}
+                  onRenameSkill={renameRepositorySkill}
+                  onDeleteSkill={async (skill) => {
+                    await deleteRepositorySkills([skill]);
+                  }}
                   onRunStateChange={handleConversationRunState}
                   onPublishUpdate={publishUpdate}
                   onReloadVersions={reloadSkillVersions}
@@ -1989,7 +2036,10 @@ function SkillFirstWorkspaceContent() {
         </InspectorPortal>
         <WorkspaceInspector
           skillNavigation={
-            activeSkill
+            activeSkill &&
+            (detailView === 'run' ||
+              detailView === 'arena' ||
+              detailView === 'optimize')
               ? {
                   activeView: detailView,
                   onNavigate: (view) => navigateWorkspaceView(view),

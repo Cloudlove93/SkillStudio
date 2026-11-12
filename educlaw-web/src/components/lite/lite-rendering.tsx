@@ -160,11 +160,17 @@ function parseSkillFrontmatter(content: string): {
   return meta;
 }
 
-export function SkillMarkdownContent({ content }: { content: string }) {
+export function SkillMarkdownContent({
+  content,
+  showMetadata = true,
+}: {
+  content: string;
+  showMetadata?: boolean;
+}) {
   const skill = parseSkillFrontmatter(content);
   return (
     <div className="space-y-3">
-      {(skill.name || skill.description) && (
+      {showMetadata && (skill.name || skill.description) && (
         <div className="rounded-xl border border-primary/15 bg-primary/5 px-3 py-2 text-xs">
           {skill.name && (
             <div className="flex gap-2">

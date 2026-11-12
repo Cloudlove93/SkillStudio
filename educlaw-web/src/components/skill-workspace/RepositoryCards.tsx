@@ -1,19 +1,11 @@
 import type { GuidedCreationSession } from '@educlaw/shared';
-import { useRef } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
   Check,
   Clock3,
-  Download,
-  History,
-  MoreHorizontal,
-  PencilLine,
-  Play,
-  Trash2,
 } from 'lucide-react';
 import { getSessionName } from './SkillWorkspaceSidebar';
-import { SkillContextMenu } from './SkillContextMenu';
 import type { RepositorySkill } from './SkillRepositoryWorkspace';
 
 const repositoryDateFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -26,33 +18,16 @@ export function RepositorySkillCard({
   skill,
   managing,
   selected,
-  menuOpen,
-  onPreview,
   onOpen,
-  onVersionManagement,
-  onExport,
   onToggleSelection,
-  onToggleMenu,
-  onCloseMenu,
-  onRequestRename,
-  onRequestDelete,
 }: {
   skill: RepositorySkill;
   managing: boolean;
   selected: boolean;
-  menuOpen: boolean;
-  onPreview: () => void;
   onOpen: () => void;
-  onVersionManagement: () => void;
-  onExport: () => void;
   onToggleSelection: () => void;
-  onToggleMenu: () => void;
-  onCloseMenu: () => void;
-  onRequestRename: () => void;
-  onRequestDelete: () => void;
 }) {
   const cardAction = managing ? onToggleSelection : onOpen;
-  const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   return (
     <article
@@ -62,7 +37,7 @@ export function RepositorySkillCard({
       <button
         type="button"
         className="skill-repository-card-main"
-        aria-label={managing ? `选择${skill.name}` : `打开并使用${skill.name}`}
+        aria-label={managing ? `选择${skill.name}` : `进入${skill.name}主页`}
         aria-pressed={managing ? selected : undefined}
         onClick={cardAction}
       >
@@ -86,7 +61,7 @@ export function RepositorySkillCard({
             更新于 {repositoryDateFormatter.format(new Date(skill.updatedAt))}
           </time>
           <span className="skill-repository-card-open">
-            {managing ? (selected ? '已选择' : '选择') : '打开并使用'}
+            {managing ? (selected ? '已选择' : '选择') : '进入主页'}
             {managing ? (
               <Check size={15} aria-hidden="true" />
             ) : (
@@ -110,64 +85,7 @@ export function RepositorySkillCard({
             aria-label={`选择 ${skill.name}`}
           />
         </label>
-      ) : (
-        <div className="skill-repository-card-menu">
-          <button
-            ref={menuTriggerRef}
-            type="button"
-            aria-label={`${skill.name}操作`}
-            title={`${skill.name}操作`}
-            aria-expanded={menuOpen}
-            data-skill-delete-return={skill.skillId}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggleMenu();
-            }}
-          >
-            <MoreHorizontal size={17} aria-hidden="true" />
-          </button>
-          {menuOpen ? (
-            <SkillContextMenu
-              anchor={menuTriggerRef.current}
-              className="skill-repository-action-menu"
-              ariaLabel={`${skill.name}操作`}
-              items={[
-                { id: 'open', label: '打开并使用', icon: Play },
-                { id: 'details', label: '查看详情', icon: ArrowUpRight },
-                { id: 'versions', label: '版本管理', icon: History },
-                {
-                  id: 'export',
-                  label: '导出 Skill',
-                  icon: Download,
-                  disabled: skill.latestVersionId === null,
-                  title:
-                    skill.latestVersionId === null
-                      ? '当前 Skill 暂无可导出的正常版本'
-                      : undefined,
-                },
-                { id: 'rename', label: '重命名 Skill', icon: PencilLine },
-                {
-                  id: 'delete',
-                  label: '删除 Skill',
-                  icon: Trash2,
-                  destructive: true,
-                },
-              ]}
-              onClose={onCloseMenu}
-              onSelect={(action) => {
-                onCloseMenu();
-                if (action === 'open') onOpen();
-                if (action === 'details') onPreview();
-                if (action === 'versions') onVersionManagement();
-                if (action === 'export') onExport();
-                if (action === 'rename') onRequestRename();
-                if (action === 'delete') onRequestDelete();
-              }}
-            />
-          ) : null}
-        </div>
-      )}
+      ) : null}
     </article>
   );
 }

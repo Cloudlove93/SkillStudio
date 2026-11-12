@@ -585,7 +585,7 @@ describe('Skill-first workspace UI contract', () => {
     expect(page).toContain('key={multimodalCreationKey}');
   });
 
-  it('supports precise single and batch deletion from a paginated Skill repository', () => {
+  it('supports batch deletion from the paginated Skill repository and keeps focused single deletion in settings', () => {
     const repository = read('./SkillRepositoryWorkspace.tsx');
     const cards = read('./RepositoryCards.tsx');
     const dialog = read('./SkillDeleteConfirmDialog.tsx');
@@ -595,8 +595,10 @@ describe('Skill-first workspace UI contract', () => {
     expect(repository).toContain('批量管理');
     expect(repository).toContain('全选当前搜索结果');
     expect(repository).toContain('repositoryPageItems');
-    expect(cards).toContain('aria-label={`${skill.name}操作`}');
-    expect(cards).toContain('data-skill-delete-return={skill.skillId}');
+    expect(cards).toContain(
+      'aria-label={managing ? `选择${skill.name}` : `进入${skill.name}主页`}',
+    );
+    expect(repository).toContain('data-skill-delete-return-focus');
     expect(repository).toContain(
       'returnFocusSkillId={deleteReturnFocusSkillId}',
     );
@@ -672,7 +674,7 @@ describe('Skill-first workspace UI contract', () => {
       css.match(/\.skill-repository\s*\{([^}]*)\}/)?.[1] || '';
 
     expect(page).toContain(
-      "className={`skill-main-stage ${isRepositoryView ? 'is-repository' : ''}",
+      "className={`skill-main-stage ${isRepositoryView ? 'is-repository skill-primary-scroll-surface' : ''}",
     );
     expect(repositoryRule).not.toMatch(/(^|;)\s*height:\s*100%/);
     expect(repositoryRule).not.toContain('overflow-y: auto');
@@ -681,7 +683,7 @@ describe('Skill-first workspace UI contract', () => {
     );
     expect(css).toContain('.skill-repository-tabs');
     expect(css).toContain('.skill-repository-bulkbar');
-    expect(css).toContain('.skill-repository-card-menu');
+    expect(css).toContain('.skill-repository-card-main');
     expect(css).toContain('.skill-repository-pagination');
     expect(css).toContain('.skill-delete-dialog-backdrop');
     expect(css).toContain('.skill-delete-dialog');

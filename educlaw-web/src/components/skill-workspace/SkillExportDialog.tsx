@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { SkillVersionDetail } from '@educlaw/shared';
-import { Download, Loader2 } from 'lucide-react';
+import { Download, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { liteApi } from '../../api/lite-api';
 import type { RepositorySkill } from './SkillRepositoryWorkspace';
@@ -66,9 +67,12 @@ function SkillExportSession({
   useEffect(() => {
     mounted.current = true;
     const opener = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     dialogRef.current?.focus();
     return () => {
       mounted.current = false;
+      document.body.style.overflow = previousOverflow;
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
@@ -130,7 +134,7 @@ function SkillExportSession({
     }
   };
 
-  return (
+  return createPortal(
     <div
       className="skill-session-dialog-backdrop"
       role="presentation"
@@ -173,48 +177,60 @@ function SkillExportSession({
           }
         }}
       >
-        <h2>导出 Skill</h2>
-        <p>
-          选择要导出的固定版本。ZIP 只包含该版本真实保存的
-          SKILL.md，导出不会修改 Skill。
-        </p>
-        {loading ? (
-          <div className="skill-export-state" role="status">
-            <Loader2 className="spin" size={17} /> 正在读取版本
+        <header className="skill-dialog-header">
+          <div>
+            <h2>导出 Skill</h2>
+            <p>选择一个固定版本，导出其真实保存的 SKILL.md。</p>
           </div>
-        ) : versions.length === 0 ? (
-          <div className="skill-export-state">
-            当前 Skill 暂无可导出的正常版本
-          </div>
-        ) : (
-          <div
-            className="skill-export-version-list"
-            role="radiogroup"
-            aria-label="导出版本"
+          <button
+            type="button"
+            className="skill-dialog-close"
+            aria-label="关闭导出"
+            disabled={exporting}
+            onClick={onClose}
           >
-            {versions.map((version) => (
-              <label key={version.id}>
-                <input
-                  type="radio"
-                  name="skill-export-version"
-                  value={version.id}
-                  checked={selectedVersionId === version.id}
-                  onChange={() => setSelectedVersionId(version.id)}
-                  disabled={exporting}
-                />
-                <span>
-                  <strong>v{version.versionNumber}</strong>
-                  <small>{version.note || '正常版本'}</small>
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-        {error ? (
-          <div className="skill-dialog-error" role="alert">
-            {error}
-          </div>
-        ) : null}
+            <X size={17} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="skill-dialog-body skill-export-dialog-body">
+          {loading ? (
+            <div className="skill-export-state" role="status">
+              <Loader2 className="spin" size={17} /> 正在读取版本
+            </div>
+          ) : versions.length === 0 ? (
+            <div className="skill-export-state">
+              当前 Skill 暂无可导出的正常版本
+            </div>
+          ) : (
+            <div
+              className="skill-export-version-list"
+              role="radiogroup"
+              aria-label="导出版本"
+            >
+              {versions.map((version) => (
+                <label key={version.id}>
+                  <input
+                    type="radio"
+                    name="skill-export-version"
+                    value={version.id}
+                    checked={selectedVersionId === version.id}
+                    onChange={() => setSelectedVersionId(version.id)}
+                    disabled={exporting}
+                  />
+                  <span>
+                    <strong>v{version.versionNumber}</strong>
+                    <small>{version.note || '正常版本'}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+          {error ? (
+            <div className="skill-dialog-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+        </div>
         <footer>
           <button type="button" onClick={onClose} disabled={exporting}>
             取消
@@ -226,14 +242,15 @@ function SkillExportSession({
             onClick={() => void exportVersion()}
           >
             {exporting ? (
-              <Loader2 className="spin" size={15} />
+              <Loader2 className="spin" size={16} />
             ) : (
-              <Download size={15} />
+              <Download size={16} />
             )}
             {exporting ? '正在导出…' : '导出所选版本'}
           </button>
         </footer>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }

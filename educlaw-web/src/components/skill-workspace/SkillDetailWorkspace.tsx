@@ -12,7 +12,13 @@ import type {
   AnswerOptimizationRerunRequest,
   AnswerOptimizationSelection,
 } from './answer-optimization-selection';
+import { ArrowLeft } from 'lucide-react';
 import { liteApi } from '../../api/lite-api';
+import { SkillHomeShell, type SkillHomeView } from './SkillHomeShell';
+import { SkillContentWorkspace } from './SkillContentWorkspace';
+import { SkillDebugWorkspace } from './SkillDebugWorkspace';
+import { SkillManagementWorkspace } from './SkillManagementWorkspace';
+import type { RepositorySkill } from './SkillRepositoryWorkspace';
 
 const SkillArenaWorkspace = lazy(() =>
   import('./SkillArenaWorkspace').then((module) => ({
@@ -37,7 +43,7 @@ const SkillVersionWorkspace = lazy(() =>
 
 type DetailView = Extract<
   SkillWorkspaceView,
-  'overview' | 'run' | 'arena' | 'optimize' | 'versions'
+  'overview' | 'debug' | 'run' | 'arena' | 'optimize' | 'versions' | 'settings'
 >;
 
 export type SkillDetailSelection = {
@@ -45,12 +51,14 @@ export type SkillDetailSelection = {
   skillId: string;
   name: string;
   description: string;
+  updatedAt?: string;
   sections?: Array<{ key: string; title: string; content: string }>;
 };
 
 type Props = {
   token: string;
   skill: SkillDetailSelection;
+  repositorySkill: RepositorySkill | null;
   view: DetailView;
   versions: SkillVersionDetail[];
   currentVersionId: string | null;
@@ -58,7 +66,10 @@ type Props = {
   versionsHasMore?: boolean;
   versionsLoadingMore?: boolean;
   onLoadMoreVersions?: () => Promise<void>;
-  onNewConversation: () => void;
+  onOpenConversation: (threadId: string) => void;
+  onStartConversation: (versionId: string) => void;
+  runVersionRequest?: { requestId: number; versionId: string } | null;
+  onRunVersionRequestHandled?: (requestId: number) => void;
   versionsLoading: boolean;
   onPublishUpdate: (update: SkillPinnedUpdate, autoOpen?: boolean) => void;
   onReloadVersions: () => Promise<void>;
@@ -67,6 +78,11 @@ type Props = {
   onPreviewVersionChange?: (versionId: string | null) => void;
   onNavigate: (view: DetailView) => void;
   onBackToRepository: () => void;
+  onRenameSkill: (
+    skill: RepositorySkill,
+    displayName: string,
+  ) => Promise<void>;
+  onDeleteSkill: (skill: RepositorySkill) => Promise<void>;
   onRunStateChange?: (
     running: boolean,
     threadId?: string | null,
@@ -86,6 +102,10 @@ export function SkillDetailWorkspace(props: Props) {
     (version) => version.id === props.currentVersionId,
   );
   const [selectedRunVersionId, setSelectedRunVersionId] = useState('');
+  const runVersionRequest = props.runVersionRequest;
+  const onRunVersionRequestHandled = props.onRunVersionRequestHandled;
+  const onLoadMoreVersions = props.onLoadMoreVersions;
+  const debugVersionLoadCount = useRef(-1);
   useEffect(() => {
     if (
       selectedRunVersionId &&
@@ -97,7 +117,24 @@ export function SkillDetailWorkspace(props: Props) {
       setSelectedRunVersionId('');
     }
   }, [props.currentVersionId, props.versions, selectedRunVersionId]);
+  useEffect(() => {
+    const request = runVersionRequest;
+    if (!request) return;
+    const requested = props.versions.find(
+      (version) => version.id === request.versionId && version.status === 'active',
+    );
+    if (!requested) return;
+    setSelectedRunVersionId(requested.id);
+    onRunVersionRequestHandled?.(request.requestId);
+  }, [runVersionRequest, props.versions, onRunVersionRequestHandled]);
+  const requestedRunVersion = runVersionRequest
+    ? props.versions.find(
+        (version) =>
+          version.id === runVersionRequest.versionId && version.status === 'active',
+      )
+    : undefined;
   const selectedRunVersion =
+    requestedRunVersion ??
     props.versions.find(
       (version) =>
         version.id === selectedRunVersionId && version.status === 'active',
@@ -175,6 +212,39 @@ export function SkillDetailWorkspace(props: Props) {
     ? boundVersion
     : selectedRunVersion;
   const selectedRerun = useRef<string | null>(null);
+  const homeView: SkillHomeView | null =
+    ['overview', 'versions', 'debug', 'settings'].includes(props.view)
+      ? (props.view as SkillHomeView)
+      : null;
+  useEffect(() => {
+    if (
+      props.view !== 'debug' ||
+      props.versionsLoading ||
+      props.versionsLoadingMore ||
+      !props.versionsHasMore ||
+      !onLoadMoreVersions ||
+      debugVersionLoadCount.current === props.versions.length
+    )
+      return;
+    debugVersionLoadCount.current = props.versions.length;
+    void onLoadMoreVersions();
+  }, [
+    props.view,
+    props.versions.length,
+    props.versionsHasMore,
+    props.versionsLoading,
+    props.versionsLoadingMore,
+    onLoadMoreVersions,
+  ]);
+  const openCurrentVersionDebug = () => {
+    if (!currentVersion || currentVersion.status !== 'active') return;
+    const latest = props.conversations.find(
+      (thread) =>
+        thread.skillArenaConfig?.right?.skillVersionId === currentVersion.id,
+    );
+    if (latest) props.onOpenConversation(String(latest.id));
+    else props.onStartConversation(currentVersion.id);
+  };
   useEffect(() => {
     const request = props.answerRerunRequest;
     if (
@@ -194,27 +264,9 @@ export function SkillDetailWorkspace(props: Props) {
 
   return (
     <main className="skill-center skill-detail-workspace">
-      {props.view === 'run' && (
-        <header className="skill-workspace-topbar">
-          {props.selectedConversationId && (
-            <span role="status">
-              {boundVersion
-                ? `本对话版本：v${boundVersion.versionNumber}${boundVersion.status === 'discarded' ? '（已废弃，保留原对话绑定）' : ''}`
-                : '正在确认对话版本…'}
-            </span>
-          )}
-          {binding?.key === bindingKey && binding.error && (
-            <span role="alert">
-              {binding.error}
-              <button onClick={() => setBindingRetry((n) => n + 1)}>
-                重试
-              </button>
-            </span>
-          )}
-        </header>
-      )}
-
-      <div className="skill-detail-content">
+      <div
+        className={`skill-detail-content${homeView ? ' is-skill-home' : ''}${props.view === 'run' ? ' is-standalone-run' : ''}`}
+      >
         <Suspense
           fallback={
             <div className="skill-workspace-loading" role="status">
@@ -222,24 +274,162 @@ export function SkillDetailWorkspace(props: Props) {
             </div>
           }
         >
-          {props.view === 'overview' && <Overview skill={props.skill} />}
-          {props.view === 'run' && (
-            <SkillRunWorkspace
-              token={props.token}
-              packageId={props.skill.packageId}
-              version={runVersion}
-              currentPackageVersionId={
-                props.currentPackageVersionId ?? undefined
-              }
-              onRunStateChange={props.onRunStateChange}
-              onOptimizeAnswer={props.onOptimizeAnswer}
-              selectedThreadId={props.selectedConversationId}
-              onThreadCreated={props.onConversationCreated}
-              onThreadUpdated={props.onConversationUpdated}
-              rerunRequest={props.answerRerunRequest}
-              onRerunHandled={props.onRerunHandled}
-            />
-          )}
+          {homeView ? (
+            <SkillHomeShell
+              skillName={props.skill.name}
+              currentVersionNumber={currentVersion?.versionNumber ?? null}
+              activeView={homeView}
+              onNavigate={props.onNavigate}
+              onBackToRepository={props.onBackToRepository}
+            >
+              {props.view === 'overview' ? (
+                <SkillContentWorkspace
+                  token={props.token}
+                  packageId={props.skill.packageId}
+                  skill={props.skill}
+                  version={currentVersion ?? null}
+                  currentPackageVersionId={props.currentPackageVersionId}
+                  loading={props.versionsLoading}
+                  onDebug={openCurrentVersionDebug}
+                  onReload={props.onReloadVersions}
+                  onVersionChanged={(message) =>
+                    props.onPublishUpdate({
+                      id: 'version-changed',
+                      title: 'Skill 新版本已创建',
+                      message,
+                      actionLabel: '查看版本',
+                    })
+                  }
+                />
+              ) : null}
+              {props.view === 'versions' ? (
+                <SkillVersionWorkspace
+                  token={props.token}
+                  packageId={props.skill.packageId}
+                  versions={props.versions}
+                  currentVersionId={props.currentVersionId}
+                  loading={props.versionsLoading}
+                  currentPackageVersionId={props.currentPackageVersionId}
+                  hasMore={props.versionsHasMore}
+                  loadingMore={props.versionsLoadingMore}
+                  onLoadMore={props.onLoadMoreVersions}
+                  onReload={props.onReloadVersions}
+                  onBackToRepository={props.onBackToRepository}
+                  embedded
+                  autoPreviewCurrentRequestId={props.autoPreviewCurrentRequestId}
+                  onAutoPreviewCurrentHandled={props.onAutoPreviewCurrentHandled}
+                  onPreviewVersionChange={props.onPreviewVersionChange}
+                  onVersionChanged={(message) =>
+                    props.onPublishUpdate({
+                      id: 'version-changed',
+                      title: '版本状态已更新',
+                      message,
+                      actionLabel: '查看版本',
+                    })
+                  }
+                />
+              ) : null}
+              {props.view === 'debug' ? (
+                <SkillDebugWorkspace
+                  versions={props.versions}
+                  currentVersionId={props.currentVersionId}
+                  conversations={props.conversations}
+                  loading={props.versionsLoading}
+                  hasMoreVersions={props.versionsHasMore}
+                  loadingMoreVersions={props.versionsLoadingMore}
+                  onLoadMoreVersions={props.onLoadMoreVersions}
+                  onOpenConversation={props.onOpenConversation}
+                  onNewConversation={props.onStartConversation}
+                />
+              ) : null}
+              {props.view === 'settings' && props.repositorySkill ? (
+                <SkillManagementWorkspace
+                  token={props.token}
+                  skill={props.repositorySkill}
+                  onRename={props.onRenameSkill}
+                  onDelete={props.onDeleteSkill}
+                />
+              ) : null}
+              {props.view === 'settings' && !props.repositorySkill ? (
+                <div className="skill-home-status is-empty" role="status">
+                  当前 Skill 尚未同步到仓库，暂时无法管理。
+                </div>
+              ) : null}
+            </SkillHomeShell>
+          ) : null}
+          {props.view === 'run' ? (
+            <div className="skill-debug-run-page">
+              <header className="skill-debug-run-toolbar">
+                <button
+                  type="button"
+                  className="skill-text-button"
+                  onClick={() => props.onNavigate('debug')}
+                >
+                  <ArrowLeft size={15} aria-hidden="true" />
+                  返回调试会话
+                </button>
+                {props.selectedConversationId ? (
+                  <span role="status">
+                    {boundVersion
+                      ? `本对话固定使用 v${boundVersion.versionNumber}${boundVersion.status === 'discarded' ? '（已废弃）' : ''}`
+                      : '正在确认对话版本…'}
+                  </span>
+                ) : null}
+                {binding?.key === bindingKey && binding.error ? (
+                  <span role="alert">
+                    {binding.error}
+                    <button onClick={() => setBindingRetry((n) => n + 1)}>
+                      重试
+                    </button>
+                  </span>
+                ) : null}
+                {!props.selectedConversationId ? (
+                  <label className="skill-active-version skill-version-picker">
+                    <span>调试版本</span>
+                    <select
+                      disabled={props.versionsLoading || !selectedRunVersion}
+                      value={selectedRunVersion?.id ?? ''}
+                      onChange={(event) => setSelectedRunVersionId(event.target.value)}
+                    >
+                      {props.versions
+                        .filter((version) => version.status !== 'discarded')
+                        .map((version) => (
+                          <option value={version.id} key={version.id}>
+                            v{version.versionNumber}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                ) : null}
+                {props.versionsHasMore ? (
+                  <button
+                    className="skill-text-button"
+                    disabled={props.versionsLoadingMore}
+                    onClick={() => void props.onLoadMoreVersions?.()}
+                  >
+                    {props.versionsLoadingMore ? '正在加载…' : '加载更多版本'}
+                  </button>
+                ) : null}
+              </header>
+              <div className="skill-debug-run-content">
+                <SkillRunWorkspace
+                  token={props.token}
+                  packageId={props.skill.packageId}
+                  version={runVersion}
+                  currentPackageVersionId={
+                    props.currentPackageVersionId ?? undefined
+                  }
+                  onRunStateChange={props.onRunStateChange}
+                  onOptimizeAnswer={props.onOptimizeAnswer}
+                  selectedThreadId={props.selectedConversationId}
+                  onThreadCreated={props.onConversationCreated}
+                  onThreadUpdated={props.onConversationUpdated}
+                  rerunRequest={props.answerRerunRequest}
+                  onRerunHandled={props.onRerunHandled}
+                />
+              </div>
+            </div>
+          ) : null}
           {props.view === 'arena' && (
             <SkillArenaWorkspace
               token={props.token}
@@ -272,54 +462,8 @@ export function SkillDetailWorkspace(props: Props) {
               }}
             />
           )}
-          {props.view === 'versions' && (
-            <SkillVersionWorkspace
-              token={props.token}
-              packageId={props.skill.packageId}
-              versions={props.versions}
-              currentVersionId={props.currentVersionId}
-              loading={props.versionsLoading}
-              currentPackageVersionId={props.currentPackageVersionId}
-              hasMore={props.versionsHasMore}
-              loadingMore={props.versionsLoadingMore}
-              onLoadMore={props.onLoadMoreVersions}
-              onReload={props.onReloadVersions}
-              onBackToRepository={props.onBackToRepository}
-              autoPreviewCurrentRequestId={props.autoPreviewCurrentRequestId}
-              onAutoPreviewCurrentHandled={props.onAutoPreviewCurrentHandled}
-              onPreviewVersionChange={props.onPreviewVersionChange}
-              onVersionChanged={(message) =>
-                props.onPublishUpdate({
-                  id: 'version-changed',
-                  title: '版本状态已更新',
-                  message,
-                  actionLabel: '查看版本',
-                })
-              }
-            />
-          )}
         </Suspense>
       </div>
     </main>
-  );
-}
-
-function Overview({ skill }: { skill: SkillDetailSelection }) {
-  return (
-    <div className="skill-flat-overview skill-view-enter">
-      <div className="skill-overview-intro">
-        <span className="skill-eyebrow">教育 Skill</span>
-        <h1>{skill.name}</h1>
-        <p>{skill.description || '通过结构化流程完成教育场景任务'}</p>
-      </div>
-      <div className="skill-overview-sections">
-        {skill.sections?.map((section) => (
-          <section key={section.key}>
-            <h3>{section.title}</h3>
-            <p>{section.content}</p>
-          </section>
-        ))}
-      </div>
-    </div>
   );
 }

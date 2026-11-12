@@ -6,11 +6,13 @@ const VIEWS = new Set<SkillWorkspaceView>([
   'create',
   'repository',
   'overview',
+  'debug',
   'run',
   'test',
   'arena',
   'optimize',
   'versions',
+  'settings',
   'report',
 ]);
 const SKILL_KEY_PATTERN = /^[1-9]\d*:[1-9]\d*$/;

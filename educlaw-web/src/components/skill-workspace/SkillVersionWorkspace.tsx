@@ -10,6 +10,7 @@ import {
   GitCompare,
   History,
   Loader2,
+  RefreshCw,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ type Props = {
   onReload: () => Promise<void>;
   onVersionChanged: (message: string) => void;
   onBackToRepository: () => void;
+  embedded?: boolean;
   autoPreviewCurrentRequestId?: number | null;
   onAutoPreviewCurrentHandled?: (requestId: number) => void;
   onPreviewVersionChange?: (versionId: string | null) => void;
@@ -95,6 +97,11 @@ export function SkillVersionWorkspace(props: Props) {
   const current =
     props.versions.find((version) => version.id === props.currentVersionId) ??
     null;
+  const latestVersionId = props.versions.reduce<SkillVersionDetail | null>(
+    (latest, version) =>
+      !latest || version.versionNumber > latest.versionNumber ? version : latest,
+    null,
+  )?.id;
   const comparisonBase = comparison
     ? (visible.find((version) => version.id === comparison.baseVersionId) ??
       null)
@@ -311,17 +318,26 @@ export function SkillVersionWorkspace(props: Props) {
     <div className="skill-version-page skill-view-enter">
       <header className="skill-version-page-head">
         <div className="skill-version-page-title">
-          <button
-            type="button"
-            className="skill-version-back-repository"
-            onClick={props.onBackToRepository}
-          >
-            <ArrowLeft size={15} aria-hidden="true" />
-            返回 Skill 仓库
-          </button>
+          {!props.embedded ? (
+            <button
+              type="button"
+              className="skill-version-back-repository"
+              onClick={props.onBackToRepository}
+            >
+              <ArrowLeft size={15} aria-hidden="true" />
+              返回 Skill 仓库
+            </button>
+          ) : null}
           <div>
             <span className="skill-eyebrow">Skill 生命周期</span>
-            <h2>版本管理</h2>
+            <div className="skill-version-heading-line">
+              <h2>版本管理</h2>
+              <span>
+                {props.hasMore
+                  ? `已加载 ${props.versions.length} 个版本`
+                  : `${props.versions.length} 个版本`}
+              </span>
+            </div>
             <p>回退会创建新版本，已有内容和历史记录都不会被覆盖。</p>
           </div>
         </div>
@@ -340,6 +356,7 @@ export function SkillVersionWorkspace(props: Props) {
             disabled={props.loading || mutating}
             onClick={() => void props.onReload()}
           >
+            <RefreshCw size={14} aria-hidden="true" />
             刷新版本
           </button>
         </div>
@@ -353,8 +370,15 @@ export function SkillVersionWorkspace(props: Props) {
         <div className="skill-version-loading">当前 Skill 暂无版本记录</div>
       ) : (
         <div className="skill-version-table">
+          <div className="skill-version-table-head" aria-hidden="true">
+            <span>版本</span>
+            <span>状态</span>
+            <span>创建时间</span>
+            <span>操作</span>
+          </div>
           {visible.map((version) => {
             const isCurrent = version.id === props.currentVersionId;
+            const isLatest = version.id === latestVersionId;
             return (
               <article
                 key={version.id}
@@ -363,27 +387,22 @@ export function SkillVersionWorkspace(props: Props) {
                 <div className="skill-version-identity">
                   <span>v{version.versionNumber}</span>
                   <div>
-                    <strong>
-                      {isCurrent
-                        ? '当前使用版本'
-                        : version.note || sourceLabels[version.source]}
-                    </strong>
-                    <small>{sourceLabels[version.source]}</small>
+                    <strong>{version.note || sourceLabels[version.source]}</strong>
+                    <small>
+                      {sourceLabels[version.source]}
+                      {isLatest ? ' · 最新创建' : ''}
+                    </small>
                   </div>
                 </div>
-                <div
-                  className={`skill-version-status ${version.status === 'discarded' ? 'is-discarded' : ''}`}
-                >
+                <div className="skill-version-badges">
                   {isCurrent ? (
-                    <>
+                    <span className="skill-version-status">
                       <Check size={12} />
-                      当前版本
-                    </>
+                      当前使用
+                    </span>
                   ) : version.status === 'discarded' ? (
-                    '已废弃'
-                  ) : (
-                    '正常'
-                  )}
+                    <span className="skill-version-status is-discarded">已废弃</span>
+                  ) : null}
                 </div>
                 <time dateTime={version.createdAt}>
                   {versionDateFormatter.format(new Date(version.createdAt))}

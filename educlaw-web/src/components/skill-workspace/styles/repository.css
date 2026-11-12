@@ -280,7 +280,7 @@
   min-height: 40px;
   align-items: center;
   gap: 10px;
-  padding-right: 38px;
+  padding-right: 0;
 }
 .skill-repository-card-icon {
   display: grid;
@@ -405,32 +405,51 @@
   min-width: 168px;
 }
 .skill-export-dialog {
-  width: min(460px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
+}
+.skill-export-dialog-body {
+  padding-top: 16px;
+}
+.skill-export-dialog footer button {
+  display: inline-flex;
+  min-width: 84px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+.skill-export-dialog footer button.is-primary {
+  min-width: 156px;
 }
 .skill-export-version-list {
   display: grid;
-  max-height: 260px;
+  max-height: min(360px, calc(100dvh - 300px));
   gap: 8px;
   overflow-y: auto;
-  margin-top: 16px;
+  margin: 0;
+  padding-right: 4px;
 }
 .skill-export-version-list label {
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid var(--workspace-border);
+  border: 1px solid var(--workspace-border, var(--border));
+  min-height: 54px;
   border-radius: var(--workspace-radius-md);
   padding: 10px 12px;
   cursor: pointer;
 }
 .skill-export-version-list label:has(input:checked) {
-  border-color: var(--workspace-primary);
-  background: color-mix(in srgb, var(--workspace-primary) 6%, transparent);
+  border-color: var(--workspace-primary, var(--primary));
+  background: color-mix(in srgb, var(--workspace-primary, var(--primary)) 6%, transparent);
 }
 .skill-export-version-list input {
   width: 16px;
   height: 16px;
-  accent-color: var(--workspace-primary);
+  margin: 0;
+  accent-color: var(--workspace-primary, var(--primary));
 }
 .skill-export-version-list span {
   display: flex;
@@ -442,12 +461,12 @@
 }
 .skill-export-version-list small,
 .skill-export-state {
-  color: var(--workspace-muted);
+  color: var(--workspace-muted, var(--muted-foreground));
   font-size: var(--workspace-text-sm);
 }
 .skill-export-state {
   display: flex;
-  min-height: 88px;
+  min-height: 132px;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -506,7 +525,7 @@
 }
 .skill-delete-dialog-backdrop {
   position: fixed;
-  z-index: 90;
+  z-index: 125;
   inset: 0;
   display: grid;
   place-items: center;
