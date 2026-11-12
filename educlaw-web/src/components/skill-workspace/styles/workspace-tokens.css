@@ -1,5 +1,7 @@
 .skill-workspace-root,
-.skill-content-dialog {
+.skill-content-dialog,
+.skill-session-dialog-backdrop,
+.skill-delete-dialog-backdrop {
   --workspace-font-ui:
     'PingFang SC', 'Microsoft YaHei UI', 'Hiragino Sans GB', sans-serif;
   --workspace-font-mono: 'SFMono-Regular', 'Cascadia Code', Consolas, monospace;
@@ -34,7 +36,9 @@
 }
 
 .dark .skill-workspace-root,
-.dark .skill-content-dialog {
+.dark .skill-content-dialog,
+.dark .skill-session-dialog-backdrop,
+.dark .skill-delete-dialog-backdrop {
   --workspace-canvas: #111717;
   --workspace-surface: #171e20;
   --workspace-ink: #edf2f1;

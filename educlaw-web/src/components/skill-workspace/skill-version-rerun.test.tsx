@@ -87,11 +87,15 @@ it('consumes an optimization rerun once even after visiting version management a
         selectedConversationId={threadId}
         onConversationCreated={(t) => setThreadId(String(t.id))}
         onConversationUpdated={() => {}}
-        onNewConversation={() => setThreadId(null)}
+        onOpenConversation={setThreadId}
+        onStartConversation={() => setThreadId(null)}
         onReloadVersions={async () => {}}
         onPublishUpdate={() => {}}
         onNavigate={() => {}}
         onBackToRepository={() => {}}
+        repositorySkill={null}
+        onRenameSkill={vi.fn().mockResolvedValue(undefined)}
+        onDeleteSkill={vi.fn().mockResolvedValue(undefined)}
         onOptimizeAnswer={() => {}}
         answerRerunRequest={rerun}
         {...{ onRerunHandled: () => setRerun(null) }}

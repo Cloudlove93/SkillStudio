@@ -21,6 +21,7 @@ type Props = {
   packageId: string;
   version: SkillVersionDetail;
   currentPackageVersionId: string | null;
+  initialEditing?: boolean;
   onClose: () => void;
   onSaved: (result: ManualEditSkillVersionResult) => Promise<void> | void;
 };
@@ -30,11 +31,12 @@ export function SkillVersionContentDialog({
   packageId,
   version,
   currentPackageVersionId,
+  initialEditing = false,
   onClose,
   onSaved,
 }: Props) {
   const original = version.skill.skillMd;
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(initialEditing);
   const [draft, setDraft] = useState(original);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');

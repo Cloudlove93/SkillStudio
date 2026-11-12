@@ -76,4 +76,22 @@ describe('Skill workspace navigation state', () => {
     });
     expect(state.activeView).toBe('run');
   });
+
+  it('supports the Skill management settings surface', () => {
+    const state = skillWorkspaceReducer(createSkillWorkspaceState('overview'), {
+      type: 'navigate',
+      view: 'settings',
+    });
+    expect(state.activeView).toBe('settings');
+    expect(state.pinnedUpdate).toBeNull();
+  });
+
+  it('supports the version-scoped debug sessions surface', () => {
+    const state = skillWorkspaceReducer(createSkillWorkspaceState('overview'), {
+      type: 'navigate',
+      view: 'debug',
+    });
+    expect(state.activeView).toBe('debug');
+    expect(state.pinnedUpdate).toBeNull();
+  });
 });

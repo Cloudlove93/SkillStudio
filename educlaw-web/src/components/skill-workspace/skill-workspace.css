@@ -6,5 +6,18 @@
 @import './styles/multimodal-workbench.css';
 @import './styles/repository.css';
 @import './styles/skill-detail.css';
+@import './styles/skill-home.css';
 @import './styles/innoskill-home.css';
 @import './styles/innoskill-portal.css';
+
+/* Primary Skill pages keep native scrolling without showing the global blue thumb. */
+.skill-primary-scroll-surface {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.skill-primary-scroll-surface::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}

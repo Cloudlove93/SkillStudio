@@ -99,6 +99,14 @@ export function InnoSkillSidebar(props: Props) {
         new Date(updatedAt(left)).getTime()
       );
     });
+  const generatedName = (session: GuidedCreationSession) =>
+    (session.package_id && session.skill_id
+      ? props.allRepositorySkills?.find(
+          (skill) =>
+            skill.packageId === session.package_id &&
+            skill.skillId === session.skill_id,
+        )?.name
+      : null) || getSessionName(session);
   const showConversations = Boolean(
     props.activeSkillName &&
     props.onConversationSelect &&
@@ -159,7 +167,7 @@ export function InnoSkillSidebar(props: Props) {
                     onClick={() => props.onSelectGenerated(item)}
                   >
                     <Layers3 />
-                    <span>{getSessionName(item)}</span>
+                    <span>{generatedName(item)}</span>
                   </button>
                 </div>
               ))}

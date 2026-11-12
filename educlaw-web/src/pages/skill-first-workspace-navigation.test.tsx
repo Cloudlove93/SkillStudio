@@ -41,7 +41,7 @@ const threads = [91, 92].map((id) => ({
   title: `Conversation ${id}`,
   arenaKind: 'skill_arena',
   createdAt: '2026-10-16T00:00:00Z',
-  updatedAt: '2026-10-16T00:00:00Z',
+  updatedAt: `2026-10-16T0${id === 92 ? '2' : '1'}:00:00Z`,
   skillArenaConfig: {
     surface: 'run',
     left: { skillId: '11', skillVersionId: '1' },
@@ -289,10 +289,13 @@ it('resumes an unfinished guided draft after entering a Skill conversation from 
       new URLSearchParams(
         container.querySelector('[data-route]')!.textContent!,
       ).get('view'),
-    ).toBe('run');
-    expect(button('使用 Conversation 92')).toBeDefined();
+    ).toBe('debug');
+    expect(container.textContent).toContain('Conversation 92');
   });
-  await act(async () => button('使用 Conversation 92')!.click());
+  const debugConversation = [...container.querySelectorAll('button')].find(
+    (item) => item.textContent?.includes('Conversation 92'),
+  );
+  await act(async () => debugConversation!.click());
 
   await vi.waitFor(async () => {
     await act(async () => {});
@@ -312,6 +315,124 @@ it('resumes an unfinished guided draft after entering a Skill conversation from 
         container.querySelector('[data-route]')!.textContent!,
       ).get('view'),
     ).toBe('create');
+  });
+});
+
+it('restores the debug session workspace from the URL instead of falling back to overview', async () => {
+  await import('../components/skill-workspace/SkillDetailWorkspace');
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=debug&skill=7%3A11']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(container.querySelector('.skill-debug-page')).not.toBeNull();
+    expect(container.textContent).toContain('Conversation 92');
+    expect(
+      new URLSearchParams(
+        container.querySelector('[data-route]')!.textContent!,
+      ).get('view'),
+    ).toBe('debug');
+  });
+});
+
+it('renders a real conversation outside the Skill home shell and returns deterministically to debug history', async () => {
+  await Promise.all([
+    import('../components/skill-workspace/SkillDetailWorkspace'),
+    import('../components/skill-workspace/SkillRunWorkspace'),
+  ]);
+  await act(async () =>
+    root.render(
+      <MemoryRouter
+        initialEntries={['/?view=run&skill=7%3A11&conversation=92']}
+      >
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(container.querySelector('.skill-debug-run-page')).not.toBeNull();
+    expect(container.querySelector('.skill-home-shell')).toBeNull();
+    expect(button('返回调试会话')).toBeDefined();
+    expect(
+      new URLSearchParams(
+        container.querySelector('[data-route]')!.textContent!,
+      ).get('conversation'),
+    ).toBe('92');
+  });
+
+  await act(async () => button('返回调试会话')!.click());
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('debug');
+    expect(params.has('conversation')).toBe(false);
+    expect(container.querySelector('.skill-home-shell')).not.toBeNull();
+    expect(container.textContent).toContain('Conversation 92');
+  });
+});
+
+it('opens the most recently updated conversation bound to the current version from quick debug', async () => {
+  await Promise.all([
+    import('../components/skill-workspace/SkillDetailWorkspace'),
+    import('../components/skill-workspace/SkillRunWorkspace'),
+  ]);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=overview&skill=7%3A11']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(() => expect(button('调试 Skill')).toBeDefined());
+  await act(async () => button('调试 Skill')!.click());
+
+  await vi.waitFor(() => {
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('run');
+    expect(params.get('conversation')).toBe('92');
+  });
+});
+
+it('starts a current-version draft when quick debug has no existing conversation', async () => {
+  api.listThreadPage.mockResolvedValue({ items: [], nextCursor: null });
+  await Promise.all([
+    import('../components/skill-workspace/SkillDetailWorkspace'),
+    import('../components/skill-workspace/SkillRunWorkspace'),
+  ]);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=overview&skill=7%3A11']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(() => expect(button('调试 Skill')).toBeDefined());
+  await act(async () => button('调试 Skill')!.click());
+
+  await vi.waitFor(() => {
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('run');
+    expect(params.get('conversation')).toBeNull();
+    expect(container.querySelector<HTMLSelectElement>('.skill-version-picker select')?.value).toBe('1');
   });
 });
 
@@ -354,7 +475,7 @@ it('resumes an unfinished guided draft after opening the Skill repository', asyn
   });
 });
 
-it('opens repository details at the current version while version management stays list-only', async () => {
+it('opens the repository card homepage at the current version while version management stays list-only', async () => {
   const newerVersion = {
     ...version,
     id: '2',
@@ -400,58 +521,27 @@ it('opens repository details at the current version while version management sta
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(
-      container.querySelector<HTMLButtonElement>('[aria-label="Fixture操作"]'),
+      container.querySelector<HTMLButtonElement>('[aria-label="进入Fixture主页"]'),
     ).not.toBeNull();
   });
   await act(async () => {
     container
-      .querySelector<HTMLButtonElement>('[aria-label="Fixture操作"]')
+      .querySelector<HTMLButtonElement>('[aria-label="进入Fixture主页"]')
       ?.click();
   });
-  const details = [...document.body.querySelectorAll('[role="menuitem"]')].find(
-    (item) => item.textContent?.includes('查看详情'),
-  ) as HTMLButtonElement;
-  await act(async () => details.click());
 
   await vi.waitFor(async () => {
     await act(async () => {});
     const params = new URLSearchParams(
       container.querySelector('[data-route]')!.textContent!,
     );
-    expect(params.get('view')).toBe('versions');
-    expect(document.body.querySelector('[role="dialog"] h3')?.textContent).toBe(
-      'Fixture · v1',
-    );
+    expect(params.get('view')).toBe('overview');
+    expect(container.textContent).toContain('当前使用版本 v1');
+    expect(container.textContent).toContain('Fixture');
+    expect(container.textContent).not.toContain('newer but not current');
   });
 
-  await act(async () => {
-    document.body
-      .querySelector<HTMLButtonElement>('[aria-label="关闭 Skill 内容"]')
-      ?.click();
-  });
-  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-  expect(
-    new URLSearchParams(
-      container.querySelector('[data-route]')!.textContent!,
-    ).get('view'),
-  ).toBe('versions');
-
-  await act(async () => button('返回 Skill 仓库')?.click());
-  await vi.waitFor(async () => {
-    await act(async () => {});
-    expect(
-      container.querySelector<HTMLButtonElement>('[aria-label="Fixture操作"]'),
-    ).not.toBeNull();
-  });
-  await act(async () => {
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Fixture操作"]')
-      ?.click();
-  });
-  const versionsButton = [
-    ...document.body.querySelectorAll('[role="menuitem"]'),
-  ].find((item) => item.textContent?.includes('版本管理')) as HTMLButtonElement;
-  await act(async () => versionsButton.click());
+  await act(async () => button('版本管理')?.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(

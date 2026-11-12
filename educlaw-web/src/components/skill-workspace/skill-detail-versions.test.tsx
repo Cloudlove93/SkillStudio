@@ -42,6 +42,9 @@ function props(extra: Partial<Props> = {}): Props {
     onReloadVersions: vi.fn(),
     onNavigate: vi.fn(),
     onBackToRepository: vi.fn(),
+    repositorySkill: null,
+    onRenameSkill: vi.fn().mockResolvedValue(undefined),
+    onDeleteSkill: vi.fn().mockResolvedValue(undefined),
     onOptimizeAnswer: vi.fn(),
     conversations: [
       {
@@ -52,7 +55,8 @@ function props(extra: Partial<Props> = {}): Props {
     selectedConversationId: '91',
     onConversationCreated: vi.fn(),
     onConversationUpdated: vi.fn(),
-    onNewConversation: vi.fn(),
+    onOpenConversation: vi.fn(),
+    onStartConversation: vi.fn(),
     ...extra,
   } as Props;
 }
@@ -69,25 +73,29 @@ async function render(p: Props) {
 }
 it('displays and passes the conversation binding, not the repository current version', async () => {
   await render(props());
-  expect(container.textContent).toContain('本对话版本：v1');
+  expect(container.textContent).toContain('本对话固定使用 v1');
   expect(container.querySelector('output')?.textContent).toBe('91:1');
 });
-it('only detaches from an existing conversation on the explicit new-conversation action', async () => {
+it('returns from a concrete conversation to the deterministic debug sessions view', async () => {
   const p = props();
   await render(p);
-  await act(async () => {
-    const select = container.querySelector('select')!;
-    select.value = '2';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  expect(p.onNewConversation).not.toHaveBeenCalled();
-  expect(container.querySelector('output')?.textContent).toBe('91:1');
-  const button = Array.from(container.querySelectorAll('button')).find(
-    (b) => b.textContent === '用所选版本新建对话',
+  const back = Array.from(container.querySelectorAll('button')).find((button) =>
+    button.textContent?.includes('返回调试会话'),
   );
-  expect(button).toBeDefined();
-  await act(async () => button!.click());
-  expect(p.onNewConversation).toHaveBeenCalledOnce();
+  await act(async () => back?.click());
+  expect(p.onNavigate).toHaveBeenCalledWith('debug');
+});
+it('uses an explicit version request only for a new conversation', async () => {
+  const handled = vi.fn();
+  const p = props({
+    selectedConversationId: null,
+    runVersionRequest: { requestId: 7, versionId: '1' },
+    onRunVersionRequestHandled: handled,
+  });
+  await render(p);
+  expect(container.querySelector('select')?.value).toBe('1');
+  expect(container.querySelector('output')?.textContent).toBe(':1');
+  expect(handled).toHaveBeenCalledWith(7);
 });
 it('does not use a discarded selection for a new conversation', async () => {
   const p = props({ selectedConversationId: null });
@@ -132,7 +140,7 @@ it('loads a conversation binding outside the first page and retries metadata fai
       .find((b) => b.textContent === '重试')!
       .click(),
   );
-  expect(container.textContent).toContain('本对话版本：v1');
+  expect(container.textContent).toContain('本对话固定使用 v1');
   expect(container.querySelector('output')?.textContent).toBe('91:1');
 });
 it('ignores late binding metadata after a conversation switch', async () => {
@@ -151,5 +159,5 @@ it('ignores late binding metadata after a conversation switch', async () => {
     old.resolve({ id: '1', skillId: '11', versionNumber: 1, status: 'active' }),
   );
   expect(container.querySelector('output')?.textContent).toBe('92:2');
-  expect(container.textContent).not.toContain('本对话版本：v1');
+  expect(container.textContent).not.toContain('本对话固定使用 v1');
 });

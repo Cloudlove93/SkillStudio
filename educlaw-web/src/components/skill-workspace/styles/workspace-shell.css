@@ -1290,40 +1290,76 @@
 
 .skill-session-dialog-backdrop {
   position: fixed;
-  z-index: 90;
+  z-index: 120;
   inset: 0;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--foreground) 20%, transparent);
-  backdrop-filter: blur(2px);
+  box-sizing: border-box;
+  overflow: auto;
+  background: color-mix(in srgb, #0f172a 34%, transparent);
+  backdrop-filter: blur(3px);
+  padding: 24px;
 }
 .skill-session-dialog {
-  width: min(360px, calc(100vw - 32px));
+  display: grid;
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(720px, calc(100dvh - 48px));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--card);
-  padding: 20px;
-  box-shadow: var(--shadow-lg);
+  padding: 0;
+  box-shadow: 0 28px 80px rgb(15 23 42 / 28%);
+}
+.skill-session-dialog > header,
+.skill-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  border-bottom: 1px solid var(--border);
+  padding: 20px 22px 17px;
 }
 .skill-session-dialog h2 {
   margin: 0;
   color: var(--foreground);
-  font-size: 16px;
-  font-weight: 630;
+  font-size: 18px;
+  font-weight: 680;
 }
 .skill-rename-dialog header p {
-  margin-top: 7px;
+  margin-top: 5px;
   line-height: 1.55;
 }
-.skill-rename-dialog > label {
+.skill-dialog-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 22px 22px;
+}
+.skill-dialog-body > label {
   display: block;
-  margin-top: 16px;
   color: var(--foreground);
   font-size: var(--workspace-text-sm);
   font-weight: 560;
 }
-.skill-rename-dialog > label + input {
+.skill-dialog-body > label + input {
   margin-top: 7px;
+}
+.skill-dialog-close {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.skill-dialog-close:hover {
+  background: var(--muted);
+  color: var(--foreground);
 }
 .skill-rename-dialog-meta {
   display: flex;
@@ -1355,7 +1391,7 @@
 }
 .skill-session-dialog input {
   width: 100%;
-  height: 38px;
+  height: 42px;
   margin-top: 14px;
   border: 1px solid var(--border);
   border-radius: 9px;
@@ -1374,11 +1410,14 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 18px;
+  margin: 0;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--muted) 38%, var(--card));
+  padding: 14px 22px;
 }
 .skill-session-dialog footer button {
   min-width: 72px;
-  height: 34px;
+  height: 36px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--card);
@@ -1399,6 +1438,18 @@
 .skill-session-dialog footer button:disabled {
   opacity: 0.48;
   cursor: default;
+}
+
+@media (max-width: 640px) {
+  .skill-session-dialog-backdrop {
+    align-items: end;
+    padding: 12px;
+  }
+
+  .skill-session-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+  }
 }
 
 .skill-main-stage {

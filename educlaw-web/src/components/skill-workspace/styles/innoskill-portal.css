@@ -520,6 +520,11 @@
   padding-bottom: 0;
 }
 
+.isk-sidebar-current-skill .skill-conversation-item .skill-conversation-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .isk-sidebar .skill-sidebar-footer {
   padding: 8px 6px 0;
 }

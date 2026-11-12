@@ -18,7 +18,9 @@ describe('Skill workspace visual contract', () => {
   it('defines workspace typography and semantic color tokens', () => {
     const tokens = read('./styles/workspace-tokens.css');
 
-    expect(tokens).toContain("--workspace-font-ui:\n    'PingFang SC', 'Microsoft YaHei UI', 'Hiragino Sans GB', sans-serif");
+    expect(tokens).toMatch(
+      /--workspace-font-ui:\s*'PingFang SC', 'Microsoft YaHei UI', 'Hiragino Sans GB', sans-serif/,
+    );
     expect(tokens).toContain('--workspace-primary: #4658c9');
     expect(tokens).toContain('--workspace-evidence: #28766f');
     expect(tokens).toContain('--workspace-text-xs: 12px');
@@ -30,10 +32,10 @@ describe('Skill workspace visual contract', () => {
     const detail = read('./styles/skill-detail.css');
 
     expect(tokens).toMatch(
-      /\.skill-workspace-root,\s*\.skill-content-dialog\s*\{/,
+      /\.skill-workspace-root,\s*\.skill-content-dialog,\s*\.skill-session-dialog-backdrop,\s*\.skill-delete-dialog-backdrop\s*\{/,
     );
     expect(tokens).toMatch(
-      /\.dark \.skill-workspace-root,\s*\.dark \.skill-content-dialog\s*\{/,
+      /\.dark \.skill-workspace-root,\s*\.dark \.skill-content-dialog,\s*\.dark \.skill-session-dialog-backdrop,\s*\.dark \.skill-delete-dialog-backdrop\s*\{/,
     );
     expect(detail).toMatch(
       /\.skill-content-shell\s*\{[^}]*background:\s*var\(--workspace-surface, #ffffff\)/s,
