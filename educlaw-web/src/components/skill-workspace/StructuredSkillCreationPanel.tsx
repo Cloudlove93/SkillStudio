@@ -2,7 +2,6 @@ import { useRef, useState, type FormEvent } from 'react';
 import type { GuidedCreationDocument } from '@educlaw/shared';
 import { ArrowRight, Loader2, Paperclip } from 'lucide-react';
 import {
-  emptyStructuredSkillDraft,
   formatStructuredSkillRequest,
   hasStructuredSkillInput,
   type StructuredSkillDraft,
@@ -13,10 +12,15 @@ import { useWorkspaceInspector } from './WorkspaceInspectorProvider';
 
 type Props = {
   documents: GuidedCreationDocument[];
+  draft: StructuredSkillDraft;
   busy: boolean;
-  onSubmit: (content: string, fields: StructuredSkillDraft) => void;
+  draftSaveState: 'idle' | 'saving' | 'saved' | 'error';
+  hasPersistedDraft: boolean;
+  onDraftChange: (draft: StructuredSkillDraft) => void;
+  onSubmit: (content: string, fields: StructuredSkillDraft) => void | Promise<void>;
   onFiles: (files: FileList) => void;
   onRemoveDocument: (index: number) => void;
+  onAbandon: () => void | Promise<void>;
 };
 
 const materialTypes =
@@ -24,15 +28,18 @@ const materialTypes =
 
 export function StructuredSkillCreationPanel({
   documents,
+  draft,
   busy,
   onSubmit,
+  draftSaveState,
+  hasPersistedDraft,
+  onDraftChange,
   onFiles,
   onRemoveDocument,
+  onAbandon,
 }: Props) {
   const { openInspector } = useWorkspaceInspector();
-  const [draft, setDraft] = useState<StructuredSkillDraft>(
-    emptyStructuredSkillDraft,
-  );
+  const [discarding, setDiscarding] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inspectorOpenedRef = useRef(false);
 
@@ -48,7 +55,7 @@ export function StructuredSkillCreationPanel({
   };
 
   const update = (key: keyof StructuredSkillDraft, value: string) => {
-    setDraft((current) => ({ ...current, [key]: value }));
+    onDraftChange({ ...draft, [key]: value });
     if (value.trim()) ensureInspector();
   };
 
@@ -179,6 +186,37 @@ export function StructuredSkillCreationPanel({
             <Paperclip size={16} aria-hidden="true" />
           </button>
           <span>可先填写部分内容，系统会继续追问完善</span>
+          <span className="skill-structured-save-state" aria-live="polite">
+            {draftSaveState === 'saving'
+              ? '保存中…'
+              : draftSaveState === 'error'
+                ? '保存失败，请重试'
+                : draftSaveState === 'saved'
+                  ? '草稿已保存'
+                  : null}
+          </span>
+          <button
+            type="button"
+            className="skill-secondary-text-button is-danger"
+            disabled={busy || discarding}
+            onClick={async () => {
+              if (
+                (hasPersistedDraft || hasStructuredSkillInput(draft)) &&
+                !window.confirm(
+                  '放弃这次填写？\\n当前已填写的需求和未完成草稿将被删除，之后无法继续恢复。',
+                )
+              )
+                return;
+              setDiscarding(true);
+              try {
+                await onAbandon();
+              } finally {
+                setDiscarding(false);
+              }
+            }}
+          >
+            放弃填写
+          </button>
           <button
             className="skill-primary-button"
             type="submit"

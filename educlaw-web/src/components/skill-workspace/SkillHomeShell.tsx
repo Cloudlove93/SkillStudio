@@ -10,7 +10,12 @@ import {
   Settings2,
 } from 'lucide-react';
 
-export type SkillHomeView = 'overview' | 'versions' | 'debug' | 'settings';
+export type SkillHomeView =
+  | 'overview'
+  | 'versions'
+  | 'history'
+  | 'debug'
+  | 'settings';
 
 type Props = {
   skillName: string;
@@ -75,7 +80,6 @@ export function SkillHomeShell({
         <nav className="skill-home-nav-list">
           {navigationItems.map((item) => {
             const Icon = item.icon;
-            const unavailable = item.view === 'history';
             const active = item.view === activeView;
             return (
               <Fragment key={item.view}>
@@ -84,24 +88,14 @@ export function SkillHomeShell({
                 ) : null}
                 <button
                   type="button"
-                  className={`${active ? 'is-active' : ''}${unavailable ? ' is-unavailable' : ''}`}
+                  className={active ? 'is-active' : ''}
                   aria-current={active ? 'page' : undefined}
-                  disabled={unavailable}
                   aria-label={collapsed ? item.label : undefined}
-                  title={
-                    unavailable
-                      ? '创作记录即将接入'
-                      : collapsed
-                        ? item.label
-                        : undefined
-                  }
-                  onClick={() => {
-                    if (!unavailable) onNavigate(item.view);
-                  }}
+                  title={collapsed ? item.label : undefined}
+                  onClick={() => onNavigate(item.view)}
                 >
                   <Icon size={17} aria-hidden="true" />
                   <span>{item.label}</span>
-                  {unavailable ? <small>待接入</small> : null}
                 </button>
               </Fragment>
             );

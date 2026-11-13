@@ -66,6 +66,16 @@ const statusLabel: Record<string, string> = {
   failed: '需重试',
 };
 
+function draftMeta(session: GuidedCreationSession) {
+  if (session.creation_source === 'structured' && session.structured_fields) {
+    const completed = Object.values(session.structured_fields).filter(
+      (value) => value.trim().length > 0,
+    ).length;
+    return `结构填写 · 已填写 ${completed}/7 项`;
+  }
+  return statusLabel[session.status] || '草稿';
+}
+
 export function InnoSkillSidebar(props: Props) {
   const [draftDialog, setDraftDialog] = useState<{
     mode: 'rename' | 'delete';
@@ -192,7 +202,7 @@ export function InnoSkillSidebar(props: Props) {
                 >
                   <span>{getSessionName(draft)}</span>
                   <em className={`is-${draft.status}`}>
-                    {statusLabel[draft.status] || '草稿'}
+                    {draftMeta(draft)}
                   </em>
                 </button>
                 <details>
@@ -390,18 +400,22 @@ export function InnoSkillSidebar(props: Props) {
               }
             }}
           >
-            <h2>
-              {draftDialog.mode === 'rename' ? '重命名草稿' : '删除这份草稿？'}
-            </h2>
-            {draftDialog.mode === 'rename' ? (
-              <input
-                autoFocus
-                value={draftName}
-                onChange={(event) => setDraftName(event.target.value)}
-              />
-            ) : (
-              <p>草稿及对应共创记录将被删除。</p>
-            )}
+            <header className="skill-dialog-header">
+              <h2>
+                {draftDialog.mode === 'rename' ? '重命名草稿' : '删除这份草稿？'}
+              </h2>
+            </header>
+            <div className="skill-dialog-body">
+              {draftDialog.mode === 'rename' ? (
+                <input
+                  autoFocus
+                  value={draftName}
+                  onChange={(event) => setDraftName(event.target.value)}
+                />
+              ) : (
+                <p>草稿及对应共创记录将被删除。</p>
+              )}
+            </div>
             <footer>
               <button type="button" onClick={() => setDraftDialog(null)}>
                 取消

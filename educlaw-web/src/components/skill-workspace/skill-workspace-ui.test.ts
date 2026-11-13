@@ -178,6 +178,7 @@ describe('Skill-first workspace UI contract', () => {
     expect(page).toMatch(
       /setPendingGuidedMessage\(\s*createPendingGuidedMessage\(/s,
     );
+    expect(page).toContain("navigateWorkspaceView('create', null);");
     expect(page).toContain('pendingMessage={visiblePendingGuidedMessage}');
     expect(panel).toContain('shouldDisplayPendingGuidedMessage(');
     expect(panel).toContain('props.pendingMessage.content');
@@ -662,8 +663,10 @@ describe('Skill-first workspace UI contract', () => {
     expect(page).toContain(
       "dispatchWorkspace({ type: 'navigate', view: 'repository' })",
     );
-    expect(page).toContain('await refreshRepository()');
-    expect(page).toContain('Skill 已删除，但仓库同步失败，请刷新页面');
+    expect(page).toContain(
+      'await Promise.all([refreshRepository(), refreshGuidedCreations()])',
+    );
+    expect(page).toContain('Skill 已删除，但历史列表同步失败，请刷新页面');
     expect(page).toContain('onDeleteSkills={deleteRepositorySkills}');
   });
 

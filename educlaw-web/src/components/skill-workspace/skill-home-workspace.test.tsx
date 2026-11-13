@@ -64,7 +64,7 @@ describe('Skill home workspace', () => {
     container.remove();
   });
 
-  it('offers the five-entry navigation without inventing creation history', async () => {
+  it('offers the creation-history entry alongside the Skill home navigation', async () => {
     const onNavigate = vi.fn();
     await act(async () => {
       root.render(
@@ -84,8 +84,7 @@ describe('Skill home workspace', () => {
     const history = [...container.querySelectorAll('button')].find((item) =>
       item.textContent?.includes('创作记录'),
     );
-    expect(history?.disabled).toBe(true);
-    expect(history?.textContent).toContain('待接入');
+    expect(history?.disabled).toBe(false);
     expect(container.textContent).toContain('使用与调试');
 
     const versions = [...container.querySelectorAll('button')].find((item) =>
@@ -93,6 +92,8 @@ describe('Skill home workspace', () => {
     );
     await act(async () => versions?.click());
     expect(onNavigate).toHaveBeenCalledWith('versions');
+    await act(async () => history?.click());
+    expect(onNavigate).toHaveBeenCalledWith('history');
     expect(container.textContent).toContain('使用与调试');
   });
 

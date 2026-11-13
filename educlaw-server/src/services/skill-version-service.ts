@@ -262,7 +262,8 @@ async function getOwnedSkill(
     `select s.*
      from agent_package_skills s
      join agent_packages p on p.id = s.package_id
-     where s.id = $1 and s.package_id = $2 and p.user_id = $3`,
+     where s.id = $1 and s.package_id = $2 and p.user_id = $3
+       and s.status = 'active'`,
     [skillId, packageId, authUserId],
   );
   const row = result.rows[0];
@@ -316,7 +317,8 @@ async function getOwnedSkillVersion(
       on p.id = s.package_id
     where sv.id = $1
       and sv.package_id = $2
-      and p.user_id = $3`;
+      and p.user_id = $3
+      and s.status = 'active'`;
   if (input.skillId !== undefined) {
     params.push(input.skillId);
     sql += ` and s.id = $${params.length}`;
@@ -920,6 +922,130 @@ export async function renameSkill(input: {
   });
 }
 
+async function cleanupDeletedSkillHistory(
+  client: Queryable,
+  input: {
+    authUserId: string;
+    targets: DbSkillRow[];
+    emptyPackageIds: string[];
+  },
+): Promise<void> {
+  const skillIds = input.targets.map((row) => String(row.id));
+  const packageIds = [...new Set(input.targets.map((row) => String(row.package_id)))];
+  const skillUids = [...new Set(input.targets.map((row) => row.skill_uid))];
+  const dirNames = [...new Set(input.targets.map((row) => row.dir_name))];
+  const dedicatedThreads = await client.query<{ id: string }>(
+    `select t.id
+       from arena_threads t
+      where t.user_id = $1
+        and t.package_id = any($2::bigint[])
+        and (
+          t.package_id = any($4::bigint[])
+          or (
+            exists (
+              select 1 from arena_thread_variants own
+               where own.thread_id = t.id
+                 and own.skill_id = any($3::bigint[])
+            )
+            and not exists (
+              select 1 from arena_thread_variants shared
+               where shared.thread_id = t.id
+                 and not (shared.skill_id = any($3::bigint[]))
+            )
+          )
+        )`,
+    [input.authUserId, packageIds, skillIds, input.emptyPackageIds],
+  );
+  const threadIds = dedicatedThreads.rows.map((row) => String(row.id));
+
+  await client.query(
+    `delete from answer_skill_optimization_runs
+      where user_id = $1
+        and (
+          (package_id = any($2::bigint[]) and target_skill_id = any($3::text[]))
+          or package_id = any($5::bigint[])
+          or thread_id = any($4::bigint[])
+        )`,
+    [input.authUserId, packageIds, skillUids, threadIds, input.emptyPackageIds],
+  );
+  await client.query(
+    `delete from interactive_optimization_sessions
+      where user_id = $1
+        and (
+          (package_id = any($2::bigint[]) and target_skill_dir_name = any($3::text[]))
+          or package_id = any($5::bigint[])
+          or thread_id = any($4::bigint[])
+        )`,
+    [input.authUserId, packageIds, dirNames, threadIds, input.emptyPackageIds],
+  );
+  await client.query(
+    `delete from optimization_runs
+      where thread_id = any($1::bigint[])
+         or package_id = any($2::bigint[])`,
+    [threadIds, input.emptyPackageIds],
+  );
+  await client.query(
+    `delete from arena_answer_runs
+      where user_id = $1 and thread_id = any($2::bigint[])`,
+    [input.authUserId, threadIds],
+  );
+  await client.query(
+    `delete from arena_messages
+      where user_id = $1 and thread_id = any($2::bigint[])`,
+    [input.authUserId, threadIds],
+  );
+  await client.query(
+    `delete from arena_runs
+      where (package_id = any($1::bigint[]) and target_ref = any($2::text[]))
+         or package_id = any($3::bigint[])`,
+    [packageIds, skillUids, input.emptyPackageIds],
+  );
+  await client.query(
+    `delete from arena_threads
+      where user_id = $1 and id = any($2::bigint[])`,
+    [input.authUserId, threadIds],
+  );
+
+  await client.query(
+    `update skill_guided_creation_sessions
+        set skill_id = null,
+            skill_version_id = null,
+            updated_at = now()
+      where user_id = $1
+        and skill_id = any($2::bigint[])
+        and not (package_id = any($3::bigint[]))`,
+    [input.authUserId, skillIds, input.emptyPackageIds],
+  );
+  await client.query(
+    `delete from skill_media_jobs
+      where session_id in (
+        select id from skill_guided_creation_sessions
+         where user_id = $1 and package_id = any($2::bigint[])
+      )`,
+    [input.authUserId, input.emptyPackageIds],
+  );
+  await client.query(
+    `delete from skill_guided_creation_sessions
+      where user_id = $1 and package_id = any($2::bigint[])`,
+    [input.authUserId, input.emptyPackageIds],
+  );
+  await client.query(
+    `delete from auto_eval_runs
+      where user_id = $1 and package_id = any($2::bigint[])`,
+    [input.authUserId, input.emptyPackageIds],
+  );
+  await client.query(
+    `delete from auto_eval_specs
+      where user_id = $1 and package_id = any($2::bigint[])`,
+    [input.authUserId, input.emptyPackageIds],
+  );
+  await client.query(
+    `delete from api_idempotency_keys
+      where user_id = $1 and package_id = any($2::bigint[])`,
+    [input.authUserId, input.emptyPackageIds],
+  );
+}
+
 export async function batchDeleteSkills(input: {
   authUserId: string;
   skillIds: string[];
@@ -998,6 +1124,7 @@ export async function batchDeleteSkills(input: {
       targetsByPackage.set(packageId, grouped);
     }
     const activePackageIds = new Set(targetsByPackage.keys());
+    const emptyPackageIds = new Set<string>();
 
     const now = new Date().toISOString();
     for (const pkg of packagesResult.rows.filter((row) => (
@@ -1032,6 +1159,7 @@ export async function batchDeleteSkills(input: {
           (skill) => !removedSkillUids.has(skill.id),
         ),
       };
+      if (nextSnapshot.skills.length === 0) emptyPackageIds.add(packageId);
       const packageVersionResult = await client.query<{ id: string }>(
         `insert into agent_package_versions
           (package_id, version_number, source, snapshot_json, note, created_at)
@@ -1083,6 +1211,12 @@ export async function batchDeleteSkills(input: {
         );
       }
     }
+
+    await cleanupDeletedSkillHistory(client, {
+      authUserId: input.authUserId,
+      targets: activeTargets,
+      emptyPackageIds: [...emptyPackageIds],
+    });
 
     await client.query(
       `update agent_package_skills

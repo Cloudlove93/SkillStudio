@@ -4,6 +4,31 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const queryMock = vi.fn();
 const withTransactionMock = vi.fn();
 
+function skillHistoryCleanupResult(sql: string) {
+  const normalized = sql.replace(/\s+/g, ' ').trim();
+  if (normalized.startsWith('select t.id from arena_threads t')) {
+    return { rows: [], rowCount: 0 };
+  }
+  if (
+    normalized.startsWith('delete from answer_skill_optimization_runs') ||
+    normalized.startsWith('delete from interactive_optimization_sessions') ||
+    normalized.startsWith('delete from optimization_runs') ||
+    normalized.startsWith('delete from arena_answer_runs') ||
+    normalized.startsWith('delete from arena_messages') ||
+    normalized.startsWith('delete from arena_runs') ||
+    normalized.startsWith('delete from arena_threads') ||
+    normalized.startsWith('update skill_guided_creation_sessions') ||
+    normalized.startsWith('delete from skill_media_jobs') ||
+    normalized.startsWith('delete from skill_guided_creation_sessions') ||
+    normalized.startsWith('delete from auto_eval_runs') ||
+    normalized.startsWith('delete from auto_eval_specs') ||
+    normalized.startsWith('delete from api_idempotency_keys')
+  ) {
+    return { rows: [], rowCount: 0 };
+  }
+  return null;
+}
+
 async function loadService() {
   vi.resetModules();
   vi.doMock('./db.js', () => ({
@@ -621,6 +646,8 @@ describe('skill version service', () => {
   it('writes a new current snapshot that excludes only selected Skills', async () => {
     let insertedSnapshotJson = '';
     queryMock.mockImplementation(async (sql: string, values?: unknown[]) => {
+      const cleanup = skillHistoryCleanupResult(sql);
+      if (cleanup) return cleanup;
       if (sql.includes('from agent_package_skills s')) {
         return {
           rows: [
@@ -743,10 +770,25 @@ describe('skill version service', () => {
     const skillLockIndex = queryMock.mock.calls.findIndex(([sql]) =>
       String(sql).includes('for update of s'));
     expect(packageLockIndex).toBeLessThan(skillLockIndex);
+    const answerCleanup = queryMock.mock.calls.find(([sql]) =>
+      String(sql).includes('delete from answer_skill_optimization_runs'));
+    expect(answerCleanup?.[1]).toEqual([
+      'user-1',
+      ['1'],
+      ['delete-me'],
+      [],
+      [],
+    ]);
+    expect(
+      queryMock.mock.calls.some(([sql]) =>
+        String(sql).includes('update skill_guided_creation_sessions')),
+    ).toBe(true);
   });
 
   it('rejects the whole delete batch before writes when any Skill is not owned', async () => {
     queryMock.mockImplementation(async (sql: string) => {
+      const cleanup = skillHistoryCleanupResult(sql);
+      if (cleanup) return cleanup;
       if (sql.includes('from agent_package_skills s')) {
         return {
           rows: [
@@ -780,6 +822,8 @@ describe('skill version service', () => {
 
   it('treats an already removed owned Skill as a successful retry', async () => {
     queryMock.mockImplementation(async (sql: string) => {
+      const cleanup = skillHistoryCleanupResult(sql);
+      if (cleanup) return cleanup;
       if (sql.includes('from agent_package_skills s')) {
         return {
           rows: [
@@ -831,6 +875,8 @@ describe('skill version service', () => {
     ];
     const insertedPackageIds: string[] = [];
     queryMock.mockImplementation(async (sql: string, values?: unknown[]) => {
+      const cleanup = skillHistoryCleanupResult(sql);
+      if (cleanup) return cleanup;
       if (sql.includes('from agent_package_skills s')) {
         return { rows: targets, rowCount: 2 };
       }
@@ -890,6 +936,8 @@ describe('skill version service', () => {
 
   it('de-duplicates ids and rejects more than 100 unique ids before opening a transaction', async () => {
     queryMock.mockImplementation(async (sql: string) => {
+      const cleanup = skillHistoryCleanupResult(sql);
+      if (cleanup) return cleanup;
       if (sql.includes('from agent_package_skills s')) {
         return {
           rows: [{ id: '11', package_id: '1', skill_uid: 'removed', status: 'removed' }],
@@ -928,6 +976,8 @@ describe('skill version service', () => {
     ];
     const insertedSnapshots: Array<{ packageId: string; snapshot: { skills: unknown[] } }> = [];
     queryMock.mockImplementation(async (sql: string, values?: unknown[]) => {
+      const cleanup = skillHistoryCleanupResult(sql);
+      if (cleanup) return cleanup;
       if (sql.includes('from agent_package_skills s')) {
         return { rows: targets, rowCount: 2 };
       }
@@ -986,6 +1036,9 @@ describe('skill version service', () => {
     ).resolves.toEqual({ deletedSkillIds: ['11', '22'], deletedCount: 2 });
     expect(insertedSnapshots).toHaveLength(2);
     expect(insertedSnapshots.map((entry) => entry.snapshot.skills)).toEqual([[], []]);
+    const generationCleanup = queryMock.mock.calls.find(([sql]) =>
+      String(sql).includes('delete from skill_guided_creation_sessions'));
+    expect(generationCleanup?.[1]).toEqual(['user-1', ['1', '2']]);
     const packageLock = queryMock.mock.calls.find(([sql]) =>
       String(sql).includes('from agent_packages') && String(sql).includes('for update'));
     expect(packageLock?.[1]).toEqual(['user-1', ['1', '2']]);
@@ -994,6 +1047,8 @@ describe('skill version service', () => {
   it('rejects the transaction when the current package pointer changes', async () => {
     const target = { id: '11', package_id: '1', skill_uid: 'only-one', status: 'active' };
     queryMock.mockImplementation(async (sql: string, values?: unknown[]) => {
+      const cleanup = skillHistoryCleanupResult(sql);
+      if (cleanup) return cleanup;
       if (sql.includes('from agent_package_skills s')) {
         return { rows: [target], rowCount: 1 };
       }

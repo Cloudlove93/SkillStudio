@@ -3,6 +3,7 @@ import type { GuidedCreationSessionDetail } from '@educlaw/shared';
 import {
   applyGuidedStreamEvent,
   createGuidedStreamState,
+  isInitialGuidedCreationRunVisible,
   isGuidedRunVisible,
   isGuidedFinalizationStale,
 } from './guided-creation-state';
@@ -24,6 +25,18 @@ describe('guided creation UI state', () => {
     expect(isGuidedRunVisible(null, 'draft-a')).toBe(false);
     expect(isGuidedRunVisible(null, null, 'run-2', 'run-1')).toBe(false);
     expect(isGuidedRunVisible(null, null, 'run-2', 'run-2')).toBe(true);
+  });
+
+  it('keeps the first creation stream visible before a session id exists', () => {
+    expect(isInitialGuidedCreationRunVisible(null, null, 'run-1', 'run-1')).toBe(
+      true,
+    );
+    expect(isInitialGuidedCreationRunVisible(null, null, 'run-2', 'run-1')).toBe(
+      false,
+    );
+    expect(isInitialGuidedCreationRunVisible('draft-1', null, 'run-1', 'run-1')).toBe(
+      false,
+    );
   });
 
   it('tracks generation phase and file previews', () => {

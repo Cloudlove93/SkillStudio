@@ -2499,6 +2499,42 @@ export async function getAnswerSkillOptimizationDetail(
   return toDetailDto(run, context);
 }
 
+export async function listAnswerSkillOptimizationHistory(input: {
+  userId: string;
+  packageId: number;
+  skillId: number;
+}): Promise<AnswerSkillOptimizationDetailDto[]> {
+  const userId = normalizeUserId(input.userId);
+  const packageId = toPositiveSafeInteger(input.packageId, "packageId");
+  const skillId = toPositiveSafeInteger(input.skillId, "skillId");
+  const result = await query<{ id: number | string }>(
+    `select r.id
+       from answer_skill_optimization_runs r
+       join agent_packages p
+         on p.id = r.package_id
+        and p.user_id = r.user_id
+       join agent_package_skills s
+         on s.package_id = r.package_id
+        and s.skill_uid = r.target_skill_id
+      where r.user_id = $1
+        and r.package_id = $2
+        and s.id = $3
+        and s.status = 'active'
+        and r.status = 'completed'
+        and r.final_version_id is not null
+      order by r.updated_at desc, r.id desc`,
+    [userId, packageId, skillId],
+  );
+  return Promise.all(
+    result.rows.map((row) =>
+      getAnswerSkillOptimizationDetail(
+        userId,
+        toPositiveSafeInteger(row.id, "optimizationId"),
+      ),
+    ),
+  );
+}
+
 export async function resolveAnswerSkillOptimizationReference(
   input: ResolveAnswerSkillOptimizationInput,
 ): Promise<AnswerSkillOptimizationReference | null> {

@@ -24,6 +24,7 @@ import { SkillExportDialog } from '../components/skill-workspace/SkillExportDial
 import { SkillRenameDialog } from '../components/skill-workspace/SkillRenameDialog';
 import {
   isGuidedFinalizationStale,
+  isInitialGuidedCreationRunVisible,
   isGuidedRunVisible,
 } from '../components/skill-workspace/guided-creation-state';
 import {
@@ -75,6 +76,15 @@ import {
   MULTIMODAL_RESUME_KEY,
 } from '../components/skill-workspace/multimodal-guided-creation-state';
 import { SkillCreationHome } from '../components/skill-workspace/SkillCreationHome';
+import {
+  emptyStructuredSkillDraft,
+  hasStructuredSkillInput,
+  type StructuredSkillDraft,
+} from '../components/skill-workspace/structured-skill-creation-state';
+import {
+  findLatestGuidedCreationForSkill,
+  loadGuidedCreationHistory,
+} from '../components/skill-workspace/guided-creation-history';
 
 const MultimodalSkillCreationPanel = lazy(() =>
   import('../components/skill-workspace/MultimodalSkillCreationPanel').then(
@@ -212,6 +222,22 @@ function SkillFirstWorkspaceContent() {
   );
   const [createMode, setCreateMode] =
     useState<SkillCreateMode>(initialCreateMode);
+  const [structuredDraft, setStructuredDraft] = useState<StructuredSkillDraft>(
+    emptyStructuredSkillDraft,
+  );
+  const [structuredDraftSessionId, setStructuredDraftSessionId] = useState<
+    string | null
+  >(null);
+  const [structuredDraftRevision, setStructuredDraftRevision] = useState(0);
+  const [structuredDraftSaveState, setStructuredDraftSaveState] = useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle');
+  const structuredDraftClientIdRef = useRef(createRequestId('structured-draft'));
+  const structuredDraftSaveTimerRef = useRef<number | null>(null);
+  const structuredDraftSaveSequenceRef = useRef(0);
+  const structuredDraftSavePromiseRef = useRef<Promise<
+    GuidedCreationSessionDetail
+  > | null>(null);
   const [multimodalCreationKey, setMultimodalCreationKey] = useState(0);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -261,10 +287,12 @@ function SkillFirstWorkspaceContent() {
       ? {
           packageId: session.package_id,
           skillId: session.skill_id,
-          name:
+          name: session.display_name?.trim() || '新建 Skill',
+          /*
             session.education_draft?.educational_goal?.content?.trim() ||
             session.draft.goal ||
             '教育 Skill',
+          */
           description:
             session.education_draft?.audience_context?.content?.trim() ||
             session.draft.roles ||
@@ -682,6 +710,82 @@ function SkillFirstWorkspaceContent() {
     });
   };
 
+  const saveStructuredDraftNow = async (
+    nextDraft: StructuredSkillDraft,
+    nextDocuments = documents,
+    sessionId = structuredDraftSessionId,
+    revisionNo = structuredDraftRevision,
+  ) => {
+    if (!hasStructuredSkillInput(nextDraft)) return null;
+    const sequence = ++structuredDraftSaveSequenceRef.current;
+    setStructuredDraftSaveState('saving');
+    const request = liteApi.saveStructuredGuidedDraft(token, {
+      session_id: sessionId,
+      revision_no: revisionNo,
+      client_draft_id: structuredDraftClientIdRef.current,
+      structured_fields: nextDraft,
+      documents: nextDocuments,
+    });
+    structuredDraftSavePromiseRef.current = request;
+    try {
+      const detail = await request;
+      if (sequence !== structuredDraftSaveSequenceRef.current) return detail;
+      setStructuredDraftSessionId(detail.id);
+      setStructuredDraftRevision(detail.revision_no);
+      setStructuredDraftSaveState('saved');
+      mergeSession(detail);
+      return detail;
+    } catch (saveError) {
+      if (sequence === structuredDraftSaveSequenceRef.current) {
+        setStructuredDraftSaveState('error');
+      }
+      throw saveError;
+    } finally {
+      if (structuredDraftSavePromiseRef.current === request) {
+        structuredDraftSavePromiseRef.current = null;
+      }
+    }
+  };
+
+  const scheduleStructuredDraftSave = (
+    nextDraft: StructuredSkillDraft,
+    nextDocuments = documents,
+  ) => {
+    if (structuredDraftSaveTimerRef.current !== null) {
+      window.clearTimeout(structuredDraftSaveTimerRef.current);
+    }
+    if (!hasStructuredSkillInput(nextDraft)) {
+      setStructuredDraftSaveState('idle');
+      return;
+    }
+    setStructuredDraftSaveState('saving');
+    structuredDraftSaveTimerRef.current = window.setTimeout(() => {
+      structuredDraftSaveTimerRef.current = null;
+      void saveStructuredDraftNow(nextDraft, nextDocuments).catch((saveError) => {
+        toast.error(
+          saveError instanceof Error ? saveError.message : '草稿保存失败，请重试',
+        );
+      });
+    }, 700);
+  };
+
+  const flushStructuredDraftSave = async () => {
+    if (structuredDraftSaveTimerRef.current !== null) {
+      window.clearTimeout(structuredDraftSaveTimerRef.current);
+      structuredDraftSaveTimerRef.current = null;
+    }
+    if (!hasStructuredSkillInput(structuredDraft)) return true;
+    try {
+      await saveStructuredDraftNow(structuredDraft, documents);
+      return true;
+    } catch (saveError) {
+      toast.error(
+        saveError instanceof Error ? saveError.message : '草稿保存失败，请重试',
+      );
+      return false;
+    }
+  };
+
   const resetStream = () => {
     setBusy(true);
     setPhase('understanding');
@@ -695,12 +799,19 @@ function SkillFirstWorkspaceContent() {
     runId: string,
     clientMessageId?: string,
   ) => {
-    const isVisibleRun = isGuidedRunVisible(
-      selectedRef.current,
-      runSessionId,
-      activeRunRef.current ?? undefined,
-      runId,
-    );
+    const isVisibleRun =
+      isInitialGuidedCreationRunVisible(
+        selectedRef.current,
+        runSessionId,
+        activeRunRef.current,
+        runId,
+      ) ||
+      isGuidedRunVisible(
+        selectedRef.current,
+        runSessionId,
+        activeRunRef.current ?? undefined,
+        runId,
+      );
     if (event.event === 'phase' && isVisibleRun) setPhase(event.data.phase);
     if (event.event === 'confirmation' && isVisibleRun) {
       // 实时同步右侧栏：LLM 完成维度提取后立即更新 session 草案
@@ -755,8 +866,20 @@ function SkillFirstWorkspaceContent() {
         );
       }
       mergeSession(next);
-      if (next.status === 'completed')
-        void refreshRepository().catch(() => undefined);
+      if (next.status === 'completed') {
+        void refreshRepository()
+          .then((skills) => {
+            const created = skills.find(
+              (skill) =>
+                skill.packageId === next.package_id &&
+                skill.skillId === next.skill_id,
+            );
+            if (created && activeRunRef.current === runId) {
+              setSelectedRepositorySkill(created);
+            }
+          })
+          .catch(() => undefined);
+      }
       if (isVisibleRun) {
         setBusy(false);
         setPhase(null);
@@ -777,6 +900,7 @@ function SkillFirstWorkspaceContent() {
             actionLabel: '查看 Skill',
           });
         } else {
+          navigateWorkspaceView('create', null);
           publishUpdate({
             id: 'creation-updated',
             title: '创建草案已更新',
@@ -823,30 +947,67 @@ function SkillFirstWorkspaceContent() {
   const start = (
     content: string,
     structured_fields?: StructuredGuidedInput,
+    existingSessionId: string | null = null,
+    existingRevisionNo = 0,
   ) => {
     openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
+    setSelectedSessionId(existingSessionId);
+    selectedRef.current = existingSessionId;
+    setSelectedRepositorySkill(null);
     const clientMessageId = createRequestId('message');
     setPendingGuidedMessage(
-      createPendingGuidedMessage(content, clientMessageId, null),
+      createPendingGuidedMessage(content, clientMessageId, existingSessionId),
     );
+    // 将首次请求立即切到共创面板，先展示用户消息和运行状态。
+    navigateWorkspaceView('create', null);
     const action = () =>
       runStream(
         (onEvent) =>
-          liteApi.startGuidedCreationStream(
-            token,
-            {
-              content,
-              client_message_id: clientMessageId,
-              documents,
-              ...(structured_fields ? { structured_fields } : {}),
-            },
-            onEvent,
-          ),
-        null,
+          existingSessionId
+            ? liteApi.sendGuidedCreationMessageStream(
+                token,
+                {
+                  session_id: existingSessionId,
+                  revision_no: existingRevisionNo,
+                  client_message_id: clientMessageId,
+                  content,
+                },
+                onEvent,
+              )
+            : liteApi.startGuidedCreationStream(
+                token,
+                {
+                  content,
+                  client_message_id: clientMessageId,
+                  documents,
+                  ...(structured_fields ? { structured_fields } : {}),
+                },
+                onEvent,
+              ),
+        existingSessionId,
         clientMessageId,
       );
     lastActionRef.current = action;
     void action();
+  };
+
+  const submitStructuredDraft = async (
+    content: string,
+    fields: StructuredSkillDraft,
+  ) => {
+    try {
+      const saved = await saveStructuredDraftNow(fields, documents);
+      start(
+        content,
+        fields,
+        saved?.id ?? structuredDraftSessionId,
+        saved?.revision_no ?? structuredDraftRevision,
+      );
+    } catch (saveError) {
+      toast.error(
+        saveError instanceof Error ? saveError.message : '草稿保存失败，请重试',
+      );
+    }
   };
 
   const send = (content: string) => {
@@ -947,6 +1108,15 @@ function SkillFirstWorkspaceContent() {
       if (selectedRef.current !== summary.id) return;
       setSession(detail);
       setDocuments(detail.documents);
+      if (detail.creation_source === 'structured' && detail.structured_fields) {
+        setCreateMode('manual');
+        setStructuredDraft(detail.structured_fields);
+        setStructuredDraftSessionId(detail.id);
+        setStructuredDraftRevision(detail.revision_no);
+        setStructuredDraftSaveState('saved');
+      } else {
+        setCreateMode('conversation');
+      }
       if (detail.status === 'finalizing') {
         setBusy(true);
         setPhase('generating');
@@ -1011,9 +1181,9 @@ function SkillFirstWorkspaceContent() {
     closeInspector({ force: true });
     navigateWorkspaceView('create', null, true);
     try {
-      const detail = await liteApi.getGuidedCreationDetail(token, {
-        session_id: summary.id,
-      });
+      const detail = await loadGuidedCreationHistory(summary, (payload) =>
+        liteApi.getGuidedCreationDetail(token, payload),
+      );
       if (selectedRef.current !== summary.id) return;
       setGenerationHistory(detail);
       setDocuments(detail.documents);
@@ -1084,11 +1254,12 @@ function SkillFirstWorkspaceContent() {
     };
   }, [navigateWorkspaceView, refreshRepository, session, token]);
 
-  const newSkill = (mode: SkillCreateAction = 'conversation') => {
+  const newSkill = async (mode: SkillCreateAction = 'conversation') => {
     if (mode === 'import') {
       setImportOpen(true);
       return;
     }
+    if (!(await flushStructuredDraftSave())) return;
     setImportOpen(false);
     cancelOpeningSession();
     activeRunRef.current = null;
@@ -1104,6 +1275,11 @@ function SkillFirstWorkspaceContent() {
     setSelectedSessionId(null);
     selectedRef.current = null;
     setDocuments([]);
+    setStructuredDraft(emptyStructuredSkillDraft);
+    setStructuredDraftSessionId(null);
+    setStructuredDraftRevision(0);
+    setStructuredDraftSaveState('idle');
+    structuredDraftClientIdRef.current = createRequestId('structured-draft');
     setBusy(false);
     setPhase(null);
     setPreviews([]);
@@ -1123,7 +1299,16 @@ function SkillFirstWorkspaceContent() {
     dispatchWorkspace({ type: 'dismiss-update' });
   };
 
-  const openPortalView = (view: 'home' | 'my-skills') => {
+  const openPortalView = async (
+    view: 'home' | 'my-skills',
+    options: { flushStructuredDraft?: boolean } = {},
+  ) => {
+    if (
+      view === 'home' &&
+      options.flushStructuredDraft !== false &&
+      !(await flushStructuredDraftSave())
+    )
+      return;
     cancelOpeningSession();
     activeRunRef.current = null;
     setPendingGuidedMessage(null);
@@ -1133,6 +1318,15 @@ function SkillFirstWorkspaceContent() {
     setSelectedSessionId(null);
     selectedRef.current = null;
     setDocuments([]);
+    if (view === 'home') {
+      ++structuredDraftSaveSequenceRef.current;
+      setCreateMode('conversation');
+      setStructuredDraft(emptyStructuredSkillDraft);
+      setStructuredDraftSessionId(null);
+      setStructuredDraftRevision(0);
+      setStructuredDraftSaveState('idle');
+      structuredDraftClientIdRef.current = createRequestId('structured-draft');
+    }
     setBusy(false);
     setPhase(null);
     setPreviews([]);
@@ -1225,6 +1419,42 @@ function SkillFirstWorkspaceContent() {
       );
       throw deleteError;
     }
+  };
+
+  const abandonStructuredDraft = async () => {
+    if (structuredDraftSaveTimerRef.current !== null) {
+      window.clearTimeout(structuredDraftSaveTimerRef.current);
+      structuredDraftSaveTimerRef.current = null;
+    }
+    ++structuredDraftSaveSequenceRef.current;
+    let sessionId = structuredDraftSessionId;
+    let revisionNo = structuredDraftRevision;
+    const pendingSave = structuredDraftSavePromiseRef.current;
+    if (!sessionId && pendingSave) {
+      try {
+        const saved = await pendingSave;
+        sessionId = saved.id;
+        revisionNo = saved.revision_no;
+      } catch {
+        // A failed first save leaves no server draft to delete.
+      }
+    }
+    if (sessionId) {
+      await liteApi.deleteGuidedCreation(token, {
+        session_id: sessionId,
+        revision_no: revisionNo,
+      });
+      setSessions((current) =>
+        current.filter((candidate) => candidate.id !== sessionId),
+      );
+    }
+    setStructuredDraft(emptyStructuredSkillDraft);
+    setStructuredDraftSessionId(null);
+    setStructuredDraftRevision(0);
+    setStructuredDraftSaveState('idle');
+    structuredDraftClientIdRef.current = createRequestId('structured-draft');
+    openPortalView('home', { flushStructuredDraft: false });
+    toast.success('已放弃本次填写');
   };
 
   const touchWorkspaceSkill = (skillKey: string | null) => {
@@ -1446,6 +1676,19 @@ function SkillFirstWorkspaceContent() {
     dispatchWorkspace({ type: 'dismiss-update' });
   };
 
+  const openSkillGenerationHistory = (skill: RepositorySkill) => {
+    const summary = findLatestGuidedCreationForSkill(
+      sessions,
+      skill.packageId,
+      skill.skillId,
+    );
+    if (!summary) {
+      toast.info('暂无可用的创作记录');
+      return;
+    }
+    void openGenerationHistory(summary);
+  };
+
   const continueGenerationOptimization = async (
     generation: GuidedCreationSessionDetail,
   ) => {
@@ -1567,9 +1810,9 @@ function SkillFirstWorkspaceContent() {
       navigateWorkspaceView('repository', null);
     }
     try {
-      await refreshRepository();
+      await Promise.all([refreshRepository(), refreshGuidedCreations()]);
     } catch {
-      toast.error('Skill 已删除，但仓库同步失败，请刷新页面');
+      toast.error('Skill 已删除，但历史列表同步失败，请刷新页面');
     }
     toast.success(`已删除 ${result.deletedCount} 个 Skill`);
   };
@@ -1611,7 +1854,13 @@ function SkillFirstWorkspaceContent() {
       const parsed = await Promise.all(
         Array.from(files).slice(0, 10).map(readDocument),
       );
-      setDocuments((current) => [...current, ...parsed].slice(0, 10));
+      setDocuments((current) => {
+        const nextDocuments = [...current, ...parsed].slice(0, 10);
+        if (createMode === 'manual') {
+          scheduleStructuredDraftSave(structuredDraft, nextDocuments);
+        }
+        return nextDocuments;
+      });
       toast.success(`已添加 ${parsed.length} 份参考材料`);
     } catch (fileError) {
       toast.error(
@@ -1828,6 +2077,11 @@ function SkillFirstWorkspaceContent() {
                   }
                   versionsLoading={versionsLoading}
                   onNavigate={(view) => {
+                    if (view === 'history') {
+                      if (currentRepositorySkill)
+                        openSkillGenerationHistory(currentRepositorySkill);
+                      return;
+                    }
                     if (view === 'versions') setVersionPreviewRequest(null);
                     if (view !== 'run') setSelectedConversationId(null);
                     navigateWorkspaceView(view);
@@ -1891,7 +2145,11 @@ function SkillFirstWorkspaceContent() {
                       : null
                   }
                 />
-              ) : session ? (
+              ) : session &&
+                !(createMode === 'manual' &&
+                  session.creation_source === 'structured' &&
+                  session.messages?.length === 0 &&
+                  !busy) ? (
                 <GuidedSkillCreationPanel
                   session={session}
                   pendingMessage={visiblePendingGuidedMessage}
@@ -1942,14 +2200,31 @@ function SkillFirstWorkspaceContent() {
               ) : createMode === 'manual' ? (
                 <StructuredSkillCreationPanel
                   documents={documents}
+                  draft={structuredDraft}
                   busy={busy}
-                  onSubmit={(content, fields) => start(content, fields)}
+                  draftSaveState={structuredDraftSaveState}
+                  hasPersistedDraft={Boolean(structuredDraftSessionId)}
+                  onDraftChange={(nextDraft) => {
+                    setStructuredDraft(nextDraft);
+                    scheduleStructuredDraftSave(nextDraft);
+                  }}
+                  onSubmit={(content, fields) =>
+                    void submitStructuredDraft(content, fields)
+                  }
                   onFiles={(files) => void addFiles(files)}
                   onRemoveDocument={(index) =>
-                    setDocuments((current) =>
-                      current.filter((_, itemIndex) => itemIndex !== index),
-                    )
+                    setDocuments((current) => {
+                      const nextDocuments = current.filter(
+                        (_, itemIndex) => itemIndex !== index,
+                      );
+                      scheduleStructuredDraftSave(
+                        structuredDraft,
+                        nextDocuments,
+                      );
+                      return nextDocuments;
+                    })
                   }
+                  onAbandon={abandonStructuredDraft}
                 />
               ) : visiblePendingGuidedMessage ? (
                 <GuidedSkillCreationPanel

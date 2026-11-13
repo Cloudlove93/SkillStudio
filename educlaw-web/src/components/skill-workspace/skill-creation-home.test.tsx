@@ -69,6 +69,24 @@ describe('SkillCreationHome', () => {
     expect(props.onSend).toHaveBeenCalledWith('帮我设计一个分层教学 Skill');
   });
 
+  it('keeps the submitted text available until the parent completes the run', () => {
+    renderHome({ busy: false });
+    const textarea = container.querySelector('textarea')!;
+    const send = container.querySelector<HTMLButtonElement>('.skill-home-send')!;
+
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(textarea, 'preserve this request');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      send.click();
+    });
+
+    expect(textarea.value).toBe('preserve this request');
+  });
+
   it('routes each guidance level through its existing entry point', () => {
     const props = renderHome({
       onOpenDocument: vi.fn(),

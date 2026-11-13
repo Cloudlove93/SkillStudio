@@ -333,6 +333,16 @@ function post<T>(
 }
 
 export const answerSkillOptimizationApi = {
+  listHistory(token: string, packageId: number, skillId: number) {
+    const params = new URLSearchParams({
+      packageId: String(packageId),
+      skillId: String(skillId),
+    });
+    return request<AnswerSkillOptimizationDetail[]>(
+      token,
+      `${ANSWER_SKILL_OPTIMIZATION_ROUTES.HISTORY}?${params.toString()}`,
+    );
+  },
   resolve(token: string, input: ResolveAnswerOptimizationInput) {
     return request<ResolveAnswerOptimizationResult>(
       token,

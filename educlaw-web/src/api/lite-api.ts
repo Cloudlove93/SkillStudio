@@ -14,6 +14,7 @@ import type {
   GuidedCreationConfirmPayload,
   GuidedCreationDeletePayload,
   GuidedCreationDetailPayload,
+  GuidedCreationDraftSavePayload,
   GuidedCreationListPayload,
   GuidedCreationMessage,
   GuidedCreationMessagePayload,
@@ -1186,6 +1187,15 @@ export const liteApi = {
     guidedActionRequest<GuidedCreationSessionDetail>(
       token,
       'SkillGuidedCreationDetail',
+      payload as unknown as Record<string, unknown>,
+    ),
+  saveStructuredGuidedDraft: (
+    token: string,
+    payload: GuidedCreationDraftSavePayload,
+  ) =>
+    guidedActionRequest<GuidedCreationSessionDetail>(
+      token,
+      'SkillGuidedCreationDraftSave',
       payload as unknown as Record<string, unknown>,
     ),
   getMediaSessionDetail: (

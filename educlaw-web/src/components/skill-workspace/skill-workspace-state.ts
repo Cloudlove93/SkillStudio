@@ -5,6 +5,7 @@ export type SkillWorkspaceView =
   | 'repository'
   | 'overview'
   | 'debug'
+  | 'history'
   | 'run'
   | 'test'
   | 'arena'

@@ -43,7 +43,14 @@ const SkillVersionWorkspace = lazy(() =>
 
 type DetailView = Extract<
   SkillWorkspaceView,
-  'overview' | 'debug' | 'run' | 'arena' | 'optimize' | 'versions' | 'settings'
+  | 'overview'
+  | 'history'
+  | 'debug'
+  | 'run'
+  | 'arena'
+  | 'optimize'
+  | 'versions'
+  | 'settings'
 >;
 
 export type SkillDetailSelection = {
@@ -213,7 +220,7 @@ export function SkillDetailWorkspace(props: Props) {
     : selectedRunVersion;
   const selectedRerun = useRef<string | null>(null);
   const homeView: SkillHomeView | null =
-    ['overview', 'versions', 'debug', 'settings'].includes(props.view)
+    ['overview', 'versions', 'history', 'debug', 'settings'].includes(props.view)
       ? (props.view as SkillHomeView)
       : null;
   useEffect(() => {

@@ -182,7 +182,6 @@ export function SkillCreationHome({
   const send = () => {
     const value = input.trim();
     if (!value || busy) return;
-    setInput('');
     onSend(value);
   };
 

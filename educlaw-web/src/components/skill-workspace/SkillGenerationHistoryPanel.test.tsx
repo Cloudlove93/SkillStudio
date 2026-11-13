@@ -7,6 +7,11 @@ import type {
   SkillVersionDetail,
 } from '@educlaw/shared';
 import type { InteractiveOptimizationSession } from '../../api/lite-api';
+import { liteApi } from '../../api/lite-api';
+import {
+  answerSkillOptimizationApi,
+  type AnswerSkillOptimizationDetail,
+} from '../../api/answer-skill-optimizations';
 import {
   buildOptimizationRecords,
   getOptimizationDiffChunks,
@@ -87,6 +92,7 @@ describe('SkillGenerationHistoryPanel', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    vi.restoreAllMocks();
   });
 
   it('shows structured fields above the remaining conversation', async () => {
@@ -180,6 +186,25 @@ describe('SkillGenerationHistoryPanel', () => {
     expect(onContinueOptimize).toHaveBeenCalledTimes(1);
   });
 
+  it('shows a truthful compatibility state for legacy Skills without a creation session', async () => {
+    await act(async () =>
+      root.render(
+        <SkillGenerationHistoryPanel
+          session={{
+            ...base,
+            id: 'legacy:7:11',
+            history_kind: 'legacy_asset',
+            history_available: false,
+            messages: [],
+          }}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain('历史创建记录');
+    expect(container.textContent).toContain('原始会话不可用');
+    expect(container.textContent).not.toContain('暂无对话内容');
+  });
+
   it('merges saved optimization versions with their persisted conversations', () => {
     const version = {
       id: 'skill-version-2',
@@ -251,13 +276,158 @@ describe('SkillGenerationHistoryPanel', () => {
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({
       versionNumber: 2,
-      source: 'interactive',
+      source: 'skill_conversation',
       note: '补充执行步骤',
       session: optimization,
     });
     expect(records.some((record) => record.id === 'session-optimization-draft')).toBe(
       false,
     );
+  });
+
+  it('includes manual edits with their persisted base version', () => {
+    const baseVersion = {
+      id: 'skill-version-1',
+      skillId: '11',
+      packageId: '7',
+      versionNumber: 1,
+      source: 'generated',
+      basedOnVersionId: null,
+      skill: { dirName: 'lesson-plan', skillMd: 'old' },
+    } as unknown as SkillVersionDetail;
+    const manualVersion = {
+      ...baseVersion,
+      id: 'skill-version-2',
+      createdInPackageVersionId: 'package-version-2',
+      versionNumber: 2,
+      source: 'manual',
+      basedOnVersionId: 'skill-version-1',
+      createdAt: '2026-11-12T10:00:00Z',
+      note: '手动调整规则',
+      skill: { dirName: 'lesson-plan', skillMd: 'new' },
+    } as unknown as SkillVersionDetail;
+
+    const records = buildOptimizationRecords(
+      [],
+      [manualVersion, baseVersion],
+      '11',
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      source: 'manual',
+      version: manualVersion,
+      baseVersion,
+      session: null,
+    });
+  });
+
+  it('associates answer-level optimization by its persisted final package version', () => {
+    const version = {
+      id: 'skill-version-3',
+      skillId: '11',
+      packageId: '7',
+      createdInPackageVersionId: '23',
+      versionNumber: 3,
+      source: 'interactive',
+      basedOnVersionId: 'skill-version-2',
+      createdAt: '2026-11-12T11:00:00Z',
+      skill: { dirName: 'lesson-plan', skillMd: 'new' },
+    } as unknown as SkillVersionDetail;
+    const answerOptimization = {
+      optimizationId: 9,
+      finalVersionId: 23,
+      feedback: '先收集约束',
+      originalAnswer: { messageId: 20, content: '原始回答' },
+      diagnosis: { summary: '需要补充约束', reusability: 'reusable', riskNotes: [] },
+      refinementHistory: [],
+      testResult: null,
+      diff: { before: 'old', after: 'new' },
+      createdAt: '2026-11-12T10:30:00Z',
+      updatedAt: '2026-11-12T11:00:00Z',
+    } as unknown as AnswerSkillOptimizationDetail;
+
+    const records = buildOptimizationRecords(
+      [],
+      [version],
+      '11',
+      [answerOptimization],
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      source: 'answer_interactive',
+      answerOptimization,
+      session: null,
+    });
+  });
+
+  it('unwraps answer optimization history and tolerates old records without refinement turns', async () => {
+    const version = {
+      id: 'skill-version-3',
+      skillId: '11',
+      packageId: '7',
+      createdInPackageVersionId: '23',
+      versionNumber: 3,
+      source: 'interactive',
+      basedOnVersionId: 'skill-version-2',
+      createdAt: '2026-11-12T11:00:00Z',
+      note: '回答级优化',
+      skill: { dirName: 'lesson-plan', skillMd: 'new' },
+    } as unknown as SkillVersionDetail;
+    const oldAnswerOptimization = {
+      optimizationId: 9,
+      finalVersionId: 23,
+      feedback: '先收集约束',
+      originalAnswer: { messageId: 20, content: '原始回答' },
+      diagnosis: {
+        summary: '需要补充约束',
+        reusability: 'reusable',
+        riskNotes: [],
+      },
+      testResult: null,
+      diff: { before: 'old', after: 'new' },
+      createdAt: '2026-11-12T10:30:00Z',
+      updatedAt: '2026-11-12T11:00:00Z',
+    } as unknown as AnswerSkillOptimizationDetail;
+
+    vi.spyOn(liteApi, 'listInteractiveSessions').mockResolvedValue([]);
+    vi.spyOn(liteApi, 'listSkillVersions').mockResolvedValue({
+      items: [version],
+      nextCursor: null,
+      currentVersionId: version.id,
+      currentPackageVersionId: version.createdInPackageVersionId,
+    });
+    vi.spyOn(answerSkillOptimizationApi, 'listHistory').mockResolvedValue({
+      data: [oldAnswerOptimization],
+      requestId: 'request-history-1',
+    });
+
+    await act(async () =>
+      root.render(
+        <SkillGenerationHistoryPanel
+          session={base}
+          token="token"
+          packageId="7"
+          skillId="11"
+        />,
+      ),
+    );
+    const optimizationTab = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === '优化记录',
+    );
+    await act(async () => {
+      optimizationTab?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(answerSkillOptimizationApi.listHistory).toHaveBeenCalledWith(
+      'token',
+      7,
+      11,
+    );
+    expect(container.textContent).toContain('回答级交互式优化');
+    expect(container.textContent).toContain('优化版本 v3');
+    expect(container.textContent).not.toContain('优化记录加载失败');
   });
 
   it('keeps only added and removed chunks in the optimization diff', () => {

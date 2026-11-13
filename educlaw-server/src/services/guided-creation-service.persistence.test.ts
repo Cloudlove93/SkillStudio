@@ -27,6 +27,7 @@ import {
   listGuidedCreations,
   processGuidedCreationMessage,
   renameGuidedCreation,
+  saveStructuredGuidedDraft,
   startGuidedCreation,
 } from './guided-creation-service.js';
 
@@ -46,6 +47,54 @@ function createMemoryDb() {
   mocks.query.mockImplementation(
     async (sqlValue: string, params: unknown[] = []) => {
       const sql = sqlValue.replace(/\s+/g, ' ').trim().toLowerCase();
+
+      if (
+        sql.startsWith('insert into skill_guided_creation_sessions') &&
+        sql.includes("'structured'")
+      ) {
+        const existing = sessions.find(
+          (row) =>
+            row.user_id === params[0] &&
+            row.start_client_message_id === params[2],
+        );
+        const row = existing ?? {
+          id: String(nextSessionId++),
+          user_id: params[0],
+          status: 'collecting',
+          model: null,
+          creation_source: 'structured',
+          start_client_message_id: params[2],
+          documents_json: JSON.parse(String(params[1])),
+          structured_fields_json: JSON.parse(String(params[4])),
+          generation_instruction: '',
+          draft_json: JSON.parse(String(params[3])),
+          field_states_json: {},
+          flow_version: 3,
+          confirmed_stages_json: [],
+          display_name: null,
+          deleted_at: null,
+          confirmation_json: null,
+          generated_snapshot_json: null,
+          validation_result_json: null,
+          package_id: null,
+          skill_id: null,
+          skill_version_id: null,
+          error_json: null,
+          revision_no: 0,
+          finalize_request_id: null,
+          created_at: now(),
+          updated_at: now(),
+          completed_at: null,
+        };
+        if (!existing) sessions.push(row);
+        else {
+          row.documents_json = JSON.parse(String(params[1]));
+          row.draft_json = JSON.parse(String(params[3]));
+          row.structured_fields_json = JSON.parse(String(params[4]));
+          row.updated_at = now();
+        }
+        return result([{ id: row.id }]);
+      }
 
       if (sql.startsWith('insert into skill_guided_creation_sessions')) {
         const existing = sessions.find(
@@ -114,6 +163,9 @@ function createMemoryDb() {
               String(b.updated_at).localeCompare(String(a.updated_at)),
             ),
         );
+      }
+      if (sql.startsWith('select p.id as package_id')) {
+        return result([]);
       }
       if (sql.startsWith('select * from skill_guided_creation_sessions')) {
         const row = sessions.find(
@@ -191,6 +243,27 @@ function createMemoryDb() {
           metadata_json: isUser ? {} : JSON.parse(String(params[3])),
           created_at: now(),
         });
+        return result([], 1);
+      }
+      if (
+        sql.startsWith('update skill_guided_creation_sessions') &&
+        sql.includes('structured_fields_json = $6::jsonb')
+      ) {
+        const row = sessions.find(
+          (item) =>
+            String(item.id) === String(params[0]) &&
+            item.user_id === params[1] &&
+            Number(item.revision_no) === Number(params[2]) &&
+            item.deleted_at == null &&
+            item.creation_source === 'structured' &&
+            item.status === 'collecting',
+        );
+        if (!row) return result([], 0);
+        row.documents_json = JSON.parse(String(params[3]));
+        row.draft_json = JSON.parse(String(params[4]));
+        row.structured_fields_json = JSON.parse(String(params[5]));
+        row.revision_no = Number(row.revision_no) + 1;
+        row.updated_at = now();
         return result([], 1);
       }
       if (
@@ -407,6 +480,43 @@ describe('guided creation persistence and retry', () => {
     expect(mocks.generateJson.mock.calls[0]?.[0]).toMatchObject({
       maxTokens: 4096,
     });
+  });
+
+  it('creates and updates one structured draft without creating a conversation turn', async () => {
+    const db = createMemoryDb();
+    const fields = {
+      name: '课堂 Skill',
+      audience: '教师',
+      scenario: '备课',
+      task: '整理课堂任务',
+      input: '课堂材料',
+      output: '',
+      boundaries: '',
+    };
+
+    const first = await saveStructuredGuidedDraft({
+      auth_user_id: 'owner',
+      session_id: null,
+      revision_no: 0,
+      client_draft_id: 'draft-structured-001',
+      structured_fields: fields,
+    });
+    expect(db.sessions).toHaveLength(1);
+    expect(first.creation_source).toBe('structured');
+    expect(first.structured_fields).toEqual(fields);
+    expect(first.messages).toEqual([]);
+
+    const next = await saveStructuredGuidedDraft({
+      auth_user_id: 'owner',
+      session_id: first.id,
+      revision_no: first.revision_no,
+      client_draft_id: 'draft-structured-001',
+      structured_fields: { ...fields, output: '一份可执行的课堂方案' },
+    });
+    expect(db.sessions).toHaveLength(1);
+    expect(next.revision_no).toBe(first.revision_no + 1);
+    expect(next.structured_fields?.output).toBe('一份可执行的课堂方案');
+    expect(next.messages).toEqual([]);
   });
 
   it('persists structured input even when the extractor omits it and does not ask for it again', async () => {
@@ -773,9 +883,69 @@ describe('guided creation mode isolation', () => {
     mocks.query.mockClear();
     mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
     await listGuidedCreations({ auth_user_id: 'owner-1' });
-    expect(normalize(mocks.query.mock.calls.at(-1)?.[0])).toContain(
+    expect(normalize(mocks.query.mock.calls[0]?.[0])).toContain(
       "creation_mode = 'guided'",
     );
+  });
+
+  it('returns a truthful legacy asset record when no creation session exists', async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            package_id: '41',
+            skill_id: '42',
+            display_name: '早期教学 Skill',
+            skill_version_id: '43',
+            created_at: '2026-01-01T00:00:00.000Z',
+            updated_at: '2026-01-02T00:00:00.000Z',
+            completed_at: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        rowCount: 1,
+      });
+
+    const result = await listGuidedCreations({ auth_user_id: 'owner-1' });
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({
+      id: 'legacy:41:42',
+      history_kind: 'legacy_asset',
+      history_available: false,
+      package_id: '41',
+      skill_id: '42',
+      skill_version_id: '43',
+    });
+    expect(mocks.query.mock.calls[1]?.[1]?.[0]).toBe('owner-1');
+  });
+
+  it('opens a legacy asset record without inventing a creation conversation', async () => {
+    mocks.query.mockResolvedValueOnce({
+      rows: [
+        {
+          package_id: '41',
+          skill_id: '42',
+          display_name: '早期教学 Skill',
+          skill_version_id: '43',
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: '2026-01-02T00:00:00.000Z',
+          completed_at: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      rowCount: 1,
+    });
+
+    const detail = await getGuidedCreationDetail({
+      auth_user_id: 'owner-1',
+      session_id: 'legacy:41:42',
+    });
+    expect(detail).toMatchObject({
+      id: 'legacy:41:42',
+      history_kind: 'legacy_asset',
+      history_available: false,
+      messages: [],
+    });
+    expect(mocks.query.mock.calls[0]?.[1]).toEqual(['41', '42', 'owner-1']);
   });
 
   it('scopes write paths to guided sessions', async () => {

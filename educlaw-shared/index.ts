@@ -19,6 +19,7 @@ export const ARENA_ROUTES = {
 
 export const ANSWER_SKILL_OPTIMIZATION_ROUTES = {
   CREATE: '/arena/answer-optimizations',
+  HISTORY: '/arena/answer-optimizations/history',
   RESOLVE: '/arena/answer-optimizations/resolve',
   SUGGESTIONS: '/arena/answer-optimizations/suggestions',
   DETAIL: '/arena/answer-optimizations/:optimizationId',
@@ -382,6 +383,7 @@ export interface OptimizationResult {
 
 export type GuidedCreationAction =
   | 'SkillGuidedCreationStart'
+  | 'SkillGuidedCreationDraftSave'
   | 'SkillGuidedCreationList'
   | 'SkillGuidedCreationDetail'
   | 'SkillGuidedCreationMessage'
@@ -512,6 +514,9 @@ export interface GuidedCreationMessage {
 
 export interface GuidedCreationSession {
   id: string;
+  /** Whether this row has a persisted creation session or is a legacy asset summary. */
+  history_kind?: 'session' | 'legacy_asset';
+  history_available?: boolean;
   display_name: string | null;
   deleted_at: string | null;
   status: GuidedCreationStatus;
@@ -552,6 +557,14 @@ export interface GuidedCreationStartPayload {
   model?: string;
   documents?: GuidedCreationDocument[];
   structured_fields?: StructuredGuidedInput;
+}
+
+export interface GuidedCreationDraftSavePayload {
+  session_id: string | null;
+  revision_no: number;
+  client_draft_id: string;
+  structured_fields: StructuredGuidedInput;
+  documents?: GuidedCreationDocument[];
 }
 
 export interface StructuredGuidedInput {

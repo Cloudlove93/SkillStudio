@@ -18,6 +18,7 @@ import {
   confirmAnswerSkillOptimization,
   createAnswerSkillOptimization,
   getAnswerSkillOptimizationDetail,
+  listAnswerSkillOptimizationHistory,
   rebaseAnswerSkillOptimization,
   resolveAnswerSkillOptimizationReference,
   reviseAnswerSkillOptimization,
@@ -560,6 +561,23 @@ router.post(
           idempotencyKey(req),
         ),
       );
+      res.json({ data, requestId: requestId() });
+    } catch (error) {
+      sendError(res, error);
+    }
+  },
+);
+
+router.get(
+  ANSWER_SKILL_OPTIMIZATION_ROUTES.HISTORY,
+  requireAuth,
+  async (req, res) => {
+    try {
+      const data = await listAnswerSkillOptimizationHistory({
+        userId: authenticatedUserId(req),
+        packageId: positiveInteger(Number(req.query.packageId), "packageId"),
+        skillId: positiveInteger(Number(req.query.skillId), "skillId"),
+      });
       res.json({ data, requestId: requestId() });
     } catch (error) {
       sendError(res, error);

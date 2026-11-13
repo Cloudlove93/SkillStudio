@@ -16,6 +16,7 @@ import {
   listGuidedCreations,
   processGuidedCreationMessage,
   renameGuidedCreation,
+  saveStructuredGuidedDraft,
   startGuidedCreation,
   summarizeGuidedCreation,
 } from '../services/guided-creation-service.js';
@@ -60,6 +61,7 @@ type GuidedCreationStreamAction =
 
 const ACTIONS = new Set<GuidedCreationApiAction>([
   'SkillGuidedCreationStart',
+  'SkillGuidedCreationDraftSave',
   'SkillGuidedCreationList',
   'SkillGuidedCreationDetail',
   'SkillGuidedCreationMessage',
@@ -734,6 +736,45 @@ export function parseGuidedCreationRequest(
         },
       };
     }
+    case 'SkillGuidedCreationDraftSave': {
+      exactKeys(body, ['action', 'payload'], 'body');
+      exactKeys(
+        payload,
+        [
+          'session_id',
+          'revision_no',
+          'client_draft_id',
+          'structured_fields',
+          'documents',
+        ],
+        'payload',
+      );
+      if (payload.session_id !== null && payload.session_id !== undefined) {
+        positiveId(payload.session_id, 'session_id');
+      }
+      return {
+        action: body.action,
+        payload: {
+          session_id:
+            payload.session_id === null || payload.session_id === undefined
+              ? null
+              : positiveId(payload.session_id, 'session_id'),
+          revision_no: revision(payload.revision_no),
+          client_draft_id: requestId(
+            payload.client_draft_id,
+            'client_draft_id',
+          ),
+          structured_fields: (() => {
+            try {
+              return parseStructuredGuidedInput(payload.structured_fields);
+            } catch {
+              return invalid('结构化草稿字段格式不正确');
+            }
+          })(),
+          documents: parseDocuments(payload.documents),
+        },
+      };
+    }
     case 'SkillGuidedCreationMessage': {
       exactKeys(body, ['action', 'payload'], 'body');
       exactKeys(
@@ -1049,6 +1090,15 @@ export async function handleGuidedCreationJsonAction(input: {
         status: payload.status as GuidedCreationStatus[] | undefined,
         limit: payload.limit as number | undefined,
         cursor: payload.cursor as string | undefined,
+      });
+    case 'SkillGuidedCreationDraftSave':
+      return saveStructuredGuidedDraft({
+        auth_user_id: input.auth_user_id,
+        session_id: payload.session_id as string | null,
+        revision_no: payload.revision_no as number,
+        client_draft_id: payload.client_draft_id as string,
+        structured_fields: payload.structured_fields as import('@educlaw/shared').StructuredGuidedInput,
+        documents: payload.documents as GuidedCreationDocument[] | undefined,
       });
     case 'SkillGuidedCreationDetail':
       return getGuidedCreationDetail({

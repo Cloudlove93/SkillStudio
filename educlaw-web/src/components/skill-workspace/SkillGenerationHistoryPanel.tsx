@@ -18,6 +18,11 @@ import {
   type InteractiveOptimizationMessage,
   type InteractiveOptimizationSession,
 } from '../../api/lite-api';
+import {
+  answerSkillOptimizationApi,
+  type AnswerSkillOptimizationDetail,
+  type AnswerSkillRefinementTurn,
+} from '../../api/answer-skill-optimizations';
 import { getSessionName } from './SkillWorkspaceSidebar';
 import { useConversationAutoScroll } from './use-conversation-auto-scroll';
 
@@ -34,10 +39,16 @@ export type SkillOptimizationRecord = {
   id: string;
   versionNumber: number;
   createdAt: string;
-  source: 'interactive' | 'optimized';
+  source:
+    | 'skill_conversation'
+    | 'answer_interactive'
+    | 'manual'
+    | 'optimized';
   note: string;
   session: InteractiveOptimizationSession | null;
   version: SkillVersionDetail | null;
+  baseVersion: SkillVersionDetail | null;
+  answerOptimization: AnswerSkillOptimizationDetail | null;
 };
 
 const sourceMeta = {
@@ -72,14 +83,21 @@ export function SkillGenerationHistoryPanel({
   const [optimizationError, setOptimizationError] = useState<string | null>(
     null,
   );
+  const [optimizationReloadKey, setOptimizationReloadKey] = useState(0);
   const [optimizationSessions, setOptimizationSessions] = useState<
     InteractiveOptimizationSession[]
   >([]);
   const [optimizationVersions, setOptimizationVersions] = useState<
     SkillVersionDetail[]
   >([]);
+  const [answerOptimizations, setAnswerOptimizations] = useState<
+    AnswerSkillOptimizationDetail[]
+  >([]);
   const source = session.creation_source ?? 'conversation';
-  const meta = sourceMeta[source];
+  const isLegacyAsset = session.history_kind === 'legacy_asset';
+  const meta = isLegacyAsset
+    ? { label: '历史创建记录', icon: FileText }
+    : sourceMeta[source];
   const SourceIcon = meta.icon;
   const messages = useMemo(
     () =>
@@ -100,6 +118,7 @@ export function SkillGenerationHistoryPanel({
     if (!token || !packageId || !skillId) {
       setOptimizationSessions([]);
       setOptimizationVersions([]);
+      setAnswerOptimizations([]);
       setOptimizationError(null);
       return;
     }
@@ -112,7 +131,12 @@ export function SkillGenerationHistoryPanel({
         includeDiscarded: true,
         limit: 100,
       }),
-    ]).then(([sessionResult, versionResult]) => {
+      answerSkillOptimizationApi.listHistory(
+        token,
+        Number(packageId),
+        Number(skillId),
+      ),
+    ]).then(([sessionResult, versionResult, answerResult]) => {
       if (cancelled) return;
       if (sessionResult.status === 'rejected') {
         setOptimizationError(
@@ -127,12 +151,32 @@ export function SkillGenerationHistoryPanel({
       setOptimizationVersions(
         versionResult.status === 'fulfilled' ? versionResult.value.items : [],
       );
+      setAnswerOptimizations(
+        answerResult.status === 'fulfilled' &&
+          Array.isArray(answerResult.value.data)
+          ? answerResult.value.data
+          : [],
+      );
+      if (versionResult.status === 'rejected') {
+        setOptimizationError(
+          versionResult.reason instanceof Error
+            ? versionResult.reason.message
+            : '优化版本加载失败',
+        );
+      }
+      if (answerResult.status === 'rejected') {
+        setOptimizationError(
+          answerResult.reason instanceof Error
+            ? answerResult.reason.message
+            : '回答级优化记录加载失败',
+        );
+      }
       setOptimizationLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [activeTab, packageId, skillId, token]);
+  }, [activeTab, packageId, skillId, token, optimizationReloadKey]);
 
   const optimizationRecords = useMemo(
     () =>
@@ -140,8 +184,9 @@ export function SkillGenerationHistoryPanel({
         optimizationSessions,
         optimizationVersions,
         skillId,
+        answerOptimizations,
       ),
-    [optimizationSessions, optimizationVersions, skillId],
+    [answerOptimizations, optimizationSessions, optimizationVersions, skillId],
   );
 
   return (
@@ -203,10 +248,20 @@ export function SkillGenerationHistoryPanel({
             loading={optimizationLoading}
             error={optimizationError}
             records={optimizationRecords}
+            onRetry={() => setOptimizationReloadKey((value) => value + 1)}
           />
         ) : null}
 
-        {activeTab === 'generation' && source === 'structured' && session.structured_fields ? (
+        {activeTab === 'generation' && isLegacyAsset ? (
+          <section className="skill-generation-conversation" aria-label="历史创建记录">
+            <h2>原始会话不可用</h2>
+            <p className="skill-generation-history-empty">
+              这是一个真实存在的早期 Skill，但创建时尚未保存可回放的生成会话。
+            </p>
+          </section>
+        ) : null}
+
+        {activeTab === 'generation' && !isLegacyAsset && source === 'structured' && session.structured_fields ? (
           <section
             className="skill-generation-structured"
             aria-label="已填写的结构视图"
@@ -223,7 +278,7 @@ export function SkillGenerationHistoryPanel({
           </section>
         ) : null}
 
-        {activeTab === 'generation' && source === 'document' ? (
+        {activeTab === 'generation' && !isLegacyAsset && source === 'document' ? (
           <section className="skill-generation-documents" aria-label="生成材料">
             <UploadedDocuments
               documents={session.documents}
@@ -238,7 +293,7 @@ export function SkillGenerationHistoryPanel({
           </section>
         ) : null}
 
-        {activeTab === 'generation' && source === 'conversation' && session.documents.length ? (
+        {activeTab === 'generation' && !isLegacyAsset && source === 'conversation' && session.documents.length ? (
           <section
             className="skill-generation-conversation-documents"
             aria-label="对话中上传的文件"
@@ -250,7 +305,7 @@ export function SkillGenerationHistoryPanel({
           </section>
         ) : null}
 
-        {activeTab === 'generation' && source !== 'document' ? (
+        {activeTab === 'generation' && !isLegacyAsset && source !== 'document' ? (
           <section
             className="skill-generation-conversation"
             aria-label="生成对话记录"
@@ -278,10 +333,12 @@ function OptimizationHistory({
   loading,
   error,
   records,
+  onRetry,
 }: {
   loading: boolean;
   error: string | null;
   records: SkillOptimizationRecord[];
+  onRetry: () => void;
 }) {
   if (loading) {
     return (
@@ -290,10 +347,17 @@ function OptimizationHistory({
       </section>
     );
   }
-  if (error) {
+  if (error && !records.length) {
     return (
       <section className="skill-generation-optimization" aria-label="优化记录">
         <p className="skill-generation-history-empty">{error}</p>
+        <button
+          type="button"
+          className="skill-generation-history-continue-button"
+          onClick={onRetry}
+        >
+          重新加载
+        </button>
       </section>
     );
   }
@@ -306,17 +370,27 @@ function OptimizationHistory({
   }
   return (
     <section className="skill-generation-optimization" aria-label="优化记录">
+      {error ? (
+        <div role="alert">
+          <p className="skill-generation-history-empty">
+            部分优化记录加载失败：{error}
+          </p>
+          <button
+            type="button"
+            className="skill-generation-history-continue-button"
+            onClick={onRetry}
+          >
+            重新加载
+          </button>
+        </div>
+      ) : null}
       <div className="skill-generation-optimization-list">
         {records.map((record) => (
           <article className="skill-generation-optimization-card" key={record.id}>
             <header>
               <div>
                 <strong>优化版本 v{record.versionNumber}</strong>
-                <span>
-                  {record.source === 'optimized'
-                    ? '自动优化'
-                    : '交互式优化'}
-                </span>
+                <span>{optimizationSourceLabel(record.source)}</span>
               </div>
               <time dateTime={record.createdAt}>
                 {new Date(record.createdAt).toLocaleString('zh-CN')}
@@ -325,11 +399,31 @@ function OptimizationHistory({
             <p className="skill-generation-optimization-note">
               {record.note || '未填写优化说明'}
             </p>
+            {record.baseVersion ? (
+              <p className="skill-generation-optimization-note">
+                基于 v{record.baseVersion.versionNumber} 修改
+              </p>
+            ) : null}
             {record.session?.adoptedChanges?.some(
               (change) => change.target === 'skill',
             ) ? (
               <SkillOptimizationChanges
                 changes={record.session.adoptedChanges}
+              />
+            ) : null}
+            {!record.session && record.answerOptimization?.diff ? (
+              <SkillVersionChanges
+                original={record.answerOptimization.diff.before}
+                modified={record.answerOptimization.diff.after}
+              />
+            ) : null}
+            {!record.session &&
+            !record.answerOptimization?.diff &&
+            record.version &&
+            record.baseVersion ? (
+              <SkillVersionChanges
+                original={record.baseVersion.skill.skillMd}
+                modified={record.version.skill.skillMd}
               />
             ) : null}
             {record.session?.messages.length ? (
@@ -344,16 +438,30 @@ function OptimizationHistory({
                   ))}
                 </div>
               </details>
-            ) : (
+            ) : record.answerOptimization ? (
+              <AnswerOptimizationHistory detail={record.answerOptimization} />
+            ) : record.source === 'manual' ? null : (
               <p className="skill-generation-optimization-no-dialogue">
-                此版本没有可展示的优化对话。
+                此版本没有持久化的可展示对话。
               </p>
+            )}
+            {record.answerOptimization?.testResult ? (
+              <AnswerOptimizationTests detail={record.answerOptimization} />
+            ) : (
+              null
             )}
           </article>
         ))}
       </div>
     </section>
   );
+}
+
+function optimizationSourceLabel(source: SkillOptimizationRecord['source']) {
+  if (source === 'manual') return '手动编辑';
+  if (source === 'answer_interactive') return '回答级交互式优化';
+  if (source === 'optimized') return '自动优化';
+  return 'Skill 对话优化';
 }
 
 function OptimizationMessage({
@@ -379,15 +487,152 @@ function OptimizationMessage({
   );
 }
 
+function SkillVersionChanges({
+  original,
+  modified,
+}: {
+  original: string;
+  modified: string;
+}) {
+  return (
+    <details className="skill-generation-optimization-changes">
+      <summary>
+        <strong>Skill 内容变更</strong>
+        <span>真实 Diff</span>
+      </summary>
+      <div>
+        <article>
+          <SkillOptimizationDiff original={original} modified={modified} />
+        </article>
+      </div>
+    </details>
+  );
+}
+
+function refinementAssistantText(turn: AnswerSkillRefinementTurn) {
+  if (turn.assistantSummary?.trim()) return turn.assistantSummary.trim();
+  if (!turn.outcome) return null;
+  if (turn.outcome.kind === 'applied') return turn.outcome.assistantSummary;
+  if (turn.outcome.kind === 'needs_clarification') {
+    return [turn.outcome.message, turn.outcome.clarificationQuestion]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  if (turn.outcome.kind === 'not_suitable_for_shared_rule') {
+    return turn.outcome.message;
+  }
+  return turn.outcome.userMessage;
+}
+
+function AnswerOptimizationHistory({
+  detail,
+}: {
+  detail: AnswerSkillOptimizationDetail;
+}) {
+  const diagnosisSummary =
+    typeof detail.diagnosis?.summary === 'string'
+      ? detail.diagnosis.summary.trim()
+      : '';
+  const refinementHistory = Array.isArray(detail.refinementHistory)
+    ? detail.refinementHistory
+    : [];
+  return (
+    <details className="skill-generation-optimization-dialogue">
+      <summary>查看优化对话</summary>
+      <div>
+        <details className="skill-generation-optimization-original-answer">
+          <summary>查看关联的原始回答</summary>
+          <MarkdownContent content={detail.originalAnswer.content} />
+        </details>
+        <OptimizationMessage
+          message={{ role: 'user', content: detail.feedback }}
+        />
+        {diagnosisSummary ? (
+          <OptimizationMessage
+            message={{ role: 'assistant', content: diagnosisSummary }}
+          />
+        ) : (
+          <p className="skill-generation-optimization-system">
+            初始分析未保存可展示的 AI 文本。
+          </p>
+        )}
+        {refinementHistory.map((turn) => {
+          const assistantText = refinementAssistantText(turn);
+          return (
+            <div key={turn.id} className="skill-generation-optimization-turn">
+              <OptimizationMessage
+                message={{ role: 'user', content: turn.userMessage }}
+              />
+              {assistantText ? (
+                <OptimizationMessage
+                  message={{ role: 'assistant', content: assistantText }}
+                />
+              ) : (
+                <p className="skill-generation-optimization-system">
+                  该轮未保存可展示的 AI 文本（状态：{turn.status}）。
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+function AnswerOptimizationTests({
+  detail,
+}: {
+  detail: AnswerSkillOptimizationDetail;
+}) {
+  const result = detail.testResult;
+  if (!result) return null;
+  return (
+    <details className="skill-generation-optimization-dialogue">
+      <summary>
+        查看测试结果（{result.qualityGate.passedCount}/{result.qualityGate.sampleCount}）
+      </summary>
+      <div className="skill-generation-optimization-tests">
+        <p>{result.qualityGate.overallSummary}</p>
+        {result.samples.map((sample, index) => (
+          <article key={`${detail.optimizationId}-test-${index}`}>
+            <header>
+              <strong>测试 {index + 1}</strong>
+              <span>{sample.passed ? '通过' : '未通过'} · {sample.score} 分</span>
+            </header>
+            <p><strong>输入：</strong>{result.question}</p>
+            <details>
+              <summary>查看实际输出</summary>
+              <MarkdownContent content={sample.answer} />
+            </details>
+            {sample.unmetRequirements.length ? (
+              <p><strong>未满足：</strong>{sample.unmetRequirements.join('；')}</p>
+            ) : null}
+            {sample.riskNotes.length ? (
+              <p><strong>评价说明：</strong>{sample.riskNotes.join('；')}</p>
+            ) : null}
+          </article>
+        ))}
+        <time dateTime={result.createdAt}>
+          {new Date(result.createdAt).toLocaleString('zh-CN')}
+        </time>
+      </div>
+    </details>
+  );
+}
+
 export function buildOptimizationRecords(
   sessions: InteractiveOptimizationSession[],
   versions: SkillVersionDetail[],
   skillId?: string | null,
+  answerOptimizations: AnswerSkillOptimizationDetail[] = [],
 ): SkillOptimizationRecord[] {
   const optimizationVersions = versions.filter(
     (version) =>
       version.skillId === skillId &&
-      (version.source === 'interactive' || version.source === 'optimized'),
+      (version.source === 'interactive' ||
+        version.source === 'optimized' ||
+        version.source === 'manual'),
   );
   const targetDirName = optimizationVersions[0]?.skill.dirName;
   const relevantSessions = sessions.filter((session) => {
@@ -406,7 +651,14 @@ export function buildOptimizationRecords(
   });
   const usedSessionIds = new Set<string>();
   const records = optimizationVersions.map<SkillOptimizationRecord>((version) => {
+    const answerOptimization = answerOptimizations.find(
+      (candidate) =>
+        candidate.finalVersionId !== null &&
+        String(candidate.finalVersionId) ===
+          String(version.createdInPackageVersionId),
+    );
     const session = relevantSessions.find((candidate) => {
+      if (answerOptimization || version.source !== 'interactive') return false;
       if (candidate.versionId) {
         return (
           String(candidate.versionId) ===
@@ -415,15 +667,29 @@ export function buildOptimizationRecords(
       }
       return candidate.versionNumber === version.versionNumber;
     });
+    const baseVersion = version.basedOnVersionId
+      ? versions.find(
+          (candidate) => String(candidate.id) === String(version.basedOnVersionId),
+        ) ?? null
+      : null;
     if (session) usedSessionIds.add(session.id);
     return {
       id: `version-${version.id}`,
       versionNumber: version.versionNumber,
       createdAt: version.createdAt,
-      source: version.source === 'optimized' ? 'optimized' : 'interactive',
+      source:
+        version.source === 'manual'
+          ? 'manual'
+          : version.source === 'optimized'
+            ? 'optimized'
+            : answerOptimization
+              ? 'answer_interactive'
+              : 'skill_conversation',
       note: version.note || session?.summary || '',
       session: session ?? null,
       version,
+      baseVersion,
+      answerOptimization: answerOptimization ?? null,
     };
   });
   for (const session of relevantSessions) {
@@ -432,10 +698,12 @@ export function buildOptimizationRecords(
       id: `session-${session.id}`,
       versionNumber: session.versionNumber,
       createdAt: session.updatedAt || session.createdAt,
-      source: 'interactive',
+      source: 'skill_conversation',
       note: session.summary,
       session,
       version: null,
+      baseVersion: null,
+      answerOptimization: null,
     });
   }
   return records.sort(

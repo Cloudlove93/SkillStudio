@@ -11,8 +11,7 @@
 .skill-generation-history {
   display: flex;
   width: min(900px, 100%);
-  height: 100%;
-  min-height: 0;
+  min-height: 100%;
   margin: 0 auto;
   flex-direction: column;
   padding: 24px 34px 28px;
@@ -115,6 +114,7 @@
 .skill-generation-structured > div {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -147,20 +147,25 @@
   font-weight: 600;
 }
 .skill-generation-structured article p {
+  min-width: 0;
   margin: 0;
   color: var(--foreground);
   font-size: 12px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .skill-generation-conversation {
   display: flex;
-  min-height: 0;
-  flex: 1;
+  min-height: auto;
+  flex: none;
   flex-direction: column;
   padding: 16px 4px 0;
 }
 .skill-generation-conversation .skill-message-list {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
   padding: 12px 6px 20px;
 }
 .skill-generation-conversation-documents {
@@ -176,9 +181,9 @@
   font-size: 12px;
 }
 .skill-generation-optimization {
-  min-height: 0;
-  flex: 1;
-  overflow-y: auto;
+  min-height: auto;
+  flex: none;
+  overflow: visible;
   padding: 18px 4px 30px;
 }
 .skill-generation-optimization-list {
@@ -377,11 +382,45 @@
   font-size: 11px;
   line-height: 1.6;
 }
+
+.skill-generation-optimization-original-answer {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 28%, var(--card));
+}
+
+.skill-generation-optimization-turn + .skill-generation-optimization-turn {
+  margin-top: 12px;
+}
+
+.skill-generation-optimization-tests {
+  display: grid;
+  gap: 12px;
+}
+
+.skill-generation-optimization-tests article {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.skill-generation-optimization-tests article > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.skill-generation-optimization-tests p {
+  margin: 8px 0 0;
+}
 .skill-generation-documents {
   display: grid;
   align-content: start;
   gap: 22px;
-  overflow-y: auto;
+  overflow: visible;
   padding: 22px 4px 40px;
 }
 .skill-generation-documents > .skill-generation-document-list {
@@ -1456,6 +1495,7 @@
   font-size: var(--workspace-text-xs);
 }
 .skill-structured-fields {
+  min-width: 0;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -1482,7 +1522,7 @@
   background: var(--skill-hover);
 }
 .skill-structured-pair .skill-structured-row {
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 128px minmax(0, 1fr);
 }
 .skill-structured-row > span {
   padding: 4px 8px 0 0;
@@ -1507,9 +1547,19 @@
   font: inherit;
   font-size: var(--workspace-text-xs);
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .skill-structured-row textarea {
   min-height: 50px;
+  max-height: 180px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.skill-structured-row textarea::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 .skill-structured-row input::placeholder,
 .skill-structured-row textarea::placeholder {

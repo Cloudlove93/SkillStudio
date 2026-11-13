@@ -960,6 +960,8 @@ function mapSession(row: Record<string, unknown>): GuidedCreationSession {
         : evaluateDraft(storedDraft as GuidedSkillDraft, storedStates);
   return {
     id: String(row.id),
+    history_kind: 'session',
+    history_available: true,
     display_name:
       typeof row.display_name === 'string' ? row.display_name : null,
     deleted_at: row.deleted_at ? asIso(row.deleted_at) : null,
@@ -1009,6 +1011,81 @@ function mapSession(row: Record<string, unknown>): GuidedCreationSession {
     updated_at: asIso(row.updated_at),
     completed_at: row.completed_at ? asIso(row.completed_at) : null,
   };
+}
+
+const LEGACY_HISTORY_ID_PATTERN = /^legacy:(\d+):(\d+)$/;
+
+function mapLegacyAssetHistory(
+  row: Record<string, unknown>,
+): GuidedCreationSession {
+  const legacyEvaluation = evaluateDraft({}, {});
+  return {
+    id: `legacy:${String(row.package_id)}:${String(row.skill_id)}`,
+    history_kind: 'legacy_asset',
+    history_available: false,
+    display_name:
+      typeof row.display_name === 'string' ? row.display_name : null,
+    deleted_at: null,
+    status: 'completed',
+    model: null,
+    creation_source: 'conversation',
+    documents: [],
+    generation_instruction: '',
+    draft: legacyEvaluation.normalized_draft,
+    field_states: legacyEvaluation.field_states,
+    flow_version: 1,
+    confirmed_stages: [],
+    next_stage: null,
+    confirmation: null,
+    revision_no: 0,
+    package_id: String(row.package_id),
+    skill_id: String(row.skill_id),
+    skill_version_id: asNullableId(row.skill_version_id),
+    error: null,
+    created_at: asIso(row.created_at),
+    updated_at: asIso(row.updated_at),
+    completed_at: asIso(row.completed_at ?? row.created_at),
+  };
+}
+
+async function getLegacyAssetHistory(input: {
+  auth_user_id: string;
+  package_id: string;
+  skill_id: string;
+}): Promise<GuidedCreationSessionDetail | null> {
+  const result = await query<Record<string, unknown>>(
+    `select p.id as package_id,
+            s.id as skill_id,
+            coalesce(s.display_name, s.name) as display_name,
+            s.created_at,
+            s.updated_at,
+            coalesce(sv.created_at, s.created_at) as completed_at,
+            sv.id as skill_version_id
+       from agent_packages p
+       join agent_package_skills s on s.package_id = p.id
+       left join lateral (
+         select id, created_at
+           from agent_skill_versions
+          where skill_id = s.id and package_id = s.package_id
+          order by version_number asc
+          limit 1
+       ) sv on true
+      where p.id = $1
+        and s.id = $2
+        and p.user_id = $3
+        and s.status = 'active'
+        and not exists (
+          select 1
+            from skill_guided_creation_sessions g
+           where g.user_id = p.user_id
+             and g.package_id = p.id
+             and g.deleted_at is null
+             and g.creation_mode = 'guided'
+        )`,
+    [input.package_id, input.skill_id, input.auth_user_id],
+  );
+  const row = result.rows[0];
+  return row ? { ...mapLegacyAssetHistory(row), messages: [] } : null;
 }
 
 function mapMessage(row: Record<string, unknown>): GuidedCreationMessage {
@@ -1089,6 +1166,20 @@ export async function getGuidedCreationDetail(input: {
   auth_user_id: string;
   session_id: string;
 }): Promise<GuidedCreationSessionDetail> {
+  const legacyMatch = LEGACY_HISTORY_ID_PATTERN.exec(input.session_id);
+  if (legacyMatch) {
+    const legacy = await getLegacyAssetHistory({
+      auth_user_id: input.auth_user_id,
+      package_id: legacyMatch[1]!,
+      skill_id: legacyMatch[2]!,
+    });
+    if (legacy) return legacy;
+    throw new GuidedCreationError(
+      'GUIDED_SESSION_NOT_FOUND',
+      '没有找到这个 Skill 创建记录',
+      404,
+    );
+  }
   const sessionResult = await query<Record<string, unknown>>(
     `select *
        from skill_guided_creation_sessions
@@ -1150,11 +1241,63 @@ export async function listGuidedCreations(input: {
       limit $${values.length}`,
     values,
   );
-  const hasMore = result.rows.length > limit;
-  const rows = result.rows.slice(0, limit);
+  const includeCompleted =
+    !input.status?.length || input.status.includes('completed');
+  const legacyValues: unknown[] = [input.auth_user_id];
+  const legacyWhere = [
+    "p.user_id = $1",
+    "s.status = 'active'",
+    `not exists (
+       select 1
+         from skill_guided_creation_sessions g
+        where g.user_id = p.user_id
+          and g.package_id = p.id
+          and g.deleted_at is null
+          and g.creation_mode = 'guided'
+     )`,
+  ];
+  if (input.cursor) {
+    legacyValues.push(input.cursor);
+    legacyWhere.push(`s.updated_at < $${legacyValues.length}::timestamptz`);
+  }
+  legacyValues.push(limit + 1);
+  const legacyResult = includeCompleted
+    ? await query<Record<string, unknown>>(
+        `select p.id as package_id,
+                s.id as skill_id,
+                coalesce(s.display_name, s.name) as display_name,
+                s.created_at,
+                s.updated_at,
+                coalesce(sv.created_at, s.created_at) as completed_at,
+                sv.id as skill_version_id
+           from agent_packages p
+           join agent_package_skills s on s.package_id = p.id
+           left join lateral (
+             select id, created_at
+               from agent_skill_versions
+              where skill_id = s.id and package_id = s.package_id
+              order by version_number asc
+              limit 1
+           ) sv on true
+          where ${legacyWhere.join(' and ')}
+          order by s.updated_at desc, s.id desc
+          limit $${legacyValues.length}`,
+        legacyValues,
+      )
+    : { rows: [] };
+  const combined = [
+    ...result.rows.map(mapSession),
+    ...legacyResult.rows.map(mapLegacyAssetHistory),
+  ].sort((left, right) => {
+    const time =
+      new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
+    return time || right.id.localeCompare(left.id);
+  });
+  const hasMore = combined.length > limit;
+  const items = combined.slice(0, limit);
   return {
-    items: rows.map(mapSession),
-    next_cursor: hasMore ? asIso(rows[rows.length - 1]?.updated_at) : null,
+    items,
+    next_cursor: hasMore ? items.at(-1)?.updated_at ?? null : null,
   };
 }
 
@@ -2117,6 +2260,111 @@ export async function startGuidedCreation(input: {
     client_message_id: clientMessageId,
     revision_no: 0,
     content,
+  });
+}
+
+export async function saveStructuredGuidedDraft(input: {
+  auth_user_id: string;
+  session_id: string | null;
+  revision_no: number;
+  client_draft_id: string;
+  structured_fields: StructuredGuidedInput;
+  documents?: GuidedCreationDocument[];
+}): Promise<GuidedCreationSessionDetail> {
+  let structuredFields: StructuredGuidedInput;
+  try {
+    const parsed = parseStructuredGuidedInput(input.structured_fields);
+    if (!parsed) throw new Error('missing structured fields');
+    structuredFields = parsed;
+  } catch {
+    throw new GuidedCreationError(
+      'INVALID_GUIDED_REQUEST',
+      '结构化草稿字段格式不正确',
+      422,
+    );
+  }
+  const clientDraftId = normalizeClientMessageId(input.client_draft_id);
+  const documents = normalizeDocuments(input.documents);
+  const draftJson = JSON.stringify(structuredInputToEducationDraft(structuredFields));
+  const fieldsJson = JSON.stringify(structuredFields);
+  const documentsJson = JSON.stringify(documents);
+
+  if (!input.session_id) {
+    const created = await query<Record<string, unknown>>(
+      `insert into skill_guided_creation_sessions (
+         user_id, model, documents_json, start_client_message_id, flow_version,
+         draft_json, creation_mode, creation_source, structured_fields_json
+       ) values (
+         $1, null, $2::jsonb, $3, 3, $4::jsonb, 'guided', 'structured', $5::jsonb
+       )
+       on conflict (user_id, start_client_message_id)
+       where start_client_message_id is not null
+       do update set
+         documents_json = excluded.documents_json,
+         draft_json = excluded.draft_json,
+         structured_fields_json = excluded.structured_fields_json,
+         updated_at = now()
+       where skill_guided_creation_sessions.deleted_at is null
+         and skill_guided_creation_sessions.status = 'collecting'
+         and skill_guided_creation_sessions.creation_source = 'structured'
+       returning id`,
+      [
+        input.auth_user_id,
+        documentsJson,
+        clientDraftId,
+        draftJson,
+        fieldsJson,
+      ],
+    );
+    const sessionId = String(created.rows[0]?.id ?? '');
+    if (!sessionId) {
+      throw new GuidedCreationError(
+        'GUIDED_DRAFT_SAVE_FAILED',
+        '结构化草稿保存失败，请稍后重试',
+        500,
+        true,
+      );
+    }
+    return getGuidedCreationDetail({
+      auth_user_id: input.auth_user_id,
+      session_id: sessionId,
+    });
+  }
+
+  const updated = await query(
+    `update skill_guided_creation_sessions
+        set documents_json = $4::jsonb,
+            draft_json = $5::jsonb,
+            structured_fields_json = $6::jsonb,
+            updated_at = now(),
+            revision_no = revision_no + 1
+      where id = $1
+        and user_id = $2
+        and revision_no = $3
+        and deleted_at is null
+        and creation_mode = 'guided'
+        and creation_source = 'structured'
+        and status = 'collecting'`,
+    [
+      input.session_id,
+      input.auth_user_id,
+      input.revision_no,
+      documentsJson,
+      draftJson,
+      fieldsJson,
+    ],
+  );
+  if (updated.rowCount !== 1) {
+    throw new GuidedCreationError(
+      'SESSION_REVISION_CONFLICT',
+      '草稿已被更新，请刷新后重试',
+      409,
+      true,
+    );
+  }
+  return getGuidedCreationDetail({
+    auth_user_id: input.auth_user_id,
+    session_id: input.session_id,
   });
 }
 
