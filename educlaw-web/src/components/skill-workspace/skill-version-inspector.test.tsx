@@ -122,7 +122,7 @@ describe('Skill version inspector', () => {
     expect(container.textContent).toContain('当前预览版本');
     expect(container.textContent).toContain('v3');
     expect(container.textContent).toContain('历史版本');
-    expect(container.textContent).toContain('手动修改');
+    expect(container.textContent).toContain('手动编辑');
     expect(container.textContent).toContain('历史校订版');
   });
 });

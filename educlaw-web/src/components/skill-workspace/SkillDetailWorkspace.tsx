@@ -338,6 +338,8 @@ export function SkillDetailWorkspace(props: Props) {
               ) : null}
               {props.view === 'debug' ? (
                 <SkillDebugWorkspace
+                  token={props.token}
+                  packageId={props.skill.packageId}
                   versions={props.versions}
                   currentVersionId={props.currentVersionId}
                   conversations={props.conversations}

@@ -184,6 +184,61 @@ function ensureSkillIds(snapshot: AgentPackageSnapshot): AgentPackageSnapshot {
   };
 }
 
+type ForcedSkillVersion = {
+  source: PackageVersion['source'];
+  basedOnVersionId: string;
+  note?: string;
+};
+
+function skillSnapshotChanged(previous: PackageSkill, next: PackageSkill) {
+  return (
+    String(previous.dirName || '').trim() !== String(next.dirName || '').trim() ||
+    String(previous.name || '').trim() !== String(next.name || '').trim() ||
+    String(previous.description || '').trim() !==
+      String(next.description || '').trim() ||
+    String(previous.skillMd || '').trim() !== String(next.skillMd || '').trim()
+  );
+}
+
+/**
+ * Carry the current SkillVersion as provenance only for changed Skills.
+ * Unchanged Skills must keep reusing their existing version instead of
+ * receiving a duplicate version on every package-level optimization.
+ */
+export function buildForcedSkillVersionsForSnapshot(
+  source: PackageVersion['source'],
+  note: string | undefined,
+  currentSnapshot: AgentPackageSnapshot,
+  nextSnapshot: AgentPackageSnapshot,
+  currentSkillVersionIds: ReadonlyMap<string, string>,
+): Map<string, ForcedSkillVersion> | undefined {
+  if (source !== 'optimized' && source !== 'interactive' && source !== 'manual') {
+    return undefined;
+  }
+
+  const previousById = new Map(
+    (Array.isArray(currentSnapshot.skills) ? currentSnapshot.skills : []).map(
+      (skill) => [String(skill.id), skill] as const,
+    ),
+  );
+  const forced = new Map<string, ForcedSkillVersion>();
+  for (const skill of Array.isArray(nextSnapshot.skills)
+    ? nextSnapshot.skills
+    : []) {
+    const previous = previousById.get(String(skill.id));
+    const baseVersionId = currentSkillVersionIds.get(String(skill.id));
+    if (!previous || !baseVersionId || !skillSnapshotChanged(previous, skill)) {
+      continue;
+    }
+    forced.set(String(skill.id), {
+      source,
+      basedOnVersionId: baseVersionId,
+      note,
+    });
+  }
+  return forced.size ? forced : undefined;
+}
+
 function slugify(value: string) {
   return (
     value
@@ -2322,6 +2377,32 @@ export async function createPackageVersionWithSnapshotTx(
     description: input.snapshot.description || pkg.description,
     versionLabel: `v${nextVersionNumber}`,
   });
+  const currentSkillVersionResult = await client.query<{
+    skill_uid: string;
+    skill_version_id: string;
+  }>(
+    `select aps.skill_uid, apvs.skill_version_id
+       from agent_package_version_skills apvs
+       join agent_package_skills aps
+         on aps.id = apvs.skill_id
+        and aps.package_id = apvs.package_id
+      where apvs.package_version_id = $1
+        and apvs.package_id = $2`,
+    [currentVersion.id, input.packageId],
+  );
+  const currentSkillVersionIds = new Map(
+    currentSkillVersionResult.rows.map((row) => [
+      String(row.skill_uid),
+      String(row.skill_version_id),
+    ]),
+  );
+  const forcedSkillVersions = buildForcedSkillVersionsForSnapshot(
+    input.source,
+    input.note,
+    currentSnapshot,
+    fixedSnapshot,
+    currentSkillVersionIds,
+  );
   const versionResult = await client.query<{ id: number }>(
     'insert into agent_package_versions (package_id, version_number, source, snapshot_json, note, created_at) values ($1, $2, $3, $4, $5, $6) returning id',
     [
@@ -2341,6 +2422,7 @@ export async function createPackageVersionWithSnapshotTx(
     source: input.source,
     snapshot: fixedSnapshot,
     note: input.note,
+    forcedSkillVersions,
   });
   await client.query(
     `update agent_packages

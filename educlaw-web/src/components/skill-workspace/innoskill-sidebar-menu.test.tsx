@@ -215,8 +215,9 @@ describe('InnoSkill sidebar menu positioning', () => {
 
     expect(container.textContent).toContain('历史调试 Skill 5');
     const activeRow = container.querySelector(
-      `.isk-sidebar-skill.is-active`,
+      `.isk-sidebar-skill.is-expanded`,
     )!;
+    expect(container.querySelector('.isk-sidebar-skill.is-active')).toBeNull();
     expect(activeRow.nextElementSibling?.className).toContain(
       'isk-sidebar-current-skill',
     );

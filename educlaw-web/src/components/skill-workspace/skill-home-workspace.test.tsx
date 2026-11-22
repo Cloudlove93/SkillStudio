@@ -313,11 +313,13 @@ describe('Skill home workspace', () => {
     await act(async () => currentThread?.click());
     expect(onOpenConversation).toHaveBeenCalledWith('92');
 
-    const historyToggle = [...container.querySelectorAll('button')].find((item) =>
-      item.textContent?.includes('历史版本'),
+    const historyToggle = container.querySelector<HTMLButtonElement>(
+      '[aria-controls="skill-debug-version-version-4"]',
     );
     await act(async () => historyToggle?.click());
     expect(container.textContent).toContain('历史版本调试');
+    expect(container.textContent).toContain('手动编辑');
+    expect(container.textContent).not.toContain('手动编辑 Skill v4');
 
     const newHistoryConversation = [...container.querySelectorAll('button')].find(
       (item) => item.title === '使用 v4 新建对话',

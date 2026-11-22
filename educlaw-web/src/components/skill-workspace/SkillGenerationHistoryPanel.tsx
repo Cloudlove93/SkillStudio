@@ -25,6 +25,11 @@ import {
 } from '../../api/answer-skill-optimizations';
 import { getSessionName } from './SkillWorkspaceSidebar';
 import { useConversationAutoScroll } from './use-conversation-auto-scroll';
+import {
+  formatSkillVersionSource,
+  getSkillVersionSourceLabel,
+  isAutomaticSkillVersionNote,
+} from './skill-version-source';
 
 type Props = {
   session: GuidedCreationSessionDetail;
@@ -45,6 +50,7 @@ export type SkillOptimizationRecord = {
     | 'manual'
     | 'optimized';
   note: string;
+  relationLabel: string | null;
   session: InteractiveOptimizationSession | null;
   version: SkillVersionDetail | null;
   baseVersion: SkillVersionDetail | null;
@@ -396,12 +402,15 @@ function OptimizationHistory({
                 {new Date(record.createdAt).toLocaleString('zh-CN')}
               </time>
             </header>
-            <p className="skill-generation-optimization-note">
-              {record.note || '未填写优化说明'}
-            </p>
-            {record.baseVersion ? (
+            {!record.version ||
+            !isAutomaticSkillVersionNote(record.note, record.source) ? (
               <p className="skill-generation-optimization-note">
-                基于 v{record.baseVersion.versionNumber} 修改
+                {record.note || '未填写优化说明'}
+              </p>
+            ) : null}
+            {record.relationLabel ? (
+              <p className="skill-generation-optimization-note">
+                {record.relationLabel}
               </p>
             ) : null}
             {record.session?.adoptedChanges?.some(
@@ -458,10 +467,7 @@ function OptimizationHistory({
 }
 
 function optimizationSourceLabel(source: SkillOptimizationRecord['source']) {
-  if (source === 'manual') return '手动编辑';
-  if (source === 'answer_interactive') return '回答级交互式优化';
-  if (source === 'optimized') return '自动优化';
-  return 'Skill 对话优化';
+  return getSkillVersionSourceLabel(source);
 }
 
 function OptimizationMessage({
@@ -672,20 +678,26 @@ export function buildOptimizationRecords(
           (candidate) => String(candidate.id) === String(version.basedOnVersionId),
         ) ?? null
       : null;
+    const source =
+      version.source === 'manual'
+        ? 'manual'
+        : version.source === 'optimized'
+          ? 'optimized'
+          : answerOptimization
+            ? 'answer_interactive'
+            : 'skill_conversation';
+    const sourceInfo = formatSkillVersionSource(source, {
+      answerInteractive: Boolean(answerOptimization),
+      baseVersionNumber: baseVersion?.versionNumber,
+    });
     if (session) usedSessionIds.add(session.id);
     return {
       id: `version-${version.id}`,
       versionNumber: version.versionNumber,
       createdAt: version.createdAt,
-      source:
-        version.source === 'manual'
-          ? 'manual'
-          : version.source === 'optimized'
-            ? 'optimized'
-            : answerOptimization
-              ? 'answer_interactive'
-              : 'skill_conversation',
+      source,
       note: version.note || session?.summary || '',
+      relationLabel: sourceInfo.relationLabel,
       session: session ?? null,
       version,
       baseVersion,
@@ -700,6 +712,7 @@ export function buildOptimizationRecords(
       createdAt: session.updatedAt || session.createdAt,
       source: 'skill_conversation',
       note: session.summary,
+      relationLabel: null,
       session,
       version: null,
       baseVersion: null,

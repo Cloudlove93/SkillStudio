@@ -6,8 +6,12 @@ import {
   Plus,
   RotateCw,
 } from 'lucide-react';
+import { formatSkillVersionSource } from './skill-version-source';
+import { useAnswerInteractiveVersionIds } from './use-answer-interactive-version-ids';
 
 type Props = {
+  token?: string;
+  packageId?: string;
   versions: SkillVersionDetail[];
   currentVersionId: string | null;
   conversations: ArenaThread[];
@@ -17,16 +21,6 @@ type Props = {
   onLoadMoreVersions?: () => Promise<void>;
   onOpenConversation: (threadId: string) => void;
   onNewConversation: (versionId: string) => void;
-};
-
-const sourceLabels: Record<SkillVersionDetail['source'], string> = {
-  generated: '首次生成',
-  imported: '导入创建',
-  optimized: '自动优化',
-  manual: '手动修改',
-  interactive: '交互式优化',
-  rollback: '版本回退',
-  distilled: '提炼生成',
 };
 
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -44,6 +38,8 @@ function formatDate(value: string) {
 }
 
 export function SkillDebugWorkspace({
+  token,
+  packageId,
   versions,
   currentVersionId,
   conversations,
@@ -54,6 +50,11 @@ export function SkillDebugWorkspace({
   onOpenConversation,
   onNewConversation,
 }: Props) {
+  const answerInteractiveVersionIds = useAnswerInteractiveVersionIds({
+    token,
+    packageId: packageId ?? versions[0]?.packageId,
+    skillId: versions[0]?.skillId,
+  });
   const orderedVersions = useMemo(
     () =>
       [...versions].sort((left, right) => {
@@ -134,6 +135,17 @@ export function SkillDebugWorkspace({
             const current = version.id === currentVersionId;
             const expanded = expandedVersionIds.has(version.id);
             const canCreate = version.status === 'active';
+            const baseVersion = version.basedOnVersionId
+              ? versions.find(
+                  (candidate) => candidate.id === version.basedOnVersionId,
+                )
+              : null;
+            const sourceInfo = formatSkillVersionSource(version.source, {
+              answerInteractive: answerInteractiveVersionIds.has(
+                version.createdInPackageVersionId,
+              ),
+              baseVersionNumber: baseVersion?.versionNumber,
+            });
             return (
               <section
                 className={`skill-debug-version${current ? ' is-current' : ''}`}
@@ -157,7 +169,12 @@ export function SkillDebugWorkspace({
                     <ChevronDown size={16} aria-hidden="true" />
                     <span className="skill-debug-version-title">
                       <strong>v{version.versionNumber}</strong>
-                      <small>{version.note || sourceLabels[version.source]}</small>
+                      <small>
+                        {sourceInfo.sourceLabel}
+                        {sourceInfo.relationLabel
+                          ? ` · ${sourceInfo.relationLabel}`
+                          : ''}
+                      </small>
                     </span>
                     <span className="skill-debug-version-meta">
                       {current ? <em>当前使用</em> : null}

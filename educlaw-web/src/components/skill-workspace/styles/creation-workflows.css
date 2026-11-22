@@ -252,12 +252,21 @@
   display: none;
 }
 .skill-generation-optimization-changes > summary::before {
+  display: inline-grid;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  place-items: center;
   margin-right: 7px;
   color: var(--primary);
-  content: '▸';
+  content: '›';
+  font-size: 18px;
+  line-height: 1;
+  transform: rotate(0deg);
+  transition: transform 140ms ease;
 }
 .skill-generation-optimization-changes[open] > summary::before {
-  content: '▾';
+  transform: rotate(90deg);
 }
 .skill-generation-optimization-changes > summary span {
   margin-left: auto;
@@ -362,9 +371,32 @@
   padding-top: 10px;
 }
 .skill-generation-optimization-dialogue summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   color: var(--primary);
   font-size: 11px;
   cursor: pointer;
+  list-style: none;
+}
+.skill-generation-optimization-dialogue summary::-webkit-details-marker {
+  display: none;
+}
+.skill-generation-optimization-dialogue summary::before {
+  display: inline-grid;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  place-items: center;
+  color: var(--primary);
+  content: '›';
+  font-size: 18px;
+  line-height: 1;
+  transform: rotate(0deg);
+  transition: transform 140ms ease;
+}
+.skill-generation-optimization-dialogue[open] > summary::before {
+  transform: rotate(90deg);
 }
 .skill-generation-optimization-dialogue > div {
   display: grid;

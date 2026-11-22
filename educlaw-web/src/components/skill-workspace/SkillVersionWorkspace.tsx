@@ -23,6 +23,8 @@ import {
   visibleSkillVersions,
 } from './skill-version-state';
 import { SkillVersionContentDialog } from './SkillVersionContentDialog';
+import { formatSkillVersionSource } from './skill-version-source';
+import { useAnswerInteractiveVersionIds } from './use-answer-interactive-version-ids';
 
 type Props = {
   token: string;
@@ -55,16 +57,6 @@ type PendingAction = {
   expectedPackageVersionId?: string | null;
 };
 
-const sourceLabels: Record<SkillVersionDetail['source'], string> = {
-  generated: '首次生成',
-  imported: '导入创建',
-  optimized: '自动优化',
-  manual: '手动修改',
-  interactive: '交互式优化',
-  rollback: '版本回退',
-  distilled: '提炼生成',
-};
-
 const versionDateFormatter = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -78,6 +70,11 @@ export function SkillVersionWorkspace(props: Props) {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [autoPreviewUnavailable, setAutoPreviewUnavailable] = useState(false);
   const [mutating, setMutating] = useState(false);
+  const answerInteractiveVersionIds = useAnswerInteractiveVersionIds({
+    token: props.token,
+    packageId: props.packageId,
+    skillId: props.versions[0]?.skillId,
+  });
   const mutationLock = useRef(false);
   const handledAutoPreviewRequest = useRef<number | null>(null);
   const mounted = useRef(false);
@@ -379,6 +376,17 @@ export function SkillVersionWorkspace(props: Props) {
           {visible.map((version) => {
             const isCurrent = version.id === props.currentVersionId;
             const isLatest = version.id === latestVersionId;
+            const baseVersion = version.basedOnVersionId
+              ? props.versions.find(
+                  (candidate) => candidate.id === version.basedOnVersionId,
+                )
+              : null;
+            const sourceInfo = formatSkillVersionSource(version.source, {
+              answerInteractive: answerInteractiveVersionIds.has(
+                version.createdInPackageVersionId,
+              ),
+              baseVersionNumber: baseVersion?.versionNumber,
+            });
             return (
               <article
                 key={version.id}
@@ -387,10 +395,9 @@ export function SkillVersionWorkspace(props: Props) {
                 <div className="skill-version-identity">
                   <span>v{version.versionNumber}</span>
                   <div>
-                    <strong>{version.note || sourceLabels[version.source]}</strong>
+                    <strong>{sourceInfo.sourceLabel}</strong>
                     <small>
-                      {sourceLabels[version.source]}
-                      {isLatest ? ' · 最新创建' : ''}
+                      {sourceInfo.relationLabel ?? (isLatest ? '最新创建' : '')}
                     </small>
                   </div>
                 </div>

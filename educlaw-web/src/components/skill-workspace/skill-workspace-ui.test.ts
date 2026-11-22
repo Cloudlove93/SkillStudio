@@ -33,6 +33,8 @@ describe('Skill-first workspace UI contract', () => {
     const source = read('./WorkspaceInspector.tsx');
 
     expect(source).toContain('workspace-inspector-rail');
+    expect(source).not.toContain('SkillFunctionLauncher');
+    expect(source).not.toContain('skillNavigation');
     expect(source).toContain('aria-label="展开右侧栏"');
     expect(source).not.toContain('aria-label="功能选项"');
   });

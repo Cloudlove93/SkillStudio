@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import type { ArenaThread } from '@educlaw/shared';
-import { Loader2, MoreHorizontal, PencilLine, Plus, Trash2 } from 'lucide-react';
+import {
+  Loader2,
+  MoreHorizontal,
+  PencilLine,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { getConversationSurface, getConversationTitle, getSurfaceLabel } from './skill-conversation-list';
 import { SkillContextMenu } from './SkillContextMenu';
 

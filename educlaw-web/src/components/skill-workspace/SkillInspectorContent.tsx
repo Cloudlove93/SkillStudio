@@ -11,6 +11,7 @@ import {
 } from './guided-creation-progress';
 import type { SkillWorkspaceView } from './skill-workspace-state';
 import type { InspectorDescriptor } from './workspace-inspector-state';
+import { getSkillVersionSourceLabel } from './skill-version-source';
 
 const SkillAnswerOptimizationPanel = lazy(() =>
   import('./SkillAnswerOptimizationPanel').then((module) => ({
@@ -72,16 +73,6 @@ const fallbackTopics = [
     fields: ['exception_recovery', 'completion_evidence'],
   },
 ] as const;
-
-const versionSourceLabels: Record<SkillVersionDetail['source'], string> = {
-  generated: '首次生成',
-  imported: '导入创建',
-  optimized: '自动优化',
-  manual: '手动修改',
-  interactive: '交互式优化',
-  rollback: '版本回退',
-  distilled: '提炼生成',
-};
 
 const inspectorDateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium',
@@ -198,7 +189,7 @@ function SkillVersionInformation({
               </em>
             </div>
             <p>
-              {versionSourceLabels[viewed.source]} ·{' '}
+              {getSkillVersionSourceLabel(viewed.source)} ·{' '}
               {inspectorDateTimeFormatter.format(new Date(viewed.createdAt))}
             </p>
             {viewed.note ? <small>{viewed.note}</small> : null}
@@ -230,7 +221,7 @@ function ContextSummary({
         </section>
         <section>
           <span>版本来源</span>
-          <strong>{current ? versionSourceLabels[current.source] : '—'}</strong>
+          <strong>{current ? getSkillVersionSourceLabel(current.source) : '—'}</strong>
         </section>
         <section>
           <span>创建时间</span>

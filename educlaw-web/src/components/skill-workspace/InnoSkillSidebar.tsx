@@ -2,15 +2,19 @@ import { useState, type ReactNode } from 'react';
 import type { ArenaThread, GuidedCreationSession } from '@educlaw/shared';
 import {
   BookOpen,
+  FilePlus2,
   Home,
   Scale,
-  Layers3,
   LogOut,
+  MessageCircle,
+  MessagesSquare,
+  MessageSquareText,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   PencilLine,
   Settings,
+  Sparkles,
 } from 'lucide-react';
 import { PRODUCT_NAME } from '../../lib/brand';
 import { ThemeToggle } from '../theme-toggle';
@@ -24,7 +28,7 @@ export type InnoSkillNavSection = 'home' | 'my-skills' | 'create';
 type Props = {
   sessions: GuidedCreationSession[];
   selectedSessionId: string | null;
-  activeSection: InnoSkillNavSection;
+  activeSection: InnoSkillNavSection | null;
   collapsed: boolean;
   userName: string;
   isAdmin: boolean;
@@ -32,6 +36,12 @@ type Props = {
   allRepositorySkills?: RepositorySkill[];
   activeSkillKey?: string | null;
   activeSkillName?: string | null;
+  expandedDebugSkillKey?: string | null;
+  expandedDebugSkillName?: string | null;
+  expandedDebugConversations?: ArenaThread[];
+  expandedDebugConversationLoading?: boolean;
+  expandedDebugConversationRunningIds?: ReadonlySet<string>;
+  expandedDebugCompletedConversationIds?: ReadonlySet<string>;
   conversations?: ArenaThread[];
   selectedConversationId?: string | null;
   conversationLoading?: boolean;
@@ -117,8 +127,32 @@ export function InnoSkillSidebar(props: Props) {
             skill.skillId === session.skill_id,
         )?.name
       : null) || getSessionName(session);
+  const expandedDebugSkillKey =
+    props.expandedDebugSkillKey !== undefined
+      ? props.expandedDebugSkillKey
+      : props.activeSkillKey;
+  const panelSkillName =
+    props.expandedDebugSkillName !== undefined
+      ? props.expandedDebugSkillName
+      : props.activeSkillName;
+  const panelUsesExpandedData =
+    props.expandedDebugSkillKey !== undefined &&
+    props.expandedDebugSkillKey !== props.activeSkillKey;
+  const panelConversations = panelUsesExpandedData
+    ? props.expandedDebugConversations
+    : props.conversations;
+  const panelConversationLoading = panelUsesExpandedData
+    ? props.expandedDebugConversationLoading
+    : props.conversationLoading;
+  const panelRunningIds = panelUsesExpandedData
+    ? props.expandedDebugConversationRunningIds
+    : props.conversationRunningIds;
+  const panelCompletedIds = panelUsesExpandedData
+    ? props.expandedDebugCompletedConversationIds
+    : props.completedConversationIds;
   const showConversations = Boolean(
-    props.activeSkillName &&
+    panelSkillName &&
+    expandedDebugSkillKey &&
     props.onConversationSelect &&
     props.onNewConversation &&
     props.onConversationRename &&
@@ -164,7 +198,10 @@ export function InnoSkillSidebar(props: Props) {
 
         {generated.length ? (
           <>
-            <span className="isk-sidebar-section-label">最近生成 Skill</span>
+            <span className="isk-sidebar-section-label">
+              <Sparkles size={16} aria-hidden="true" />
+              <span>最近生成 Skill</span>
+            </span>
             <div className="isk-sidebar-history-list is-generated-history">
               {generated.map((item) => (
                 <div
@@ -176,7 +213,7 @@ export function InnoSkillSidebar(props: Props) {
                     className="isk-sidebar-skill-main"
                     onClick={() => props.onSelectGenerated(item)}
                   >
-                    <Layers3 />
+                    <FilePlus2 aria-hidden="true" />
                     <span>{generatedName(item)}</span>
                   </button>
                 </div>
@@ -238,7 +275,8 @@ export function InnoSkillSidebar(props: Props) {
         {props.skills.length || showConversations ? (
           <>
             <span className="isk-sidebar-section-label is-compact">
-              最近调试 Skill
+              <MessagesSquare size={16} aria-hidden="true" />
+              <span>最近调试 Skill</span>
             </span>
             <div
               className={`isk-sidebar-history-list is-debug-history ${showConversations ? 'has-current-skill' : ''}`}
@@ -246,14 +284,14 @@ export function InnoSkillSidebar(props: Props) {
               {props.skills.map((skill) => (
                 <div key={skill.key}>
                   <div
-                    className={`isk-sidebar-skill ${props.activeSkillKey === skill.key ? 'is-active' : ''}`}
+                    className={`isk-sidebar-skill ${expandedDebugSkillKey === skill.key ? 'is-expanded' : ''}`}
                   >
                     <button
                       type="button"
                       className="isk-sidebar-skill-main"
                       onClick={() => props.onSelectSkill(skill)}
                     >
-                      <Layers3 />
+                      <MessageSquareText aria-hidden="true" />
                       <span>{skill.name}</span>
                     </button>
                     <button
@@ -274,16 +312,14 @@ export function InnoSkillSidebar(props: Props) {
                       <MoreHorizontal />
                     </button>
                   </div>
-                  {showConversations && props.activeSkillKey === skill.key ? (
+                  {showConversations && expandedDebugSkillKey === skill.key ? (
                     <CurrentSkillPanel
-                      activeSkillName={props.activeSkillName}
-                      conversations={props.conversations}
+                      activeSkillName={panelSkillName}
+                      conversations={panelConversations}
                       selectedConversationId={props.selectedConversationId}
-                      conversationLoading={props.conversationLoading}
-                      conversationRunningIds={props.conversationRunningIds}
-                      completedConversationIds={
-                        props.completedConversationIds
-                      }
+                      conversationLoading={panelConversationLoading}
+                      conversationRunningIds={panelRunningIds}
+                      completedConversationIds={panelCompletedIds}
                       onConversationSelect={props.onConversationSelect!}
                       onNewConversation={props.onNewConversation!}
                       onConversationRename={props.onConversationRename!}
@@ -294,15 +330,15 @@ export function InnoSkillSidebar(props: Props) {
               ))}
               {showConversations &&
               !props.skills.some(
-                (skill) => skill.key === props.activeSkillKey,
+                (skill) => skill.key === expandedDebugSkillKey,
               ) ? (
                 <CurrentSkillPanel
-                  activeSkillName={props.activeSkillName}
-                  conversations={props.conversations}
+                  activeSkillName={panelSkillName}
+                  conversations={panelConversations}
                   selectedConversationId={props.selectedConversationId}
-                  conversationLoading={props.conversationLoading}
-                  conversationRunningIds={props.conversationRunningIds}
-                  completedConversationIds={props.completedConversationIds}
+                  conversationLoading={panelConversationLoading}
+                  conversationRunningIds={panelRunningIds}
+                  completedConversationIds={panelCompletedIds}
                   onConversationSelect={props.onConversationSelect!}
                   onNewConversation={props.onNewConversation!}
                   onConversationRename={props.onConversationRename!}
@@ -497,7 +533,7 @@ function CurrentSkillPanel({
     <div className="isk-sidebar-current-skill">
       <span>当前 Skill</span>
       <strong>
-        <Layers3 size={14} />
+        <MessageCircle size={14} aria-hidden="true" />
         {activeSkillName}
       </strong>
       <SkillConversationList

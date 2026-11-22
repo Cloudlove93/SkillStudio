@@ -116,6 +116,11 @@ function button(label: string) {
       item.textContent?.replace(/\s+/g, '') === label.replace(/\s+/g, ''),
   );
 }
+function navButton(label: string) {
+  return [...container.querySelectorAll<HTMLButtonElement>('.isk-nav-button')].find(
+    (item) => item.textContent?.replace(/\s+/g, '') === label.replace(/\s+/g, ''),
+  );
+}
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -289,7 +294,7 @@ it('resumes an unfinished guided draft after entering a Skill conversation from 
       new URLSearchParams(
         container.querySelector('[data-route]')!.textContent!,
       ).get('view'),
-    ).toBe('debug');
+    ).toBe('create');
     expect(container.textContent).toContain('Conversation 92');
   });
   const debugConversation = [...container.querySelectorAll('button')].find(
@@ -368,6 +373,7 @@ it('renders a real conversation outside the Skill home shell and returns determi
       ).get('conversation'),
     ).toBe('92');
   });
+  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
 
   await act(async () => button('返回调试会话')!.click());
   await vi.waitFor(async () => {
@@ -726,16 +732,38 @@ it('leaves the optimize loading state after failure and can retry safely', async
     expect(container.textContent).not.toContain('正在分析这个 Skill');
     expect(button('重新分析')).not.toBeUndefined();
   });
+  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
 
   await act(async () => button('重新分析')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(container.textContent).toContain('我已读取当前 v1');
   });
+  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
   expect(api.createArenaThread).toHaveBeenCalledTimes(1);
   expect(api.diagnosePackage).toHaveBeenCalledTimes(2);
   expect(api.createArenaThread.mock.calls[0]?.[3]).toBeInstanceOf(AbortSignal);
   expect(api.diagnosePackage.mock.calls[0]?.[5]).toBeInstanceOf(AbortSignal);
+});
+
+it('does not mark My Skill active while an optimization workspace is loading', async () => {
+  api.createArenaThread.mockResolvedValue({ id: 93 });
+  api.diagnosePackage.mockImplementation(() => new Promise(() => {}));
+  await import('../components/skill-workspace/SkillOptimizeWorkspace');
+
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=optimize&skill=7%3A11']}>
+        <SkillFirstWorkspace />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(container.textContent).toContain('正在分析这个 Skill');
+  });
+  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
 });
 
 it('keeps the newest repository summary when refresh responses arrive out of order', async () => {
