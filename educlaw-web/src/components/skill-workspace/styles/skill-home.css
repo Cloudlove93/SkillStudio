@@ -1,19 +1,12 @@
 .skill-home-shell {
-  display: grid;
+  display: block;
   width: 100%;
   height: 100%;
   min-height: 0;
   margin: 0;
-  grid-template-columns: 196px minmax(0, 1fr);
   overflow: hidden;
   border-left: 0;
-  border-right: 1px solid color-mix(in srgb, var(--workspace-border) 78%, transparent);
   background: var(--workspace-surface);
-  transition: grid-template-columns var(--workspace-motion-base) ease;
-}
-
-.skill-home-shell.is-nav-collapsed {
-  grid-template-columns: 52px minmax(0, 1fr);
 }
 
 .skill-home-nav {
@@ -198,9 +191,161 @@
 }
 
 .skill-home-main {
+  width: 100%;
+  height: 100%;
   min-width: 0;
   overflow: auto;
   background: var(--workspace-surface);
+}
+
+.skill-home-page {
+  width: min(1120px, 100%);
+  min-height: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 28px clamp(24px, 4vw, 48px) 72px;
+}
+
+.skill-home-header {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 20px;
+}
+
+.skill-home-back {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 30px;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--workspace-muted);
+  padding: 5px 7px;
+  font-size: var(--workspace-text-xs);
+  cursor: pointer;
+}
+
+.skill-home-back:hover {
+  background: var(--workspace-primary-soft);
+  color: var(--workspace-primary);
+}
+
+.skill-home-back:focus-visible,
+.skill-home-tab:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--workspace-focus) 52%, transparent);
+  outline-offset: 2px;
+}
+
+.skill-home-heading {
+  min-width: 0;
+}
+
+.skill-home-breadcrumb {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  color: var(--workspace-muted);
+  font-size: var(--workspace-text-xs);
+}
+
+.skill-home-breadcrumb strong {
+  overflow: hidden;
+  min-width: 0;
+  max-width: 420px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.skill-home-title-row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.skill-home-title-row h1 {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  color: var(--workspace-ink);
+  font-size: clamp(24px, 2.8vw, 32px);
+  font-weight: 720;
+  letter-spacing: 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.skill-home-version-badge {
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--success) 22%, transparent);
+  border-radius: 999px;
+  background: var(--success-soft);
+  color: var(--success);
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.skill-home-description {
+  max-width: 760px;
+  margin: 9px 0 6px;
+  color: color-mix(in srgb, var(--workspace-ink) 68%, var(--workspace-muted));
+  font-size: var(--workspace-text-sm);
+  line-height: 1.65;
+}
+
+.skill-home-heading time {
+  color: var(--workspace-muted);
+  font-size: 11px;
+}
+
+.skill-home-tabs {
+  display: flex;
+  min-width: 0;
+  gap: 24px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--workspace-border);
+  scrollbar-width: none;
+}
+
+.skill-home-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.skill-home-tab {
+  display: inline-flex;
+  min-height: 42px;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--workspace-muted);
+  padding: 8px 1px 9px;
+  font-size: var(--workspace-text-sm);
+  cursor: pointer;
+}
+
+.skill-home-tab:hover {
+  color: var(--workspace-ink);
+}
+
+.skill-home-tab.is-active {
+  border-bottom-color: var(--workspace-primary);
+  color: var(--workspace-primary);
+  font-weight: 680;
+}
+
+.skill-home-tab-panel {
+  min-width: 0;
 }
 
 .skill-workspace-root.is-skill-home .workspace-inspector:not(.is-open) {
@@ -210,6 +355,10 @@
 .skill-content-page {
   width: 100%;
   padding: 36px clamp(28px, 4vw, 48px) 80px;
+}
+
+.skill-content-page.is-embedded {
+  padding: 28px 0 20px;
 }
 
 .skill-content-page-head {
@@ -320,6 +469,32 @@
   padding: 8px 2px;
 }
 
+.skill-content-document-bar.is-embedded {
+  padding-block: 10px;
+}
+
+.skill-content-document-title,
+.skill-content-document-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.skill-content-document-title {
+  gap: 8px;
+}
+
+.skill-content-document-title > svg {
+  flex: none;
+  color: var(--workspace-muted);
+}
+
+.skill-content-document-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .skill-content-document-bar strong {
   color: var(--workspace-muted);
   font: 600 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -346,6 +521,11 @@
   padding: 6px 8px;
   font-size: 11px;
   cursor: pointer;
+}
+
+.skill-content-document-actions > button {
+  min-height: 32px;
+  white-space: nowrap;
 }
 
 .skill-content-mode-switch button.is-active,
@@ -967,6 +1147,20 @@
   .skill-management-page {
     padding: 24px 18px 56px;
   }
+
+  .skill-content-page.is-embedded {
+    padding: 24px 0 18px;
+  }
+
+  .skill-content-document-bar.is-embedded {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .skill-content-document-bar.is-embedded .skill-content-document-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -976,5 +1170,40 @@
   .skill-home-nav-list button span,
   .skill-home-nav-list button small {
     transition: none;
+  }
+}
+
+/* The homepage shell owns the shared horizontal rhythm; child workspaces only
+   provide their page-specific content and controls. */
+.skill-home-main .skill-home-page .skill-version-page,
+.skill-home-main .skill-home-page .skill-debug-page,
+.skill-home-main .skill-home-page .skill-management-page {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.skill-home-main .skill-home-page .skill-version-page,
+.skill-home-main .skill-home-page .skill-debug-page,
+.skill-home-main .skill-home-page .skill-management-page {
+  padding-top: 28px;
+}
+
+@media (max-width: 700px) {
+  .skill-home-page {
+    padding: 22px 18px 56px;
+  }
+
+  .skill-home-tabs {
+    gap: 18px;
+  }
+
+  .skill-home-title-row h1 {
+    font-size: 25px;
+  }
+
+  .skill-home-main .skill-home-page .skill-version-page,
+  .skill-home-main .skill-home-page .skill-debug-page,
+  .skill-home-main .skill-home-page .skill-management-page {
+    padding-top: 24px;
   }
 }

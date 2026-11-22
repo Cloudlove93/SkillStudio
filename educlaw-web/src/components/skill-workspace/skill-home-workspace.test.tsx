@@ -70,6 +70,8 @@ describe('Skill home workspace', () => {
       root.render(
         <SkillHomeShell
           skillName="课堂教学设计"
+          skillDescription="组织可执行的课堂教学活动。"
+          updatedAt="2026-11-10T08:00:00.000Z"
           currentVersionNumber={5}
           activeView="overview"
           onNavigate={onNavigate}
@@ -81,6 +83,9 @@ describe('Skill home workspace', () => {
     });
 
     expect(container.textContent).toContain('当前使用 v5');
+    expect(container.textContent).toContain('组织可执行的课堂教学活动。');
+    expect(container.querySelector('.skill-home-nav')).toBeNull();
+    expect(container.querySelector('[role="tablist"]')).not.toBeNull();
     const history = [...container.querySelectorAll('button')].find((item) =>
       item.textContent?.includes('创作记录'),
     );
@@ -129,6 +134,46 @@ describe('Skill home workspace', () => {
     expect(container.querySelector('pre')?.textContent).toBe(
       version.skill.skillMd,
     );
+  });
+
+  it('keeps embedded content actions in the SKILL.md toolbar', async () => {
+    const onDebug = vi.fn();
+    await act(async () => {
+      root.render(
+        <SkillContentWorkspace
+          token="token"
+          packageId="7"
+          skill={{
+            packageId: '7',
+            skillId: '11',
+            name: '璇惧爞鏁欏璁捐',
+            description: '',
+          }}
+          version={version}
+          currentPackageVersionId="package-version-5"
+          loading={false}
+          embedded
+          onDebug={onDebug}
+          onReload={vi.fn().mockResolvedValue(undefined)}
+          onVersionChanged={vi.fn()}
+        />,
+      );
+    });
+
+    const toolbar = container.querySelector('.skill-content-document-bar.is-embedded');
+    expect(toolbar).not.toBeNull();
+    expect(container.querySelector('.skill-content-embedded-actions')).toBeNull();
+    expect(toolbar?.textContent).toContain('SKILL.md');
+    expect(toolbar?.textContent).toContain('预览');
+    expect(toolbar?.textContent).toContain('源码');
+    expect(toolbar?.textContent).toContain('编辑');
+    expect(toolbar?.textContent).toContain('调试 Skill');
+
+    const debug = [...(toolbar?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent?.includes('调试 Skill'),
+    );
+    await act(async () => debug?.click());
+    expect(onDebug).toHaveBeenCalledTimes(1);
   });
 
   it('reuses immutable manual version creation when editing SKILL.md', async () => {

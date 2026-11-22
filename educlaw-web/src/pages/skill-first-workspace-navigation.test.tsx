@@ -542,7 +542,7 @@ it('opens the repository card homepage at the current version while version mana
       container.querySelector('[data-route]')!.textContent!,
     );
     expect(params.get('view')).toBe('overview');
-    expect(container.textContent).toContain('当前使用版本 v1');
+    expect(container.textContent).toContain('当前使用 v1');
     expect(container.textContent).toContain('Fixture');
     expect(container.textContent).not.toContain('newer but not current');
   });

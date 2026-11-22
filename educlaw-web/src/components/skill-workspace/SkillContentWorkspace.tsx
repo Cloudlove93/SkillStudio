@@ -3,7 +3,7 @@ import type {
   ManualEditSkillVersionResult,
   SkillVersionDetail,
 } from '@educlaw/shared';
-import { Check, Clipboard, Code2, Eye, PencilLine, Play } from 'lucide-react';
+import { Check, Clipboard, Code2, Eye, FileText, PencilLine, Play } from 'lucide-react';
 import { toast } from 'sonner';
 import { SkillMarkdownContent } from '../lite/lite-rendering';
 import { SkillVersionContentDialog } from './SkillVersionContentDialog';
@@ -16,6 +16,7 @@ type Props = {
   version: SkillVersionDetail | null;
   currentPackageVersionId: string | null;
   loading: boolean;
+  embedded?: boolean;
   onDebug: () => void;
   onReload: () => Promise<void>;
   onVersionChanged: (message: string) => void;
@@ -33,6 +34,7 @@ export function SkillContentWorkspace({
   version,
   currentPackageVersionId,
   loading,
+  embedded = false,
   onDebug,
   onReload,
   onVersionChanged,
@@ -65,8 +67,8 @@ export function SkillContentWorkspace({
   const content = version.skill.skillMd;
 
   return (
-    <div className="skill-content-page skill-view-enter">
-      <header className="skill-content-page-head">
+    <div className={`skill-content-page skill-view-enter${embedded ? ' is-embedded' : ''}`}>
+      {!embedded ? <header className="skill-content-page-head">
         <div className="skill-content-page-heading">
           <p className="skill-content-breadcrumb">
             <span>我的 Skill</span>
@@ -101,30 +103,51 @@ export function SkillContentWorkspace({
             编辑 SKILL.md
           </button>
         </div>
-      </header>
+      </header> : null}
 
       <section className="skill-content-document" aria-label="SKILL.md 内容">
-        <header className="skill-content-document-bar">
-          <strong>SKILL.md</strong>
-          <div className="skill-content-mode-switch" role="group" aria-label="内容显示方式">
-            <button
-              type="button"
-              className={mode === 'preview' ? 'is-active' : ''}
-              aria-pressed={mode === 'preview'}
-              onClick={() => setMode('preview')}
-            >
-              <Eye size={14} aria-hidden="true" />
-              预览
-            </button>
-            <button
-              type="button"
-              className={mode === 'source' ? 'is-active' : ''}
-              aria-pressed={mode === 'source'}
-              onClick={() => setMode('source')}
-            >
-              <Code2 size={14} aria-hidden="true" />
-              源码
-            </button>
+        <header className={`skill-content-document-bar${embedded ? ' is-embedded' : ''}`}>
+          <div className="skill-content-document-title">
+            {embedded ? <FileText size={15} aria-hidden="true" /> : null}
+            <strong>SKILL.md</strong>
+          </div>
+          <div className="skill-content-document-actions">
+            <div className="skill-content-mode-switch" role="group" aria-label="内容显示方式">
+              <button
+                type="button"
+                className={mode === 'preview' ? 'is-active' : ''}
+                aria-pressed={mode === 'preview'}
+                onClick={() => setMode('preview')}
+              >
+                <Eye size={14} aria-hidden="true" />
+                预览
+              </button>
+              <button
+                type="button"
+                className={mode === 'source' ? 'is-active' : ''}
+                aria-pressed={mode === 'source'}
+                onClick={() => setMode('source')}
+              >
+                <Code2 size={14} aria-hidden="true" />
+                源码
+              </button>
+            </div>
+            {embedded ? (
+              <>
+                <button
+                  type="button"
+                  className="skill-secondary-button"
+                  onClick={() => setEditing(true)}
+                >
+                  <PencilLine size={15} aria-hidden="true" />
+                  编辑
+                </button>
+                <button type="button" className="skill-primary-button" onClick={onDebug}>
+                  <Play size={15} aria-hidden="true" />
+                  调试 Skill
+                </button>
+              </>
+            ) : null}
           </div>
         </header>
         {mode === 'preview' ? (

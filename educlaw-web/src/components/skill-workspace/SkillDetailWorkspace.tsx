@@ -284,6 +284,8 @@ export function SkillDetailWorkspace(props: Props) {
           {homeView ? (
             <SkillHomeShell
               skillName={props.skill.name}
+              skillDescription={props.skill.description}
+              updatedAt={props.skill.updatedAt}
               currentVersionNumber={currentVersion?.versionNumber ?? null}
               activeView={homeView}
               onNavigate={props.onNavigate}
@@ -297,6 +299,7 @@ export function SkillDetailWorkspace(props: Props) {
                   version={currentVersion ?? null}
                   currentPackageVersionId={props.currentPackageVersionId}
                   loading={props.versionsLoading}
+                  embedded
                   onDebug={openCurrentVersionDebug}
                   onReload={props.onReloadVersions}
                   onVersionChanged={(message) =>
