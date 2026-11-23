@@ -110,9 +110,15 @@ describe('package-generation prompts', () => {
 
   it('exposes specialized system prompts for each generation step', () => {
     expect(buildBaseMetadataSystemPrompt()).toContain('strict JSON');
+    expect(buildBaseMetadataSystemPrompt('material')).toContain(
+      '上传文档是事实、案例、方法和术语的主要来源',
+    );
     expect(buildAgentSystemPrompt()).toContain('agent.md');
     expect(buildRubricSystemPrompt()).toContain('rubric');
     expect(buildSkillSystemPrompt()).toContain('SKILL.md');
+    expect(buildSkillSystemPrompt('expert')).toContain(
+      '结构化表单中的字段是专家明确提供的要求',
+    );
   });
 
   it('builds a boundary-review prompt that checks extraction completeness without rewriting', () => {

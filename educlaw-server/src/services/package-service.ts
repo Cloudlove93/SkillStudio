@@ -33,6 +33,7 @@ import {
   buildSkillSystemPrompt,
   buildSkillUserPrompt,
 } from '../prompts/package-generation.js';
+import type { SkillCreatorMethod } from '../prompts/skill-creator.js';
 import { randomUUID } from 'node:crypto';
 import { query, withTransaction, type Queryable } from './db.js';
 import type { DbRowPackage, DbRowPackageVersion } from '../types.js';
@@ -2479,11 +2480,14 @@ export async function buildGeneratedPackageSnapshot(input: {
   instruction: string;
   model?: string;
   documents?: Array<{ name: string; content: string }>;
+  creator_method?: SkillCreatorMethod;
   max_skills?: number;
   onPreview?: (preview: PackageGeneratePreview) => void;
   onPreviewDelta?: (delta: PackageGeneratePreviewDelta) => void;
 }): Promise<AgentPackageSnapshot> {
   const { instruction, model, documents, onPreview, onPreviewDelta } = input;
+  const creatorMethod =
+    input.creator_method ?? (documents?.length ? 'material' : 'dialogue');
   const maxSkills = Math.min(
     MAX_GENERATED_SKILLS,
     Math.max(1, Math.trunc(input.max_skills ?? MAX_GENERATED_SKILLS)),
@@ -2530,7 +2534,7 @@ export async function buildGeneratedPackageSnapshot(input: {
     const baseJson = await generateJson<Partial<PackageBaseGenerationResult>>({
       model,
       systemPrompt: [
-        buildBaseMetadataSystemPrompt(),
+        buildBaseMetadataSystemPrompt(creatorMethod),
         ...(maxSkills === 1
           ? [
               '本次只生成一个完整教学任务的 Skill，skills 数组恰好一项；将材料中的诊断、设计、支架与复核组织为同一工作流程，不要拆分成多个 Skill。',
@@ -2583,7 +2587,7 @@ export async function buildGeneratedPackageSnapshot(input: {
     await collectStreamedText(
       {
         model,
-        systemPrompt: buildAgentSystemPrompt(),
+        systemPrompt: buildAgentSystemPrompt(creatorMethod),
         userPrompt: buildAgentUserPrompt({
           packageName: base.name,
           packageDescription: base.description,
@@ -2628,7 +2632,7 @@ export async function buildGeneratedPackageSnapshot(input: {
       const skillMdRaw = await collectStreamedText(
         {
           model,
-          systemPrompt: buildSkillSystemPrompt(),
+          systemPrompt: buildSkillSystemPrompt(creatorMethod),
           userPrompt: buildSkillUserPrompt({
             packageName: base.name,
             packageDescription: base.description,
@@ -2723,6 +2727,7 @@ export async function generatePackage(
     instruction,
     model,
     documents,
+    creator_method: documents?.length ? 'material' : 'dialogue',
     onPreview,
     onPreviewDelta,
     max_skills: maxSkills,

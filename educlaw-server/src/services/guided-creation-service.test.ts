@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type {
+  GuidedCreationMessage,
   GuidedCreationStep,
   GuidedEducationDraft,
 } from '@educlaw/shared';
@@ -10,11 +11,82 @@ import {
   buildGuidedGenerationInstruction,
   buildGuidedAssistantTurn,
   buildGuidedAssistantTurnV2,
+  hasReachedEducationStepQuestionLimit,
   parseExtractionResult,
   parseEducationExtractionResult,
 } from './guided-creation-service.js';
 
 describe('guided creation conversation service', () => {
+  it('advances when the user explicitly confirms there is no experience to add', () => {
+    const turn = buildGuidedAssistantTurnV3({
+      current_draft: {
+        educational_goal: {
+          content: '帮助学生解释浮沉现象',
+          evidence: [{ source: 'user_explicit', quote: '解释浮沉现象' }],
+        },
+        audience_context: {
+          content: '初二实验课',
+          evidence: [{ source: 'user_explicit', quote: '初二实验课' }],
+        },
+      },
+      completed_steps: ['intent_context'],
+      current_step: 'teacher_experience',
+      user_message: '没有要补充的经验了，继续下一步',
+      extraction: {
+        operations: [],
+        step_complete: true,
+        acknowledgement: '了解，这一部分没有额外经验。',
+      },
+      phrasing: null,
+    });
+
+    expect(turn.completed_steps).toEqual([
+      'intent_context',
+      'teacher_experience',
+    ]);
+    expect(turn.current_step).toBe('strategy_co_creation');
+    expect(turn.education_draft?.input_evidence).toMatchObject({
+      content: '没有要补充的经验了，继续下一步',
+      evidence: [
+        {
+          source: 'user_explicit',
+          quote: '没有要补充的经验了，继续下一步',
+        },
+      ],
+    });
+  });
+
+  it('does not advance when a supplement request contains confirmation words', () => {
+    const turn = buildGuidedAssistantTurnV3({
+      current_draft: {
+        educational_goal: {
+          content: '帮助学生解释浮沉现象',
+          evidence: [{ source: 'user_explicit', quote: '解释浮沉现象' }],
+        },
+        audience_context: {
+          content: '初二实验课',
+          evidence: [{ source: 'user_explicit', quote: '初二实验课' }],
+        },
+        input_evidence: {
+          content: '观察学生是否混淆浮力和重力',
+          evidence: [{ source: 'inferred' }],
+        },
+      },
+      completed_steps: ['intent_context'],
+      current_step: 'teacher_experience',
+      user_message: '这个大体准确，但我还要补充一条经验',
+      extraction: {
+        operations: [],
+        step_complete: false,
+        acknowledgement: '好的，请继续补充。',
+      },
+      phrasing: null,
+    });
+
+    expect(turn.completed_steps).toEqual(['intent_context']);
+    expect(turn.current_step).toBe('teacher_experience');
+  });
+
   it('does not auto-complete later steps whose conclusions are already user-owned', () => {
     const draft = Object.fromEntries(
       [
@@ -50,7 +122,7 @@ describe('guided creation conversation service', () => {
     expect(turn.current_step).toBe('strategy_co_creation');
     expect(turn.content).toContain('教学策略');
   });
-  it('includes the final sanitized extraction in a round-limit confirmation', () => {
+  it('keeps the current step open when a round-limit summary has incomplete steps', () => {
     const turn = buildEducationSummarizeTurn({
       draft: {},
       completed_steps: [],
@@ -68,11 +140,12 @@ describe('guided creation conversation service', () => {
     expect(turn.education_draft?.boundaries_responsibility?.content).toBe(
       '不允许自动评分',
     );
-    expect(
-      turn.confirmation?.sections.find(
-        (s) => s.key === 'boundaries_responsibility',
-      )?.content,
-    ).toContain('不允许自动评分');
+    expect(turn.status).toBe('collecting');
+    expect(turn.current_step).toBe('intent_context');
+    expect(turn.is_step_confirmation).toBe(true);
+    expect(turn.confirmation).toBeNull();
+    expect(turn.content).toContain('目标与对象');
+    expect(turn.suggested_options).toEqual(['不需要补充，继续']);
     expect(turn.education_draft?.input_evidence).toBeUndefined();
   });
   it('does not auto-adopt inferred sections without an actual user confirmation', () => {
@@ -526,7 +599,15 @@ describe('guided creation conversation service', () => {
     expect(turn.content).not.toContain('这些材料和已有做法');
   });
 
-  it.each(['我想补充', '还需要补充一些经验', '需要调整', '不准确，需要调整'])(
+  it.each([
+    '我想补充',
+    '还需要补充一些经验',
+    '需要调整',
+    '不准确，需要调整',
+    '这个不好',
+    '不需要补充吗',
+    '这样准确吗',
+  ])(
     'keeps the experience step open for a non-confirmation: %s',
     (userMessage) => {
       const turn = buildGuidedAssistantTurnV3({
@@ -609,6 +690,49 @@ describe('guided creation conversation service', () => {
     });
   });
 
+  it('advances through all five steps when the user explicitly has no content to add', () => {
+    let draft: GuidedEducationDraft = {};
+    let completedSteps: GuidedCreationStep[] = [];
+    let currentStep: GuidedCreationStep | null = 'intent_context';
+    const confirmations = [
+      '目标和对象没有其他要补充的了，下一步',
+      '我没什么经验可补充，继续',
+      '策略方面目前没有了，下一步',
+      '边界方面就这些，继续',
+      '效果证据目前没有了',
+    ];
+
+    confirmations.forEach((userMessage, index) => {
+      const turn = buildGuidedAssistantTurnV3({
+        current_draft: draft,
+        completed_steps: completedSteps,
+        current_step: currentStep,
+        user_message: userMessage,
+        extraction: {
+          operations: [],
+          step_complete: false,
+          acknowledgement: '好的',
+        },
+        phrasing: null,
+      });
+      draft = turn.education_draft ?? draft;
+      completedSteps = turn.completed_steps ?? completedSteps;
+      currentStep = turn.current_step ?? null;
+
+      expect(completedSteps).toHaveLength(index + 1);
+    });
+
+    expect(currentStep).toBeNull();
+    expect(draft.completion_evidence?.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'user_explicit',
+          quote: '效果证据目前没有了',
+        }),
+      ]),
+    );
+  });
+
   it('keeps the experience-and-basis answer separate from teaching strategy', () => {
     const turn = buildGuidedAssistantTurnV3({
       current_draft: {},
@@ -635,7 +759,7 @@ describe('guided creation conversation service', () => {
     expect(turn.completed_steps).toEqual(['intent_context']);
   });
 
-  it('summarizes at the round limit without fabricating user evidence', () => {
+  it('asks for the incomplete step confirmation at the round limit without fabricating evidence', () => {
     const turn = buildEducationSummarizeTurn({
       draft: {
         educational_goal: {
@@ -651,10 +775,110 @@ describe('guided creation conversation service', () => {
       acknowledgement: '我们聊了很多轮',
     });
 
-    expect(turn.status).toBe('ready_for_confirmation');
-    expect(turn.confirmation?.sections).toHaveLength(7);
+    expect(turn.status).toBe('collecting');
+    expect(turn.current_step).toBe('intent_context');
+    expect(turn.is_step_confirmation).toBe(true);
+    expect(turn.confirmation).toBeNull();
     expect(turn.education_draft?.audience_context?.evidence).toEqual([
       { source: 'inferred' },
+    ]);
+  });
+
+  it('allows the final confirmation card only after all five steps are confirmed', () => {
+    const draft = Object.fromEntries(
+      [
+        'educational_goal',
+        'audience_context',
+        'input_evidence',
+        'teaching_strategy',
+        'action_adaptation',
+        'boundaries_responsibility',
+        'completion_evidence',
+      ].map((dimension) => [
+        dimension,
+        {
+          content: dimension,
+          evidence: [{ source: 'user_explicit' as const, quote: dimension }],
+        },
+      ]),
+    ) as GuidedEducationDraft;
+    const turn = buildEducationSummarizeTurn({
+      draft,
+      completed_steps: [
+        'intent_context',
+        'teacher_experience',
+        'strategy_co_creation',
+        'action_adjustment',
+        'evidence_review',
+      ],
+      acknowledgement: '五个步骤都已确认',
+    });
+
+    expect(turn.status).toBe('ready_for_confirmation');
+    expect(turn.completed_steps).toHaveLength(5);
+    expect(turn.confirmation?.sections).toHaveLength(7);
+  });
+
+  it('forces the current step confirmation after two assistant questions', () => {
+    const message = (id: string): GuidedCreationMessage => ({
+      id,
+      session_id: 'session-1',
+      message_no: Number(id),
+      client_message_id: null,
+      role: 'assistant',
+      content: '一个采集问题？',
+      metadata: { focus_step: 'teacher_experience' },
+      created_at: '2026-11-23T00:00:00.000Z',
+    });
+
+    expect(
+      hasReachedEducationStepQuestionLimit(
+        [message('1')],
+        'teacher_experience',
+      ),
+    ).toBe(false);
+    expect(
+      hasReachedEducationStepQuestionLimit(
+        [message('1'), message('2')],
+        'teacher_experience',
+      ),
+    ).toBe(true);
+
+    const turn = buildGuidedAssistantTurnV3({
+      current_draft: {
+        educational_goal: {
+          content: '学生能解释浮沉',
+          evidence: [{ source: 'user_explicit', quote: '解释浮沉' }],
+        },
+        audience_context: {
+          content: '初二实验课',
+          evidence: [{ source: 'user_explicit', quote: '初二实验课' }],
+        },
+        input_evidence: {
+          content: '教材和课堂观察',
+          evidence: [{ source: 'inferred' }],
+        },
+      },
+      completed_steps: ['intent_context'],
+      current_step: 'teacher_experience',
+      user_message: '课堂上还会看学生的实验记录',
+      extraction: {
+        operations: [],
+        step_complete: false,
+        acknowledgement: '我记下了。',
+      },
+      phrasing: null,
+      force_step_confirmation: true,
+    });
+
+    expect(turn.status).toBe('collecting');
+    expect(turn.current_step).toBe('teacher_experience');
+    expect(turn.is_step_confirmation).toBe(true);
+    expect(turn.content).toContain('经验与依据');
+    expect(turn.content).toContain('准确吗');
+    expect(turn.suggested_options).toEqual([
+      '准确，继续',
+      '不需要补充，继续',
     ]);
   });
 

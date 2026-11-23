@@ -1,3 +1,8 @@
+import {
+  buildSkillCreatorSystemPrompt,
+  type SkillCreatorMethod,
+} from './skill-creator.js';
+
 interface BaseMetadataPromptInput {
   hasInstruction: boolean;
   instruction: string;
@@ -48,8 +53,11 @@ interface SkillPromptInput {
   skillTemplatePrompt: string;
 }
 
-export function buildBaseMetadataSystemPrompt(): string {
+export function buildBaseMetadataSystemPrompt(
+  creatorMethod: SkillCreatorMethod = 'material',
+): string {
   return [
+    buildSkillCreatorSystemPrompt(creatorMethod),
     'You are an agent-package generation assistant.',
     'Return strict JSON only.',
     'Generate only compact metadata for one reusable prompt package.',
@@ -87,8 +95,11 @@ export function buildBaseMetadataUserPrompt(
   return [...intro, '', input.outputSchemaPrompt].filter(Boolean).join('\n');
 }
 
-export function buildAgentSystemPrompt(): string {
+export function buildAgentSystemPrompt(
+  creatorMethod: SkillCreatorMethod = 'material',
+): string {
   return [
+    buildSkillCreatorSystemPrompt(creatorMethod),
     'You are an expert agent.md author.',
     'Return plain Markdown only.',
     'Do not wrap the answer in Markdown fences.',
@@ -304,8 +315,11 @@ export function buildRubricUserPrompt(input: RubricPromptInput): string {
   ].join('\n');
 }
 
-export function buildSkillSystemPrompt(): string {
+export function buildSkillSystemPrompt(
+  creatorMethod: SkillCreatorMethod = 'material',
+): string {
   return [
+    buildSkillCreatorSystemPrompt(creatorMethod),
     'You are a concise SKILL.md author.',
     'Return plain Markdown only.',
     'Do not wrap the answer in Markdown fences.',
