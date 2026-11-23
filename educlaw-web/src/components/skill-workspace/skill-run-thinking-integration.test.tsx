@@ -214,6 +214,19 @@ describe('resumable Skill run lifecycle', () => {
         ?.click(),
     );
   }
+  it('renders a compact task-only composer without thinking or shortcut controls', async () => {
+    await render();
+
+    expect(
+      container.querySelector('textarea')?.getAttribute('placeholder'),
+    ).toBe('输入任务，立即使用这个 Skill…');
+    expect(
+      container.querySelector('[aria-label="发送任务"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('.skill-composer-helper-row')).toBeNull();
+    expect(container.textContent).not.toContain('深度思考');
+    expect(container.textContent).not.toContain('回车发送');
+  });
   it('moves one activity status below streaming text and removes it on success', async () => {
     api.startArenaRun.mockResolvedValue(
       run({ content: '', reasoningContent: '' }),

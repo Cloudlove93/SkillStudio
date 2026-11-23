@@ -217,11 +217,17 @@ function SkillFirstWorkspaceContent() {
     null,
   );
   const [documents, setDocuments] = useState<GuidedCreationDocument[]>([]);
+  const [documentCreationFiles, setDocumentCreationFiles] = useState<File[]>(
+    [],
+  );
   const [search, setSearch] = useState(
     () => initialUrlState.current.repositoryQuery,
   );
   const [createMode, setCreateMode] =
     useState<SkillCreateMode>(initialCreateMode);
+  const [creationMethodIndex, setCreationMethodIndex] = useState(0);
+  const [documentCreationInstruction, setDocumentCreationInstruction] =
+    useState('');
   const [structuredDraft, setStructuredDraft] = useState<StructuredSkillDraft>(
     emptyStructuredSkillDraft,
   );
@@ -232,12 +238,13 @@ function SkillFirstWorkspaceContent() {
   const [structuredDraftSaveState, setStructuredDraftSaveState] = useState<
     'idle' | 'saving' | 'saved' | 'error'
   >('idle');
-  const structuredDraftClientIdRef = useRef(createRequestId('structured-draft'));
+  const structuredDraftClientIdRef = useRef(
+    createRequestId('structured-draft'),
+  );
   const structuredDraftSaveTimerRef = useRef<number | null>(null);
   const structuredDraftSaveSequenceRef = useRef(0);
-  const structuredDraftSavePromiseRef = useRef<Promise<
-    GuidedCreationSessionDetail
-  > | null>(null);
+  const structuredDraftSavePromiseRef =
+    useRef<Promise<GuidedCreationSessionDetail> | null>(null);
   const [multimodalCreationKey, setMultimodalCreationKey] = useState(0);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -271,15 +278,22 @@ function SkillFirstWorkspaceContent() {
   const [expandedDebugSkillKey, setExpandedDebugSkillKey] = useState<
     string | null
   >(null);
+  const expandedDebugSkillKeyRef = useRef<string | null>(null);
   const [expandedDebugConversations, setExpandedDebugConversations] = useState<
     ArenaThread[]
   >([]);
-  const [expandedDebugConversationLoading, setExpandedDebugConversationLoading] =
-    useState(false);
-  const [expandedDebugRunningConversationIds, setExpandedDebugRunningConversationIds] =
-    useState<Set<string>>(new Set());
-  const [expandedDebugCompletedConversationIds, setExpandedDebugCompletedConversationIds] =
-    useState<Set<string>>(new Set());
+  const [
+    expandedDebugConversationLoading,
+    setExpandedDebugConversationLoading,
+  ] = useState(false);
+  const [
+    expandedDebugRunningConversationIds,
+    setExpandedDebugRunningConversationIds,
+  ] = useState<Set<string>>(new Set());
+  const [
+    expandedDebugCompletedConversationIds,
+    setExpandedDebugCompletedConversationIds,
+  ] = useState<Set<string>>(new Set());
   const expandedDebugConversationLoadRef = useRef(0);
   const [runningConversationIds, setRunningConversationIds] = useState<
     Set<string>
@@ -319,8 +333,17 @@ function SkillFirstWorkspaceContent() {
   const activeSkillKeyRef = useRef(activeSkillKey);
   activeSkillKeyRef.current = activeSkillKey;
   useEffect(() => {
-    setExpandedDebugSkillKey(activeSkillKey);
-  }, [activeSkillKey]);
+    const isDebugView = ['debug', 'run', 'test'].includes(
+      workspaceState.activeView,
+    );
+    const nextSkillKey = isDebugView ? activeSkillKey : null;
+    if (expandedDebugSkillKeyRef.current !== nextSkillKey) {
+      expandedDebugSkillKeyRef.current = nextSkillKey;
+      expandedDebugConversationLoadRef.current += 1;
+      setExpandedDebugConversationLoading(false);
+    }
+    setExpandedDebugSkillKey(nextSkillKey);
+  }, [activeSkillKey, workspaceState.activeView]);
   const repositoryRequestRef = useRef(0);
   const repositoryTokenRef = useRef(token);
   repositoryTokenRef.current = token;
@@ -578,6 +601,7 @@ function SkillFirstWorkspaceContent() {
             ),
           () => requestNo === expandedDebugConversationLoadRef.current,
         );
+        return next;
       } catch (loadError) {
         if (requestNo === expandedDebugConversationLoadRef.current) {
           setExpandedDebugConversations([]);
@@ -585,6 +609,7 @@ function SkillFirstWorkspaceContent() {
             loadError instanceof Error ? loadError.message : '对话加载失败',
           );
         }
+        return null;
       } finally {
         if (requestNo === expandedDebugConversationLoadRef.current)
           setExpandedDebugConversationLoading(false);
@@ -592,24 +617,6 @@ function SkillFirstWorkspaceContent() {
     },
     [token],
   );
-
-  useEffect(() => {
-    if (!expandedDebugSkillKey || expandedDebugSkillKey === activeSkillKey) {
-      expandedDebugConversationLoadRef.current += 1;
-      setExpandedDebugConversations([]);
-      setExpandedDebugConversationLoading(false);
-      return;
-    }
-    const skill = repositorySkills.find(
-      (candidate) => candidate.key === expandedDebugSkillKey,
-    );
-    if (skill) void loadExpandedDebugConversations(skill);
-  }, [
-    activeSkillKey,
-    expandedDebugSkillKey,
-    loadExpandedDebugConversations,
-    repositorySkills,
-  ]);
 
   const refreshRepository = useCallback(async () => {
     const request = ++repositoryRequestRef.current;
@@ -723,13 +730,22 @@ function SkillFirstWorkspaceContent() {
         (skill) => skill.key === route.skillKey,
       );
       if (restoredSkill) {
+        const preservedGenerationSession = sessions.find(
+          (candidate) =>
+            candidate.id === selectedRef.current &&
+            candidate.status === 'completed' &&
+            candidate.package_id === restoredSkill.packageId &&
+            candidate.skill_id === restoredSkill.skillId,
+        );
         setSelectedRepositorySkill((current) =>
           current?.key === restoredSkill.key ? current : restoredSkill,
         );
         setSession(null);
         setGenerationHistory(null);
-        setSelectedSessionId(null);
-        selectedRef.current = null;
+        if (route.view !== 'optimize' || !preservedGenerationSession) {
+          setSelectedSessionId(null);
+          selectedRef.current = null;
+        }
         const restoredView = [
           'overview',
           'debug',
@@ -769,6 +785,7 @@ function SkillFirstWorkspaceContent() {
     location.search,
     repositoryReady,
     repositorySkills,
+    sessions,
   ]);
 
   const refreshGuidedCreations = useCallback(async () => {
@@ -856,11 +873,15 @@ function SkillFirstWorkspaceContent() {
     setStructuredDraftSaveState('saving');
     structuredDraftSaveTimerRef.current = window.setTimeout(() => {
       structuredDraftSaveTimerRef.current = null;
-      void saveStructuredDraftNow(nextDraft, nextDocuments).catch((saveError) => {
-        toast.error(
-          saveError instanceof Error ? saveError.message : '草稿保存失败，请重试',
-        );
-      });
+      void saveStructuredDraftNow(nextDraft, nextDocuments).catch(
+        (saveError) => {
+          toast.error(
+            saveError instanceof Error
+              ? saveError.message
+              : '草稿保存失败，请重试',
+          );
+        },
+      );
     }, 700);
   };
 
@@ -1349,7 +1370,13 @@ function SkillFirstWorkspaceContent() {
     };
   }, [navigateWorkspaceView, refreshRepository, session, token]);
 
-  const newSkill = async (mode: SkillCreateAction = 'conversation') => {
+  const newSkill = async (
+    mode: SkillCreateAction = 'conversation',
+    options: {
+      preserveDocuments?: boolean;
+      documentInstruction?: string;
+    } = {},
+  ) => {
     if (mode === 'import') {
       setImportOpen(true);
       return;
@@ -1360,6 +1387,9 @@ function SkillFirstWorkspaceContent() {
     activeRunRef.current = null;
     setPendingGuidedMessage(null);
     setCreateMode(mode);
+    setDocumentCreationInstruction(
+      mode === 'document' ? (options.documentInstruction ?? '') : '',
+    );
     if (mode === 'multimodal') {
       localStorage.removeItem(MULTIMODAL_RESUME_KEY);
       setMultimodalCreationKey((current) => current + 1);
@@ -1369,7 +1399,10 @@ function SkillFirstWorkspaceContent() {
     setSelectedRepositorySkill(null);
     setSelectedSessionId(null);
     selectedRef.current = null;
-    setDocuments([]);
+    if (!options.preserveDocuments) {
+      setDocuments([]);
+      setDocumentCreationFiles([]);
+    }
     setStructuredDraft(emptyStructuredSkillDraft);
     setStructuredDraftSessionId(null);
     setStructuredDraftRevision(0);
@@ -1415,9 +1448,12 @@ function SkillFirstWorkspaceContent() {
     setSelectedSessionId(null);
     selectedRef.current = null;
     setDocuments([]);
+    setDocumentCreationFiles([]);
     if (view === 'home') {
       ++structuredDraftSaveSequenceRef.current;
       setCreateMode('conversation');
+      setCreationMethodIndex(0);
+      setDocumentCreationInstruction('');
       setStructuredDraft(emptyStructuredSkillDraft);
       setStructuredDraftSessionId(null);
       setStructuredDraftRevision(0);
@@ -1695,7 +1731,9 @@ function SkillFirstWorkspaceContent() {
       (candidate) => candidate.key === skillKey,
     );
     const versionId =
-      skillKey === activeSkillKey ? currentVersionId : targetSkill?.currentVersionId;
+      skillKey === activeSkillKey
+        ? currentVersionId
+        : targetSkill?.currentVersionId;
     if (!versionId) {
       toast.error('当前 Skill 暂无可调试版本');
       return;
@@ -1775,14 +1813,30 @@ function SkillFirstWorkspaceContent() {
     dispatchWorkspace({ type: 'dismiss-update' });
   };
 
-  const openRecentDebugSkill = (skill: RepositorySkill) => {
-    if (expandedDebugSkillKey === skill.key) {
-      setExpandedDebugSkillKey(null);
-      return;
-    }
+  const openRecentDebugSkill = async (skill: RepositorySkill) => {
+    expandedDebugSkillKeyRef.current = skill.key;
     setExpandedDebugSkillKey(skill.key);
     setExpandedDebugConversations([]);
-    setExpandedDebugConversationLoading(skill.key !== activeSkillKey);
+    activateRepositorySkill(skill);
+    setSelectedConversationId(null);
+    setVersionPreviewRequest(null);
+    dispatchWorkspace({ type: 'dismiss-update' });
+    navigateWorkspaceView('debug', skill.key, true);
+
+    const next = await loadExpandedDebugConversations(skill);
+    if (!next || expandedDebugSkillKeyRef.current !== skill.key) return;
+
+    const latest = next[0];
+    if (latest) {
+      handleConversationSelect(String(latest.id), skill.key);
+      return;
+    }
+    if (skill.currentVersionId) {
+      handleStartConversation(skill.currentVersionId, skill.key);
+      return;
+    }
+    navigateWorkspaceView('debug', skill.key, true);
+    toast.info('当前 Skill 暂无可调试版本');
   };
 
   const openSkillOptimization = (
@@ -1985,11 +2039,31 @@ function SkillFirstWorkspaceContent() {
         return nextDocuments;
       });
       toast.success(`已添加 ${parsed.length} 份参考材料`);
+      return true;
     } catch (fileError) {
       toast.error(
         fileError instanceof Error ? fileError.message : '材料读取失败',
       );
+      return false;
     }
+  };
+
+  const addCreationHomeFiles = async (files: FileList) => {
+    const selectedFiles = Array.from(files).slice(0, 10);
+    const added = await addFiles(files);
+    if (!added) return;
+    setDocumentCreationFiles((current) =>
+      [...current, ...selectedFiles].slice(0, 10),
+    );
+  };
+
+  const removeCreationHomeDocument = (index: number) => {
+    setDocuments((current) =>
+      current.filter((_, itemIndex) => itemIndex !== index),
+    );
+    setDocumentCreationFiles((current) =>
+      current.filter((_, itemIndex) => itemIndex !== index),
+    );
   };
 
   const importSkill = async (file: File) => {
@@ -2018,7 +2092,8 @@ function SkillFirstWorkspaceContent() {
     activeSkill?.name ||
     null;
   const expandedDebugSkill = expandedDebugSkillKey
-    ? repositorySkills.find((skill) => skill.key === expandedDebugSkillKey) ?? null
+    ? (repositorySkills.find((skill) => skill.key === expandedDebugSkillKey) ??
+      null)
     : null;
   const workspaceSkills = workspaceSkillKeys
     .map((key) => repositorySkills.find((skill) => skill.key === key))
@@ -2041,31 +2116,51 @@ function SkillFirstWorkspaceContent() {
     : null;
   const isGenerationNavigation = Boolean(
     generationHistory ||
-      (workspaceState.activeView === 'optimize' && selectedGeneratedSession),
+    (['create', 'optimize'].includes(workspaceState.activeView) &&
+      selectedGeneratedSession),
   );
-  const isStandaloneConversationNavigation =
-    (workspaceState.activeView === 'run' ||
-      workspaceState.activeView === 'test') &&
-    Boolean(selectedConversationId);
+  const isDebugNavigation =
+    ['debug', 'run', 'test'].includes(workspaceState.activeView) &&
+    Boolean(activeSkill);
   const isIndependentWorkspaceNavigation =
-    workspaceState.activeView === 'optimize' ||
-    isStandaloneConversationNavigation;
+    workspaceState.activeView === 'optimize' || isDebugNavigation;
+  const selectedSidebarSessionId =
+    isGenerationNavigation ||
+    (workspaceState.activeView === 'create' && Boolean(session))
+      ? selectedSessionId
+      : null;
+  const activeDebugSkillKey = isDebugNavigation ? activeSkillKey : null;
   const activeSidebarSection: InnoSkillNavSection | null =
-    isGenerationNavigation || isIndependentWorkspaceNavigation
+    isGenerationNavigation ||
+    isIndependentWorkspaceNavigation ||
+    selectedSidebarSessionId
       ? null
       : isRepositoryView || activeSkill
-      ? 'my-skills'
-      : workspaceState.activeView === 'create' || session
-        ? 'create'
-        : 'home';
+        ? 'my-skills'
+        : workspaceState.activeView === 'create' || session
+          ? 'create'
+          : 'home';
 
   const detailView = (
-    ['overview', 'debug', 'run', 'arena', 'optimize', 'versions', 'settings'].includes(
-      workspaceState.activeView,
-    )
+    [
+      'overview',
+      'debug',
+      'run',
+      'arena',
+      'optimize',
+      'versions',
+      'settings',
+    ].includes(workspaceState.activeView)
       ? workspaceState.activeView
       : 'overview'
-  ) as 'overview' | 'debug' | 'run' | 'arena' | 'optimize' | 'versions' | 'settings';
+  ) as
+    | 'overview'
+    | 'debug'
+    | 'run'
+    | 'arena'
+    | 'optimize'
+    | 'versions'
+    | 'settings';
   const currentRepositorySkill =
     repositorySkills.find((skill) => skill.key === activeSkillKey) ??
     selectedRepositorySkill;
@@ -2117,7 +2212,7 @@ function SkillFirstWorkspaceContent() {
     >
       <InnoSkillSidebar
         sessions={sessions}
-        selectedSessionId={selectedSessionId}
+        selectedSessionId={selectedSidebarSessionId}
         activeSection={activeSidebarSection}
         collapsed={leftCollapsed}
         userName={user?.username || '用户'}
@@ -2126,11 +2221,12 @@ function SkillFirstWorkspaceContent() {
         allRepositorySkills={repositorySkills}
         activeSkillKey={activeSkillKey}
         activeSkillName={activeSkillName}
+        activeDebugSkillKey={activeDebugSkillKey}
         expandedDebugSkillKey={expandedDebugSkillKey}
         expandedDebugSkillName={
           expandedDebugSkillKey === activeSkillKey
             ? activeSkillName
-            : expandedDebugSkill?.name ?? null
+            : (expandedDebugSkill?.name ?? null)
         }
         expandedDebugConversations={expandedDebugConversations}
         expandedDebugConversationLoading={expandedDebugConversationLoading}
@@ -2194,17 +2290,20 @@ function SkillFirstWorkspaceContent() {
                   documents={documents}
                   busy={busy}
                   onSend={send}
-                  onFiles={(files) => void addFiles(files)}
-                  onRemoveDocument={(index) =>
-                    setDocuments((current) =>
-                      current.filter((_, itemIndex) => itemIndex !== index),
-                    )
-                  }
+                  onFiles={addCreationHomeFiles}
+                  onRemoveDocument={removeCreationHomeDocument}
                   onOpenMultimodal={() => newSkill('multimodal')}
                   onOpenManual={() => newSkill('manual')}
-                  onOpenDocument={() => newSkill('document')}
+                  onOpenDocument={(instruction) =>
+                    newSkill('document', {
+                      preserveDocuments: true,
+                      documentInstruction: instruction,
+                    })
+                  }
                   onOpenImport={() => newSkill('import')}
                   onOpenRepository={openRepository}
+                  selectedMethodIndex={creationMethodIndex}
+                  onSelectedMethodChange={setCreationMethodIndex}
                 />
               ) : isRepositoryView ? (
                 <SkillRepositoryWorkspace
@@ -2308,10 +2407,12 @@ function SkillFirstWorkspaceContent() {
                   }
                 />
               ) : session &&
-                !(createMode === 'manual' &&
+                !(
+                  createMode === 'manual' &&
                   session.creation_source === 'structured' &&
                   session.messages?.length === 0 &&
-                  !busy) ? (
+                  !busy
+                ) ? (
                 <GuidedSkillCreationPanel
                   session={session}
                   pendingMessage={visiblePendingGuidedMessage}
@@ -2350,13 +2451,22 @@ function SkillFirstWorkspaceContent() {
               ) : createMode === 'document' ? (
                 <DocumentSkillCreationPanel
                   token={token}
-                  onGenerated={async () => {
-                    await Promise.all([
-                      refreshRepository(),
-                      refreshGuidedCreations(),
-                    ]);
+                  initialDocuments={documents}
+                  initialFiles={documentCreationFiles}
+                  initialInstruction={documentCreationInstruction}
+                  onGenerated={() => {
                     closeInspector({ force: true });
                     navigateWorkspaceView('repository', null, true);
+                    void Promise.all([
+                      refreshRepository(),
+                      refreshGuidedCreations(),
+                    ]).catch((refreshError) => {
+                      toast.error(
+                        refreshError instanceof Error
+                          ? refreshError.message
+                          : 'Skill 已生成，但列表刷新失败，请稍后刷新页面',
+                      );
+                    });
                   }}
                 />
               ) : createMode === 'manual' ? (
@@ -2413,17 +2523,20 @@ function SkillFirstWorkspaceContent() {
                   documents={documents}
                   busy={busy}
                   onSend={send}
-                  onFiles={(files) => void addFiles(files)}
-                  onRemoveDocument={(index) =>
-                    setDocuments((current) =>
-                      current.filter((_, itemIndex) => itemIndex !== index),
-                    )
-                  }
+                  onFiles={addCreationHomeFiles}
+                  onRemoveDocument={removeCreationHomeDocument}
                   onOpenMultimodal={() => newSkill('multimodal')}
                   onOpenManual={() => newSkill('manual')}
-                  onOpenDocument={() => newSkill('document')}
+                  onOpenDocument={(instruction) =>
+                    newSkill('document', {
+                      preserveDocuments: true,
+                      documentInstruction: instruction,
+                    })
+                  }
                   onOpenImport={() => newSkill('import')}
                   onOpenRepository={openRepository}
+                  selectedMethodIndex={creationMethodIndex}
+                  onSelectedMethodChange={setCreationMethodIndex}
                 />
               )}
             </Suspense>

@@ -192,7 +192,8 @@ type ForcedSkillVersion = {
 
 function skillSnapshotChanged(previous: PackageSkill, next: PackageSkill) {
   return (
-    String(previous.dirName || '').trim() !== String(next.dirName || '').trim() ||
+    String(previous.dirName || '').trim() !==
+      String(next.dirName || '').trim() ||
     String(previous.name || '').trim() !== String(next.name || '').trim() ||
     String(previous.description || '').trim() !==
       String(next.description || '').trim() ||
@@ -212,7 +213,11 @@ export function buildForcedSkillVersionsForSnapshot(
   nextSnapshot: AgentPackageSnapshot,
   currentSkillVersionIds: ReadonlyMap<string, string>,
 ): Map<string, ForcedSkillVersion> | undefined {
-  if (source !== 'optimized' && source !== 'interactive' && source !== 'manual') {
+  if (
+    source !== 'optimized' &&
+    source !== 'interactive' &&
+    source !== 'manual'
+  ) {
     return undefined;
   }
 
@@ -717,7 +722,7 @@ function reconstructDocxFlatTable(content: string): string {
 
   while (i < lines.length) {
     const line = lines[i] ?? '';
-  const trimmed = line.trim();
+    const trimmed = line.trim();
 
     // 检测表头起点：短行命中 HEADER_SIGNAL_WORDS
     if (trimmed && trimmed.length <= 30 && HEADER_SIGNAL_WORDS.test(trimmed)) {
@@ -739,7 +744,9 @@ function reconstructDocxFlatTable(content: string): string {
         );
         const columnCount =
           headerEnd === -1
-            ? blockLines.findIndex((l, idx) => idx > 0 && !HEADER_SIGNAL_WORDS.test(l))
+            ? blockLines.findIndex(
+                (l, idx) => idx > 0 && !HEADER_SIGNAL_WORDS.test(l),
+              )
             : headerEnd;
         if (columnCount < 3 || columnCount > 10) {
           output.push(line);
@@ -1024,8 +1031,11 @@ async function aiLocateRubricSection(
   const reconstructed = reconstructDocxFlatTable(content.trim());
   if (!reconstructed) return null;
 
-  const { startLine: windowStart, endLine: windowEnd, numberedWindow } =
-    locateRubricWindow(reconstructed);
+  const {
+    startLine: windowStart,
+    endLine: windowEnd,
+    numberedWindow,
+  } = locateRubricWindow(reconstructed);
   if (!numberedWindow.trim()) return null;
 
   try {
@@ -1068,7 +1078,10 @@ async function aiLocateRubricSection(
       return null;
     }
 
-    const located = lines.slice(startIdx, endIdx + 1).join('\n').trim();
+    const located = lines
+      .slice(startIdx, endIdx + 1)
+      .join('\n')
+      .trim();
     if (!located) return null;
 
     // 校验：AI 抽取结果必须包含足够的 rubric 信号词，避免误定位
@@ -1829,7 +1842,11 @@ export function normalizeAndRepairSkillMd(
     dirName,
     description,
   );
-  return normalizeSkillMdMissingSections(withFrontmatter, skillName, description);
+  return normalizeSkillMdMissingSections(
+    withFrontmatter,
+    skillName,
+    description,
+  );
 }
 
 /** 对外暴露的 SKILL.md 标准校验，供交互式反馈优化等流程复用。 */
@@ -2147,9 +2164,7 @@ async function getPackageRow(userId: string, packageId: string | number) {
 }
 
 export async function listPackages(userId: string) {
-  const result = await query<
-    DbRowPackage & { current_version_number: number }
-  >(
+  const result = await query<DbRowPackage & { current_version_number: number }>(
     `select p.*, v.version_number as current_version_number
      from agent_packages p
      join agent_package_versions v on v.id = p.current_version_id
@@ -2349,7 +2364,8 @@ export async function createPackageVersionWithSnapshotTx(
   const pkg = packageResult.rows[0];
   if (!pkg) throw new Error('智能体不存在');
   if (
-    String(pkg.current_version_id) !== String(input.expectedPackageVersionId).trim()
+    String(pkg.current_version_id) !==
+    String(input.expectedPackageVersionId).trim()
   ) {
     throw new PackageVersionConflictError();
   }
@@ -2467,13 +2483,7 @@ export async function buildGeneratedPackageSnapshot(input: {
   onPreview?: (preview: PackageGeneratePreview) => void;
   onPreviewDelta?: (delta: PackageGeneratePreviewDelta) => void;
 }): Promise<AgentPackageSnapshot> {
-  const {
-    instruction,
-    model,
-    documents,
-    onPreview,
-    onPreviewDelta,
-  } = input;
+  const { instruction, model, documents, onPreview, onPreviewDelta } = input;
   const maxSkills = Math.min(
     MAX_GENERATED_SKILLS,
     Math.max(1, Math.trunc(input.max_skills ?? MAX_GENERATED_SKILLS)),
@@ -2578,8 +2588,8 @@ export async function buildGeneratedPackageSnapshot(input: {
           packageName: base.name,
           packageDescription: base.description,
           skillMetasJson: JSON.stringify(skillMetas, null, 2),
-          hasInstruction,
-          sourceContext: hasInstruction ? instruction : docParts,
+          instruction,
+          documentContext: docParts,
         }),
         temperature: 0.35,
         maxTokens: 3500,
@@ -2625,6 +2635,7 @@ export async function buildGeneratedPackageSnapshot(input: {
             agentExcerpt: agentMd.slice(0, 1800),
             rubricExcerpt: resolvedRubricMd.slice(0, 1200),
             documentContext: skillDocParts,
+            instruction,
             skillMetaJson: JSON.stringify(skillMeta),
             siblingSkillsJson: JSON.stringify(
               skillMetas.filter((meta) => meta.dirName !== skillMeta.dirName),
@@ -2821,9 +2832,7 @@ export async function importPackageZip(userId: string, zipBuffer: Buffer) {
 
   if (versionsEntry) {
     try {
-      const versions = JSON.parse(
-        zipReader.readText(versionsEntry),
-      ) as Array<{
+      const versions = JSON.parse(zipReader.readText(versionsEntry)) as Array<{
         versionNumber: number;
         source: string;
         snapshot: AgentPackageSnapshot;
@@ -2994,11 +3003,19 @@ export async function applyOptimizedSnapshot(
   note: string | undefined,
   expectedPackageVersionId: string | number,
 ) {
-  await withTransaction(client => createPackageVersionWithSnapshotTx(client, {
-    userId, packageId, expectedPackageVersionId,
-    snapshot: {...snapshot, rubricMd: normalizeStoredRubricMarkdown(snapshot.rubricMd)},
-    source, note,
-  }));
+  await withTransaction((client) =>
+    createPackageVersionWithSnapshotTx(client, {
+      userId,
+      packageId,
+      expectedPackageVersionId,
+      snapshot: {
+        ...snapshot,
+        rubricMd: normalizeStoredRubricMarkdown(snapshot.rubricMd),
+      },
+      source,
+      note,
+    }),
+  );
   return getPackage(userId, packageId);
 }
 
@@ -3008,7 +3025,10 @@ export async function repairPackageRubric(
   model?: string,
 ) {
   void model;
-  const { package: pkg, versionId } = await getPackageWithVersionId(userId, packageId);
+  const { package: pkg, versionId } = await getPackageWithVersionId(
+    userId,
+    packageId,
+  );
   const currentRawRubric = normalizeRubricMarkdown(pkg.snapshot.rubricMd);
   const currentRubric = normalizeStoredRubricMarkdown(pkg.snapshot.rubricMd);
 
@@ -3041,7 +3061,10 @@ export async function optimizePackageRubric(
   packageId: string,
   model?: string,
 ) {
-  const { package: pkg, versionId } = await getPackageWithVersionId(userId, packageId);
+  const { package: pkg, versionId } = await getPackageWithVersionId(
+    userId,
+    packageId,
+  );
   const currentRawRubric = normalizeRubricMarkdown(pkg.snapshot.rubricMd);
   const currentRubric = normalizeStoredRubricMarkdown(pkg.snapshot.rubricMd);
 
@@ -3099,7 +3122,7 @@ export async function optimizePackageRubric(
     nextSnapshot,
     'optimized',
     'AI 优化 rubric.md',
-        versionId,
+    versionId,
   );
 }
 
@@ -3119,15 +3142,28 @@ export async function applyManualMarkdownEdit(
       ? input.expectedPackageVersionId.trim()
       : '';
   if (!expectedPackageVersionId) {
-    throw Object.assign(new Error('expectedPackageVersionId is required'), { status: 422, code: 'INVALID_ARGUMENT' });
+    throw Object.assign(new Error('expectedPackageVersionId is required'), {
+      status: 422,
+      code: 'INVALID_ARGUMENT',
+    });
   }
-  const { package: pkg, versionId } = await getPackageWithVersionId(userId, packageId);
-  if (String(versionId) !== expectedPackageVersionId) throw new PackageVersionConflictError();
+  const { package: pkg, versionId } = await getPackageWithVersionId(
+    userId,
+    packageId,
+  );
+  if (String(versionId) !== expectedPackageVersionId)
+    throw new PackageVersionConflictError();
   const save = async (snapshot: AgentPackageSnapshot, note: string) => {
-    await withTransaction(client => createPackageVersionWithSnapshotTx(client, {
-      userId, packageId, expectedPackageVersionId,
-      snapshot, source: 'manual', note,
-    }));
+    await withTransaction((client) =>
+      createPackageVersionWithSnapshotTx(client, {
+        userId,
+        packageId,
+        expectedPackageVersionId,
+        snapshot,
+        source: 'manual',
+        note,
+      }),
+    );
     return getPackage(userId, packageId);
   };
   const content = String(input.content || '').trim();
@@ -3142,10 +3178,7 @@ export async function applyManualMarkdownEdit(
     if (content === pkg.snapshot.agentMd.trim())
       throw new Error('内容没有变化，无需保存新版本');
     nextSnapshot.agentMd = content;
-    return save(
-      nextSnapshot,
-      input.note || '手动编辑 agent.md',
-    );
+    return save(nextSnapshot, input.note || '手动编辑 agent.md');
   }
 
   if (input.target === 'rubric') {
@@ -3162,10 +3195,7 @@ export async function applyManualMarkdownEdit(
       throw new Error('内容没有变化，无需保存新版本');
     }
     nextSnapshot.rubricMd = normalizedNextRubric;
-    return save(
-      nextSnapshot,
-      input.note || '手动编辑 rubric.md',
-    );
+    return save(nextSnapshot, input.note || '手动编辑 rubric.md');
   }
 
   const skillId = String(input.skillId || '');
@@ -3181,10 +3211,7 @@ export async function applyManualMarkdownEdit(
   // structural identity rules (frontmatter block, name, bounded description)
   // but not the directory slug or quality sections that
   // `skill.version.manual-edit` requires.
-  const identityErrors = validateSkillIdentity(
-    content,
-    currentSkill.dirName,
-  );
+  const identityErrors = validateSkillIdentity(content, currentSkill.dirName);
   if (identityErrors.length > 0) {
     throw Object.assign(new Error(identityErrors.join('\n')), {
       code: 'INVALID_SKILL_MD',

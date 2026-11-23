@@ -20,11 +20,7 @@ import { ConversationTurnNavigation } from './ConversationTurnNavigation';
 import { collectConversationTurns } from './conversation-turn-navigation';
 import { MarkdownContent } from '../lite/lite-rendering';
 import { SkillReasoningBlock } from './SkillReasoningBlock';
-import { SkillThinkingToggle } from './SkillThinkingToggle';
-import {
-  readThinkingPreference,
-  writeThinkingPreference,
-} from './skill-thinking-preference';
+import { readThinkingPreference } from './skill-thinking-preference';
 import { useConversationAutoScroll } from './use-conversation-auto-scroll';
 
 type Props = {
@@ -92,9 +88,7 @@ export function SkillRunWorkspace({
       onThreadCreated,
       onThreadUpdated,
     });
-  const [thinkingPreference, setThinkingPreference] = useState(() =>
-    readThinkingPreference(),
-  );
+  const [thinkingPreference] = useState(() => readThinkingPreference());
   const messageListRef = useRef<HTMLDivElement>(null);
   const handledRerunRef = useRef<string | null>(null);
   const packageHeadId = Number(currentPackageVersionId);
@@ -134,11 +128,6 @@ export function SkillRunWorkspace({
   );
 
   const send = () => sendContent(state.draft, thinkingPreference);
-
-  const setThinking = (enabled: boolean) => {
-    setThinkingPreference(enabled);
-    writeThinkingPreference(enabled);
-  };
 
   useEffect(() => {
     if (
@@ -372,17 +361,6 @@ export function SkillRunWorkspace({
               <ArrowUp size={15} aria-hidden="true" />
             </button>
           )}
-        </div>
-        <div className="skill-composer-helper-row">
-          <SkillThinkingToggle
-            enabled={thinkingPreference}
-            disabled={state.busy}
-            supported={state.thinkingSupported}
-            onChange={setThinking}
-          />
-          <span className="skill-composer-shortcut">
-            回车发送 · Shift+回车换行
-          </span>
         </div>
       </div>
     </div>

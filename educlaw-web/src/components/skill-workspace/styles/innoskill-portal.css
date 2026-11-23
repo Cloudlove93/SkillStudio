@@ -315,9 +315,17 @@
   border-radius: 10px;
 }
 
-.isk-sidebar-draft:hover,
-.isk-sidebar-draft.is-active {
+.isk-sidebar-draft:hover {
   background: var(--isk-hover);
+}
+
+.isk-sidebar-draft.is-active {
+  background: var(--isk-active);
+}
+
+.isk-sidebar-draft.is-active > .skill-session-item > span {
+  color: var(--isk-ink);
+  font-weight: 600;
 }
 
 .isk-sidebar-draft > .skill-session-item {
@@ -407,13 +415,20 @@
   border-radius: 18px;
 }
 
-.isk-sidebar-skill:hover,
-.isk-sidebar-skill.is-active {
+.isk-sidebar-skill:hover {
   background: var(--isk-hover);
 }
 
-.isk-sidebar-skill.is-expanded {
-  border: 1px solid color-mix(in srgb, var(--isk-accent) 22%, var(--isk-border));
+.isk-sidebar-skill.is-active {
+  background: var(--isk-active);
+}
+
+.isk-sidebar-skill.is-active .isk-sidebar-skill-main {
+  color: var(--isk-ink);
+}
+
+.isk-sidebar-skill.is-active .isk-sidebar-skill-main > span {
+  font-weight: 600;
 }
 
 .isk-sidebar-skill-main {
@@ -1456,7 +1471,8 @@
   width: 0;
 }
 
-.dark .skill-workspace-root:has(.skill-flat-conversation):not(.is-context-open)
+.dark
+  .skill-workspace-root:has(.skill-flat-conversation):not(.is-context-open)
   .workspace-inspector:not(.is-open),
 .dark
   .skill-workspace-root:has(.skill-conversation-shell):not(.is-context-open)
@@ -1470,8 +1486,14 @@
 .dark .skill-workspace-root.is-context-open .workspace-inspector-panel,
 .dark .skill-workspace-root.is-context-open .workspace-inspector-header,
 .dark .skill-workspace-root .workspace-inspector.is-open,
-.dark .skill-workspace-root .workspace-inspector.is-open .workspace-inspector-panel,
-.dark .skill-workspace-root .workspace-inspector.is-open .workspace-inspector-header {
+.dark
+  .skill-workspace-root
+  .workspace-inspector.is-open
+  .workspace-inspector-panel,
+.dark
+  .skill-workspace-root
+  .workspace-inspector.is-open
+  .workspace-inspector-header {
   --workspace-surface: var(--card);
   --workspace-canvas: var(--card);
   background: var(--card);

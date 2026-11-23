@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DOCUMENT_CONTENT_QUALITY_ERROR,
   hasMeaningfulDocumentContent,
@@ -17,6 +17,9 @@ import { useWorkspaceInspector } from './WorkspaceInspectorProvider';
 type Props = {
   token: string;
   onGenerated: () => Promise<void> | void;
+  initialDocuments?: DocumentSource[];
+  initialFiles?: File[];
+  initialInstruction?: string;
 };
 
 const DOCUMENT_ACCEPT =
@@ -25,15 +28,29 @@ const DOCX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const BATCH_CONCURRENCY = 2;
 
-export function DocumentSkillCreationPanel({ token, onGenerated }: Props) {
+export function DocumentSkillCreationPanel({
+  token,
+  onGenerated,
+  initialDocuments = [],
+  initialFiles = [],
+  initialInstruction = '',
+}: Props) {
   const { openInspector } = useWorkspaceInspector();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [documents, setDocuments] = useState<DocumentSource[]>([]);
-  const documentsRef = useRef<DocumentSource[]>([]);
-  const [instruction, setInstruction] = useState('');
+  const initialLoadStartedRef = useRef(false);
+  const seededDocuments = initialFiles.length > 0 ? [] : initialDocuments;
+  const [documents, setDocuments] = useState<DocumentSource[]>(() => [
+    ...seededDocuments,
+  ]);
+  const documentsRef = useRef<DocumentSource[]>([...seededDocuments]);
+  const [instruction, setInstruction] = useState(initialInstruction);
   const [runs, setRuns] = useState<DocumentBatchRun[]>([]);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(() =>
+    seededDocuments.length > 0
+      ? `已添加 ${seededDocuments.length} 份文档`
+      : null,
+  );
 
   const updateRun = (id: string, patch: Partial<DocumentBatchRun>) => {
     setRuns((current) =>
@@ -41,40 +58,60 @@ export function DocumentSkillCreationPanel({ token, onGenerated }: Props) {
     );
   };
 
-  const addFiles = async (files: FileList | File[]) => {
-    const selected = Array.from(files).slice(0, 20);
-    const next: DocumentSource[] = [];
-    const failures: string[] = [];
-    for (const file of selected) {
-      try {
-        next.push(await readDocument(file));
-      } catch (error) {
-        failures.push(
-          `${file.name}：${error instanceof Error ? error.message : '读取失败'}`,
-        );
+  const addFiles = useCallback(
+    async (files: FileList | File[]) => {
+      const selected = Array.from(files).slice(0, 20);
+      const next: DocumentSource[] = [];
+      const failures: string[] = [];
+      for (const file of selected) {
+        try {
+          next.push(await readDocument(file));
+        } catch (error) {
+          failures.push(
+            `${file.name}：${error instanceof Error ? error.message : '读取失败'}`,
+          );
+        }
       }
+      if (next.length > 0) {
+        const merged = [...documentsRef.current, ...next].slice(0, 20);
+        documentsRef.current = merged;
+        setDocuments(merged);
+        setRuns([]);
+        openInspector({
+          owner: 'document',
+          view: 'document-materials',
+          title: '文档与生成状态',
+          description: `${merged.length} 份文档`,
+          preferredWidth: 400,
+        });
+      }
+      setNotice(
+        failures.length > 0
+          ? failures.join('；')
+          : next.length > 0
+            ? `已添加 ${next.length} 份文档`
+            : null,
+      );
+    },
+    [openInspector],
+  );
+
+  useEffect(() => {
+    if (initialLoadStartedRef.current) return;
+    initialLoadStartedRef.current = true;
+    if (initialFiles.length > 0) {
+      void addFiles(initialFiles);
+      return;
     }
-    if (next.length > 0) {
-      const merged = [...documentsRef.current, ...next].slice(0, 20);
-      documentsRef.current = merged;
-      setDocuments(merged);
-      setRuns([]);
-      openInspector({
-        owner: 'document',
-        view: 'document-materials',
-        title: '文档与生成状态',
-        description: `${merged.length} 份文档`,
-        preferredWidth: 400,
-      });
-    }
-    setNotice(
-      failures.length > 0
-        ? failures.join('；')
-        : next.length > 0
-          ? `已添加 ${next.length} 份文档`
-          : null,
-    );
-  };
+    if (initialDocuments.length === 0) return;
+    openInspector({
+      owner: 'document',
+      view: 'document-materials',
+      title: '文档与生成状态',
+      description: `${initialDocuments.length} 份文档`,
+      preferredWidth: 400,
+    });
+  }, [addFiles, initialDocuments.length, initialFiles, openInspector]);
 
   const generate = async () => {
     if (busy || documents.length === 0) return;

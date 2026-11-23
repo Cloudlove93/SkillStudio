@@ -193,6 +193,7 @@ describe('InnoSkill sidebar menu positioning', () => {
           skills={skills}
           activeSkillKey={skill.key}
           activeSkillName={skill.name}
+          activeDebugSkillKey={skill.key}
           conversations={[]}
           selectedConversationId={null}
           onToggle={vi.fn()}
@@ -217,7 +218,10 @@ describe('InnoSkill sidebar menu positioning', () => {
     const activeRow = container.querySelector(
       `.isk-sidebar-skill.is-expanded`,
     )!;
-    expect(container.querySelector('.isk-sidebar-skill.is-active')).toBeNull();
+    expect(activeRow.classList.contains('is-active')).toBe(true);
+    expect(
+      container.querySelectorAll('.isk-sidebar-skill.is-active'),
+    ).toHaveLength(1);
     expect(activeRow.nextElementSibling?.className).toContain(
       'isk-sidebar-current-skill',
     );
@@ -233,5 +237,57 @@ describe('InnoSkill sidebar menu positioning', () => {
     expect(menu.textContent).not.toContain('查看详情');
     expect(menu.textContent).not.toContain('版本管理');
     expect(menu.textContent).not.toContain('导出 Skill');
+  });
+
+  it('keeps generated and debug Skill highlights mutually exclusive', async () => {
+    const generated = {
+      id: 'generated-1',
+      display_name: '分层作业 Skill',
+      status: 'completed',
+      documents: [],
+      draft: {},
+      field_states: {},
+      confirmation: null,
+      revision_no: 1,
+      package_id: '7',
+      skill_id: '11',
+    } as unknown as GuidedCreationSession;
+
+    await act(async () => {
+      root.render(
+        <InnoSkillSidebar
+          sessions={[generated]}
+          selectedSessionId={generated.id}
+          activeSection={null}
+          collapsed={false}
+          userName="教师"
+          isAdmin={false}
+          skills={[skill]}
+          allRepositorySkills={[skill]}
+          activeSkillKey={skill.key}
+          activeSkillName={skill.name}
+          activeDebugSkillKey={skill.key}
+          onToggle={vi.fn()}
+          onNavigate={vi.fn()}
+          onSelectDraft={vi.fn()}
+          onSelectGenerated={vi.fn()}
+          onRenameDraft={vi.fn().mockResolvedValue(undefined)}
+          onDeleteDraft={vi.fn().mockResolvedValue(undefined)}
+          onSelectSkill={vi.fn()}
+          onSkillAction={vi.fn()}
+          onAdmin={vi.fn()}
+          onLogout={vi.fn()}
+        />,
+      );
+    });
+
+    const activeRows = container.querySelectorAll(
+      '.isk-sidebar-skill.is-active',
+    );
+    expect(activeRows).toHaveLength(1);
+    expect(activeRows[0]?.closest('.is-generated-history')).not.toBeNull();
+    expect(
+      container.querySelector('.is-debug-history .isk-sidebar-skill.is-active'),
+    ).toBeNull();
   });
 });

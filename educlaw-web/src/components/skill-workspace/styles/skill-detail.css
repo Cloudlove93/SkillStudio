@@ -365,10 +365,25 @@
   color: var(--primary);
 }
 .skill-run-workspace .skill-test-composer {
+  width: calc(100% - 36px);
   align-items: stretch;
-  gap: 3px;
+  align-self: center;
+  gap: 0;
   flex-direction: column;
-  padding: 7px;
+  margin-bottom: 10px;
+  padding: 5px 7px;
+}
+.skill-run-workspace .skill-composer-input-row {
+  align-items: center;
+}
+.skill-run-workspace .skill-composer-input-row textarea {
+  height: 34px;
+  min-height: 34px;
+  padding: 6px;
+  line-height: 1.45;
+}
+.skill-run-workspace .skill-composer-input-row > button {
+  margin: 0 1px 0 0;
 }
 .skill-composer-input-row {
   display: flex;

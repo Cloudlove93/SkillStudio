@@ -378,13 +378,50 @@ describe('generatePackage', () => {
 
     const { buildGeneratedPackageSnapshot } = await loadService();
     const snapshot = await buildGeneratedPackageSnapshot({
-      instruction: '创建一个课堂反馈 Skill',
+      instruction: '创建一个面向初中教师的课堂反馈 Skill，并输出可执行检查清单',
+      documents: [
+        {
+          name: '课堂观察.md',
+          content:
+            '课堂观察材料：教师需要先记录学生参与度，再根据课堂证据归纳学习困难，最后提出下一课时的调整建议。',
+        },
+      ],
       max_skills: 1,
     });
 
     expect(snapshot.skills).toHaveLength(1);
     expect(snapshot.skills[0]?.name).toBe('课堂反馈');
     expect(queryMock).not.toHaveBeenCalled();
+
+    const metadataRequest = generateJsonMock.mock.calls
+      .map(([request]) => request)
+      .find((request) =>
+        String(request?.systemPrompt).includes(
+          'agent-package generation assistant',
+        ),
+      );
+    const agentRequest = streamTextMock.mock.calls
+      .map(([request]) => request)
+      .find((request) =>
+        String(request?.systemPrompt).includes('agent.md author'),
+      );
+    const skillRequest = streamTextMock.mock.calls
+      .map(([request]) => request)
+      .find((request) =>
+        String(request?.systemPrompt).includes('SKILL.md author'),
+      );
+    expect(metadataRequest).toBeDefined();
+    expect(agentRequest).toBeDefined();
+    expect(skillRequest).toBeDefined();
+
+    const metadataPrompt = String(metadataRequest?.userPrompt);
+    const agentPrompt = String(agentRequest?.userPrompt);
+    const skillPrompt = String(skillRequest?.userPrompt);
+    for (const prompt of [metadataPrompt, agentPrompt, skillPrompt]) {
+      expect(prompt).toContain('教师需要先记录学生参与度');
+      expect(prompt).toContain('面向初中教师');
+      expect(prompt).toContain('可执行检查清单');
+    }
   });
 
   it('leaves rubric empty when no source rubric is provided', async () => {

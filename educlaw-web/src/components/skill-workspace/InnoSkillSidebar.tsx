@@ -36,6 +36,7 @@ type Props = {
   allRepositorySkills?: RepositorySkill[];
   activeSkillKey?: string | null;
   activeSkillName?: string | null;
+  activeDebugSkillKey?: string | null;
   expandedDebugSkillKey?: string | null;
   expandedDebugSkillName?: string | null;
   expandedDebugConversations?: ArenaThread[];
@@ -56,7 +57,7 @@ type Props = {
     displayName: string,
   ) => Promise<void>;
   onDeleteDraft: (session: GuidedCreationSession) => Promise<void>;
-  onSelectSkill: (skill: RepositorySkill) => void;
+  onSelectSkill: (skill: RepositorySkill) => void | Promise<void>;
   onSkillAction: (skill: RepositorySkill, action: SkillMenuAction) => void;
   onConversationSelect?: (id: string) => void;
   onNewConversation?: () => void;
@@ -127,6 +128,14 @@ export function InnoSkillSidebar(props: Props) {
             skill.skillId === session.skill_id,
         )?.name
       : null) || getSessionName(session);
+  const selectedGeneratedSessionId = generated.some(
+    (session) => session.id === props.selectedSessionId,
+  )
+    ? props.selectedSessionId
+    : null;
+  const activeDebugSkillKey = selectedGeneratedSessionId
+    ? null
+    : props.activeDebugSkillKey;
   const expandedDebugSkillKey =
     props.expandedDebugSkillKey !== undefined
       ? props.expandedDebugSkillKey
@@ -205,7 +214,7 @@ export function InnoSkillSidebar(props: Props) {
             <div className="isk-sidebar-history-list is-generated-history">
               {generated.map((item) => (
                 <div
-                  className={`isk-sidebar-skill ${props.selectedSessionId === item.id ? 'is-active' : ''}`}
+                  className={`isk-sidebar-skill ${selectedGeneratedSessionId === item.id ? 'is-active' : ''}`}
                   key={item.id}
                 >
                   <button
@@ -238,9 +247,7 @@ export function InnoSkillSidebar(props: Props) {
                   onClick={() => props.onSelectDraft(draft)}
                 >
                   <span>{getSessionName(draft)}</span>
-                  <em className={`is-${draft.status}`}>
-                    {draftMeta(draft)}
-                  </em>
+                  <em className={`is-${draft.status}`}>{draftMeta(draft)}</em>
                 </button>
                 <details>
                   <summary aria-label={`${getSessionName(draft)} 更多操作`}>
@@ -284,12 +291,12 @@ export function InnoSkillSidebar(props: Props) {
               {props.skills.map((skill) => (
                 <div key={skill.key}>
                   <div
-                    className={`isk-sidebar-skill ${expandedDebugSkillKey === skill.key ? 'is-expanded' : ''}`}
+                    className={`isk-sidebar-skill ${expandedDebugSkillKey === skill.key ? 'is-expanded' : ''} ${activeDebugSkillKey === skill.key ? 'is-active' : ''}`}
                   >
                     <button
                       type="button"
                       className="isk-sidebar-skill-main"
-                      onClick={() => props.onSelectSkill(skill)}
+                      onClick={() => void props.onSelectSkill(skill)}
                     >
                       <MessageSquareText aria-hidden="true" />
                       <span>{skill.name}</span>
@@ -438,7 +445,9 @@ export function InnoSkillSidebar(props: Props) {
           >
             <header className="skill-dialog-header">
               <h2>
-                {draftDialog.mode === 'rename' ? '重命名草稿' : '删除这份草稿？'}
+                {draftDialog.mode === 'rename'
+                  ? '重命名草稿'
+                  : '删除这份草稿？'}
               </h2>
             </header>
             <div className="skill-dialog-body">

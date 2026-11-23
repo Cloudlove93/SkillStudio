@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   renameArenaThread: vi.fn(),
   chatOptimize: vi.fn(),
   applyInteractiveChanges: vi.fn(),
+  generatePackageStream: vi.fn(),
 }));
 vi.mock('../api/lite-api', () => ({ liteApi: api }));
 vi.mock('../stores/auth', () => ({
@@ -105,6 +106,17 @@ const unfinishedGuidedDraft = {
   completed_at: null,
   messages: [],
 };
+const completedGuidedCreation = {
+  ...unfinishedGuidedDraft,
+  id: 'generated-1',
+  display_name: 'Fixture',
+  status: 'completed',
+  package_id: '7',
+  skill_id: '11',
+  skill_version_id: '1',
+  completed_at: '2026-10-16T01:00:00Z',
+  updated_at: '2026-10-16T01:00:00Z',
+};
 let root: Root;
 let container: HTMLDivElement;
 function RouteEvidence() {
@@ -117,9 +129,21 @@ function button(label: string) {
   );
 }
 function navButton(label: string) {
-  return [...container.querySelectorAll<HTMLButtonElement>('.isk-nav-button')].find(
-    (item) => item.textContent?.replace(/\s+/g, '') === label.replace(/\s+/g, ''),
+  return [
+    ...container.querySelectorAll<HTMLButtonElement>('.isk-nav-button'),
+  ].find(
+    (item) =>
+      item.textContent?.replace(/\s+/g, '') === label.replace(/\s+/g, ''),
   );
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
 }
 beforeEach(() => {
   vi.clearAllMocks();
@@ -184,6 +208,124 @@ async function configureUnfinishedDraft() {
     import('../components/skill-workspace/SkillInspectorContent'),
   ]);
 }
+
+it('keeps material extraction selected and carries its file and text into document generation', async () => {
+  const pendingHistoryRefresh = deferred<{ items: never[] }>();
+  api.generatePackageStream.mockImplementation(
+    async (
+      _token: string,
+      _instruction: string,
+      _model: undefined,
+      _documents: unknown[],
+      onEvent: (event: {
+        event: string;
+        data: Record<string, unknown>;
+      }) => void,
+    ) => {
+      onEvent({
+        event: 'done',
+        data: { id: 'generated-package', name: '课堂观察 Skill' },
+      });
+      onEvent({ event: 'stream_end', data: { ok: true } });
+    },
+  );
+  await import('../components/skill-workspace/DocumentSkillCreationPanel');
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(() => {
+    expect(
+      container.querySelector<HTMLButtonElement>(
+        'button[aria-label="选择材料提炼"]',
+      ),
+    ).not.toBeNull();
+  });
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="选择材料提炼"]')!
+      .click(),
+  );
+  await act(async () =>
+    document
+      .querySelector<HTMLButtonElement>('button[aria-label="关闭操作提示"]')!
+      .click(),
+  );
+
+  const file = Object.assign(
+    new File(['完整的课堂观察和教学改进建议'], '课堂观察.md', {
+      type: 'text/markdown',
+    }),
+    { text: async () => '完整的课堂观察和教学改进建议' },
+  );
+  const fileInput =
+    container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(fileInput, 'files', {
+    configurable: true,
+    value: [file],
+  });
+  await act(async () =>
+    fileInput.dispatchEvent(new Event('change', { bubbles: true })),
+  );
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain('课堂观察.md');
+    expect(container.textContent).toContain('材料提炼 · 已选方式');
+  });
+  const homeInput = container.querySelector<HTMLTextAreaElement>(
+    'textarea[name="skill-creation-home-message"]',
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(homeInput, '重点提炼分层提问步骤');
+    homeInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="开始材料提炼"]')!
+      .click(),
+  );
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain('上传文档，生成教育 Skill');
+    expect(container.textContent).toContain('课堂观察.md');
+    expect(
+      container.querySelector<HTMLTextAreaElement>(
+        'textarea[name="document-generation-instruction"]',
+      )?.value,
+    ).toBe('重点提炼分层提问步骤');
+  });
+
+  api.listGuidedCreations.mockImplementationOnce(
+    () => pendingHistoryRefresh.promise,
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('.skill-primary-button')!
+      .click(),
+  );
+
+  await vi.waitFor(() => {
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('repository');
+  });
+  expect(api.generatePackageStream).toHaveBeenCalledOnce();
+  expect(api.generatePackageStream.mock.calls[0]?.[1]).toBe(
+    '重点提炼分层提问步骤',
+  );
+  expect(api.generatePackageStream.mock.calls[0]?.[3]).toEqual([
+    { name: '课堂观察.md', content: '完整的课堂观察和教学改进建议' },
+  ]);
+});
 
 it.each(['/?view=create', '/?view=run&skill=7%3A11&conversation=91'])(
   'resumes an unfinished guided draft with one click from %s',
@@ -290,25 +432,12 @@ it('resumes an unfinished guided draft after entering a Skill conversation from 
   await act(async () => button('Fixture')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(
-      new URLSearchParams(
-        container.querySelector('[data-route]')!.textContent!,
-      ).get('view'),
-    ).toBe('create');
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('run');
+    expect(params.get('conversation')).toBe('92');
     expect(container.textContent).toContain('Conversation 92');
-  });
-  const debugConversation = [...container.querySelectorAll('button')].find(
-    (item) => item.textContent?.includes('Conversation 92'),
-  );
-  await act(async () => debugConversation!.click());
-
-  await vi.waitFor(async () => {
-    await act(async () => {});
-    expect(
-      new URLSearchParams(
-        container.querySelector('[data-route]')!.textContent!,
-      ).get('conversation'),
-    ).toBe('92');
   });
 
   await act(async () => draftButton()!.click());
@@ -414,6 +543,213 @@ it('opens the most recently updated conversation bound to the current version fr
   });
 });
 
+it('opens the latest conversation and uniquely highlights a clicked recent debug Skill', async () => {
+  await import('../components/skill-workspace/SkillRunWorkspace');
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=home']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector<HTMLButtonElement>(
+        '.is-debug-history .isk-sidebar-skill-main',
+      ),
+    ).not.toBeNull(),
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(
+        '.is-debug-history .isk-sidebar-skill-main',
+      )!
+      .click(),
+  );
+
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('run');
+    expect(params.get('conversation')).toBe('92');
+  });
+
+  const activeRows = container.querySelectorAll('.isk-sidebar-skill.is-active');
+  expect(activeRows).toHaveLength(1);
+  expect(activeRows[0]?.closest('.is-debug-history')).not.toBeNull();
+  expect(activeRows[0]?.classList.contains('is-expanded')).toBe(true);
+  expect(activeRows[0]?.nextElementSibling?.className).toContain(
+    'isk-sidebar-current-skill',
+  );
+  expect(navButton('新建 Skill')?.classList.contains('is-active')).toBe(false);
+  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
+});
+
+it('opens and expands a recent debug Skill before its conversations finish loading', async () => {
+  const pending = deferred<{ items: typeof threads; nextCursor: null }>();
+  api.listThreadPage.mockReturnValue(pending.promise);
+  await Promise.all([
+    import('../components/skill-workspace/SkillDetailWorkspace'),
+    import('../components/skill-workspace/SkillRunWorkspace'),
+  ]);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=home']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector<HTMLButtonElement>(
+        '.is-debug-history .isk-sidebar-skill-main',
+      ),
+    ).not.toBeNull(),
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(
+        '.is-debug-history .isk-sidebar-skill-main',
+      )!
+      .click(),
+  );
+
+  await vi.waitFor(() => {
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('debug');
+    expect(params.get('skill')).toBe('7:11');
+    expect(
+      container.querySelector('.isk-sidebar-current-skill'),
+    ).not.toBeNull();
+    expect(container.querySelector('.skill-debug-page')).not.toBeNull();
+  });
+
+  await act(async () => pending.resolve({ items: threads, nextCursor: null }));
+  await vi.waitFor(() => {
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('run');
+    expect(params.get('conversation')).toBe('92');
+  });
+});
+
+it('keeps the clicked recent debug Skill open when conversation loading fails', async () => {
+  api.listThreadPage.mockRejectedValue(new Error('对话列表暂时不可用'));
+  await import('../components/skill-workspace/SkillDetailWorkspace');
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=home']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector<HTMLButtonElement>(
+        '.is-debug-history .isk-sidebar-skill-main',
+      ),
+    ).not.toBeNull(),
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(
+        '.is-debug-history .isk-sidebar-skill-main',
+      )!
+      .click(),
+  );
+
+  await vi.waitFor(() => {
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('debug');
+    expect(params.get('skill')).toBe('7:11');
+    expect(
+      container.querySelector('.isk-sidebar-current-skill'),
+    ).not.toBeNull();
+    expect(container.querySelector('.skill-debug-page')).not.toBeNull();
+  });
+});
+
+it('keeps only the generated Skill highlighted after continuing optimization', async () => {
+  api.listGuidedCreations.mockResolvedValue({
+    items: [completedGuidedCreation],
+  });
+  api.getGuidedCreationDetail.mockResolvedValue(completedGuidedCreation);
+  api.createArenaThread.mockResolvedValue({ id: 93 });
+  api.diagnosePackage.mockResolvedValue({
+    issues: [],
+    session: { id: 'session-1' },
+  });
+  await Promise.all([
+    import('../components/skill-workspace/SkillGenerationHistoryPanel'),
+    import('../components/skill-workspace/SkillOptimizeWorkspace'),
+  ]);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=home']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector<HTMLButtonElement>(
+        '.is-generated-history .isk-sidebar-skill-main',
+      ),
+    ).not.toBeNull(),
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(
+        '.is-generated-history .isk-sidebar-skill-main',
+      )!
+      .click(),
+  );
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector<HTMLButtonElement>(
+        '.skill-generation-history-continue-button',
+      ),
+    ).not.toBeNull(),
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(
+        '.skill-generation-history-continue-button',
+      )!
+      .click(),
+  );
+
+  await vi.waitFor(() => {
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('optimize');
+  });
+  const activeRows = container.querySelectorAll('.isk-sidebar-skill.is-active');
+  expect(activeRows).toHaveLength(1);
+  expect(activeRows[0]?.closest('.is-generated-history')).not.toBeNull();
+  expect(
+    container.querySelector('.is-debug-history .isk-sidebar-skill.is-active'),
+  ).toBeNull();
+  expect(navButton('新建 Skill')?.classList.contains('is-active')).toBe(false);
+  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
+});
+
 it('starts a current-version draft when quick debug has no existing conversation', async () => {
   api.listThreadPage.mockResolvedValue({ items: [], nextCursor: null });
   await Promise.all([
@@ -438,7 +774,10 @@ it('starts a current-version draft when quick debug has no existing conversation
     );
     expect(params.get('view')).toBe('run');
     expect(params.get('conversation')).toBeNull();
-    expect(container.querySelector<HTMLSelectElement>('.skill-version-picker select')?.value).toBe('1');
+    expect(
+      container.querySelector<HTMLSelectElement>('.skill-version-picker select')
+        ?.value,
+    ).toBe('1');
   });
 });
 
@@ -527,7 +866,9 @@ it('opens the repository card homepage at the current version while version mana
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(
-      container.querySelector<HTMLButtonElement>('[aria-label="进入Fixture主页"]'),
+      container.querySelector<HTMLButtonElement>(
+        '[aria-label="进入Fixture主页"]',
+      ),
     ).not.toBeNull();
   });
   await act(async () => {
@@ -581,6 +922,11 @@ it.each(['run', 'test'] as const)(
         </MemoryRouter>,
       ),
     );
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(button('使用与调试')).toBeDefined();
+    });
+    await act(async () => button('使用与调试')!.click());
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(button(selectedLabel)).toBeDefined();
