@@ -1,4 +1,5 @@
 import AdmZip, { type IZipEntry } from 'adm-zip';
+import { addSkillBundleToZip, normalizeSkillBundle } from './skill-bundle.js';
 import { classifyGenerationFailure } from './generation-failure.js';
 import type {
   AgentPackageDetail,
@@ -198,7 +199,11 @@ function skillSnapshotChanged(previous: PackageSkill, next: PackageSkill) {
     String(previous.name || '').trim() !== String(next.name || '').trim() ||
     String(previous.description || '').trim() !==
       String(next.description || '').trim() ||
-    String(previous.skillMd || '').trim() !== String(next.skillMd || '').trim()
+    String(previous.skillMd || '').trim() !== String(next.skillMd || '').trim() ||
+    JSON.stringify(
+      previous.bundle ? normalizeSkillBundle(previous.bundle) : null,
+    ) !==
+      JSON.stringify(next.bundle ? normalizeSkillBundle(next.bundle) : null)
   );
 }
 
@@ -2952,6 +2957,9 @@ export async function exportPackageZip(userId: string, packageId: string) {
   zip.addFile('rubric.md', Buffer.from(pkg.snapshot.rubricMd));
   for (const skill of pkg.snapshot.skills) {
     zip.addFile(`skills/${skill.dirName}/SKILL.md`, Buffer.from(skill.skillMd));
+    if (skill.bundle) {
+      addSkillBundleToZip(zip, skill.bundle, `skills/${skill.dirName}/`);
+    }
   }
 
   if (versions.length > 0) {

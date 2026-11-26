@@ -128,6 +128,30 @@ describe('Skill export dialog', () => {
     expect(document.body.textContent).toContain('正常版本');
   });
 
+  it('shows the selected fixed-version file list and partial-generation notes', async () => {
+    const latest = version('82', 2);
+    latest.skill.bundle = {
+      formatVersion: 1,
+      files: [{ path: 'assets/feedback-template.md', purpose: '课堂反馈模板', content: '# 模板' }],
+      warnings: ['一个可选示例未生成，已保留基础资料。'],
+    };
+    vi.spyOn(liteApi, 'listSkillVersions').mockResolvedValue({
+      items: [latest, version('81', 1)], nextCursor: null,
+      currentVersionId: '82', currentPackageVersionId: '62',
+    });
+    await act(async () => root.render(
+      <SkillExportDialog token="token" skill={skill} onClose={() => {}} />,
+    ));
+    expect(document.body.textContent).toContain('assets/feedback-template.md');
+    expect(document.body.textContent).toContain('一个可选示例未生成');
+    expect(document.body.textContent).toContain('references/、assets/、scripts/');
+    const historical = document.body.querySelector<HTMLInputElement>('input[value="81"]')!;
+    await act(async () => historical.click());
+    expect(document.body.textContent).not.toContain('assets/feedback-template.md');
+    expect(document.body.textContent).not.toContain('一个可选示例未生成');
+    expect(document.body.textContent).toContain('references/、assets/、scripts/');
+  });
+
   it('defaults to the latest version and can export an explicitly selected v1', async () => {
     vi.spyOn(liteApi, 'listSkillVersions').mockResolvedValue({
       items: [version('82', 2), version('81', 1)],

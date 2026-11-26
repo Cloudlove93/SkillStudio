@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   generateJson: vi.fn(),
   buildGeneratedPackageSnapshot: vi.fn(),
   createPackageWithSnapshotTx: vi.fn(),
+  buildDialogueSkillBundle: vi.fn().mockResolvedValue({ formatVersion: 1, files: [] }),
 }));
 
 vi.mock('./db.js', () => ({
@@ -15,9 +16,14 @@ vi.mock('./db.js', () => ({
 }));
 
 vi.mock('./llm-service.js', () => ({ generateJson: mocks.generateJson }));
+vi.mock('./dialogue-skill-bundle-service.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./dialogue-skill-bundle-service.js')>(),
+  buildDialogueSkillBundle: mocks.buildDialogueSkillBundle,
+}));
 vi.mock('./package-service.js', () => ({
   buildGeneratedPackageSnapshot: mocks.buildGeneratedPackageSnapshot,
   createPackageWithSnapshotTx: mocks.createPackageWithSnapshotTx,
+  extractExplicitSkillName: vi.fn(),
 }));
 
 import {
@@ -804,7 +810,9 @@ describe('guided creation persistence and retry', () => {
     expect(mocks.createPackageWithSnapshotTx).not.toHaveBeenCalled();
   });
 
-  it('marks the session failed without result IDs when the save transaction rolls back', async () => {
+  it.each(['conversation', 'structured'] as const)('preserves %s finalization behavior and rolls back result IDs when saving fails', async (source) => {
+    const bundle = { formatVersion: 1, files: [{ path: 'assets/template.md', purpose: '课堂反馈模板', content: '# 模板\n' }] };
+    if (source === 'conversation') mocks.buildDialogueSkillBundle.mockResolvedValueOnce(bundle);
     const db = createMemoryDb();
     mocks.generateJson.mockResolvedValueOnce(extraction);
     const created = await startGuidedCreation({
@@ -814,6 +822,7 @@ describe('guided creation persistence and retry', () => {
     });
     Object.assign(db.sessions[0], {
       status: 'ready_for_confirmation',
+      creation_source: source,
       draft_json: {
         roles: '教师助手',
         goal: '设计课堂活动',
@@ -861,6 +870,13 @@ describe('guided creation persistence and retry', () => {
     expect(db.sessions[0].package_id).toBeNull();
     expect(db.sessions[0].skill_id).toBeNull();
     expect(db.sessions[0].skill_version_id).toBeNull();
+    if (source === 'conversation') {
+      expect(mocks.buildDialogueSkillBundle).toHaveBeenCalledTimes(1);
+      expect(mocks.createPackageWithSnapshotTx.mock.calls[0]?.[2].skills[0].bundle).toEqual(bundle);
+      expect(mocks.createPackageWithSnapshotTx.mock.calls[0]?.[2].skills[0].skillMd).toBe('# Skill');
+    } else {
+      expect(mocks.buildDialogueSkillBundle).not.toHaveBeenCalled();
+    }
   });
 });
 

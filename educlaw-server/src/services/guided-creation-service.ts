@@ -26,6 +26,7 @@ import { generateJson } from './llm-service.js';
 import { getLogger } from '../lib/request-context.js';
 import { classifyGenerationFailure } from './generation-failure.js';
 import { buildSkillCreatorSystemPrompt } from '../prompts/skill-creator.js';
+import { buildDialogueSkillBundle } from './dialogue-skill-bundle-service.js';
 import {
   buildGeneratedPackageSnapshot,
   extractExplicitSkillName,
@@ -2834,17 +2835,18 @@ export async function confirmGuidedCreation(input: {
   let snapshot: AgentPackageSnapshot | null = null;
   try {
     input.on_phase?.('generating');
+    const instruction =
+      session.flow_version >= 3
+        ? buildGuidedEducationGenerationInstruction(
+            session.education_draft ?? {},
+            session.messages
+              .filter((message) => message.role === 'user')
+              .map((message) => extractExplicitSkillName(message.content))
+              .find(Boolean),
+          )
+        : buildGuidedGenerationInstruction(session.draft);
     snapshot = await buildGeneratedPackageSnapshot({
-      instruction:
-        session.flow_version >= 3
-          ? buildGuidedEducationGenerationInstruction(
-              session.education_draft ?? {},
-              session.messages
-                .filter((message) => message.role === 'user')
-                .map((message) => extractExplicitSkillName(message.content))
-                .find(Boolean),
-            )
-          : buildGuidedGenerationInstruction(session.draft),
+      instruction,
       model: session.model ?? undefined,
       creator_method:
         session.creation_source === 'structured' ? 'expert' : 'dialogue',
@@ -2855,7 +2857,6 @@ export async function confirmGuidedCreation(input: {
       max_skills: 1,
       onPreview: input.on_preview,
     });
-    input.on_phase?.('validating');
     if (snapshot.skills.length !== 1) {
       throw new GuidedCreationError(
         'INVALID_GENERATED_SKILL_COUNT',
@@ -2864,6 +2865,24 @@ export async function confirmGuidedCreation(input: {
         true,
       );
     }
+
+    // Only dialogue extraction gains supporting files. Other creators retain their contracts.
+    if (!session.creation_source || session.creation_source === 'conversation') {
+      const skill = snapshot.skills[0]!;
+      const bundle = await buildDialogueSkillBundle({
+        skill,
+        instruction,
+        conversation: session.messages,
+        documents: session.documents,
+        model: session.model ?? undefined,
+        onPreview: input.on_preview,
+      });
+      snapshot.skills[0] = {
+        ...skill,
+        bundle,
+      };
+    }
+    input.on_phase?.('validating');
 
     input.on_phase?.('saving');
     await withTransaction(async (client) => {

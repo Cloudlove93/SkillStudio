@@ -180,7 +180,7 @@ function SkillExportSession({
         <header className="skill-dialog-header">
           <div>
             <h2>导出 Skill</h2>
-            <p>选择一个固定版本，导出其真实保存的 SKILL.md。</p>
+            <p>选择一个固定版本，导出其真实保存的 Skill 文件。</p>
           </div>
           <button
             type="button"
@@ -225,6 +225,19 @@ function SkillExportSession({
               ))}
             </div>
           )}
+          {selected ? (
+            <details className="skill-file-preview">
+              <summary>压缩包内容：SKILL.md、references/、assets/、scripts/</summary>
+              <ul>
+                {(selected.skill.bundle?.files ?? []).map((file) => (
+                  <li key={file.path}>{file.path} — {file.purpose}</li>
+                ))}
+              </ul>
+              {selected.skill.bundle?.warnings?.map((warning, index) => (
+                <p key={index}>{warning}</p>
+              ))}
+            </details>
+          ) : null}
           {error ? (
             <div className="skill-dialog-error" role="alert">
               {error}

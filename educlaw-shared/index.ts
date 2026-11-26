@@ -69,12 +69,28 @@ export interface UserSummary {
   username: string;
 }
 
+export interface SkillBundleFile {
+  /** Path relative to the Skill directory; SKILL.md is stored separately. */
+  path: string;
+  purpose: string;
+  content: string;
+}
+
+export interface SkillBundle {
+  formatVersion: 1;
+  files: SkillBundleFile[];
+  /** Partial-generation notes, never raw provider errors or prompts. */
+  warnings?: string[];
+}
+
 export interface PackageSkill {
   id: string;
   dirName: string;
   name: string;
   description: string;
   skillMd: string;
+  /** Optional for legacy Skills and other creation methods. */
+  bundle?: SkillBundle;
 }
 
 export interface AgentPackageSnapshot {

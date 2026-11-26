@@ -12,6 +12,46 @@ afterEach(() => {
 });
 
 describe('Skill version export', () => {
+  it('exports saved bundle contents and real empty required directories for the selected version', async () => {
+    vi.doMock('./db.js', () => ({ withTransaction }));
+    const file = { path: 'examples/lesson.md', purpose: '课堂示例', content: '# 已保存的 v1 示例\n' };
+    client.query.mockResolvedValueOnce({ rows: [{
+      id: '81', skill_id: '12', package_id: '3', version_number: 1, status: 'active',
+      skill_snapshot_json: {
+        id: 'feedback', dirName: 'feedback', name: '课堂反馈', description: '用于反馈',
+        skillMd: '---\nname: feedback\ndescription: 用于反馈\n---\n# v1',
+        bundle: { formatVersion: 1, files: [file], warnings: ['internal generation note'] },
+      },
+    }] });
+    const { exportSkillVersionZip } = await import('./skill-version-service.js');
+    const result = await exportSkillVersionZip({ authUserId: 'owner-1', packageId: '3', skillId: '12', versionId: '81' });
+    const zip = new AdmZip(result.data);
+    expect(zip.readAsText('feedback/SKILL.md')).toContain('# v1');
+    expect(zip.readAsText('feedback/examples/lesson.md')).toBe(file.content);
+    for (const dir of ['references', 'assets', 'scripts']) {
+      expect(zip.getEntry(`feedback/${dir}/`)?.isDirectory).toBe(true);
+    }
+    expect(zip.getEntries().filter((entry) => !entry.isDirectory).map((entry) => entry.entryName)).toEqual([
+      'feedback/examples/lesson.md', 'feedback/SKILL.md',
+    ]);
+    expect(zip.getEntries().some((entry) => /snapshot|manifest|versions\.json/.test(entry.entryName))).toBe(false);
+    expect(result.data.toString('utf8')).not.toContain('internal generation note');
+  });
+
+  it('creates all required directories even when the complete bundle has no supporting files', async () => {
+    vi.doMock('./db.js', () => ({ withTransaction }));
+    client.query.mockResolvedValueOnce({ rows: [{
+      id: '81', skill_id: '12', package_id: '3', version_number: 1, status: 'active',
+      skill_snapshot_json: { id: 's', dirName: 'simple', name: '简单任务', skillMd: '# Task', bundle: { formatVersion: 1, files: [] } },
+    }] });
+    const { exportSkillVersionZip } = await import('./skill-version-service.js');
+    const result = await exportSkillVersionZip({ authUserId: 'owner-1', packageId: '3', skillId: '12', versionId: '81' });
+    const zip = new AdmZip(result.data);
+    expect(zip.getEntries().map((entry) => entry.entryName).sort()).toEqual([
+      'simple/assets/', 'simple/references/', 'simple/scripts/', 'simple/SKILL.md',
+    ].sort());
+  });
+
   it('rejects a version discarded after the export list was loaded', async () => {
     vi.doMock('./db.js', () => ({ withTransaction }));
     client.query.mockResolvedValueOnce({
@@ -95,10 +135,11 @@ describe('Skill version export', () => {
     ]);
     expect(exported.fileName).toBe('unsafe-math-skill-v1.zip');
     const zip = new AdmZip(exported.data);
-    expect(zip.getEntries().map((entry) => entry.entryName)).toEqual([
-      'SKILL.md',
-    ]);
-    expect(zip.readAsText('SKILL.md')).toBe(skillMd);
+    expect(zip.getEntries().map((entry) => entry.entryName).sort()).toEqual([
+      'unsafe-math-skill/SKILL.md', 'unsafe-math-skill/references/',
+      'unsafe-math-skill/assets/', 'unsafe-math-skill/scripts/',
+    ].sort());
+    expect(zip.readAsText('unsafe-math-skill/SKILL.md')).toBe(skillMd);
     expect(exported.data.toString('utf8')).not.toContain('owner-1');
     expect(exported.data.toString('utf8')).not.toContain('hash-v1');
   });
@@ -149,8 +190,8 @@ describe('Skill version export', () => {
       versionId: '82',
     });
 
-    expect(new AdmZip(v1.data).readAsText('SKILL.md')).toBe('# Version one');
-    expect(new AdmZip(v2.data).readAsText('SKILL.md')).toBe('# Version two');
+    expect(new AdmZip(v1.data).readAsText('math-skill/SKILL.md')).toBe('# Version one');
+    expect(new AdmZip(v2.data).readAsText('math-skill/SKILL.md')).toBe('# Version two');
     expect(v1.fileName).toBe('math-skill-v1.zip');
     expect(v2.fileName).toBe('math-skill-v2.zip');
   });

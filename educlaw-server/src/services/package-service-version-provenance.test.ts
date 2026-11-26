@@ -20,6 +20,21 @@ const snapshot = (skillMd: string): AgentPackageSnapshot => ({
 });
 
 describe('package SkillVersion provenance', () => {
+  it('recognizes supporting-file changes with an unchanged SKILL.md and ignores file ordering', () => {
+    const previous = snapshot('same');
+    const next = snapshot('same');
+    const files = [
+      { path: 'assets/template.md', purpose: 'Template', content: 'Original template\n' },
+      { path: 'references/guide.md', purpose: 'Guide', content: 'Original guide\n' },
+    ];
+    previous.skills[0]!.bundle = { formatVersion: 1, files };
+    next.skills[0]!.bundle = { formatVersion: 1, files: [...files].reverse() };
+    const compare = () => buildForcedSkillVersionsForSnapshot('manual', 'file update', previous, next, new Map([['classroom-support', '41']]));
+    expect(compare()).toBeUndefined();
+    next.skills[0]!.bundle!.files[0] = { ...files[1]!, content: 'Updated guide\n' };
+    expect(compare()?.get('classroom-support')).toMatchObject({ basedOnVersionId: '41' });
+  });
+
   it('carries the current SkillVersion for a changed dialogue optimization', () => {
     const forced = buildForcedSkillVersionsForSnapshot(
       'optimized',

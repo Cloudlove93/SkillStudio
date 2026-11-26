@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import AdmZip from 'adm-zip';
+import { addSkillBundleToZip, normalizeSkillBundle } from './skill-bundle.js';
 import type {
   AgentPackageSnapshot,
   PackageSkill,
@@ -188,6 +189,7 @@ function normalizeSkillSnapshot(
     name: String(skill.name || '').trim(),
     description: String(skill.description || '').trim(),
     skillMd: String(skill.skillMd || '').trim(),
+    ...(skill.bundle ? { bundle: normalizeSkillBundle(skill.bundle) } : {}),
   };
 }
 
@@ -792,9 +794,15 @@ export async function exportSkillVersionZip(input: {
     }
 
     const zip = new AdmZip();
-    zip.addFile('SKILL.md', Buffer.from(version.skill.skillMd, 'utf8'));
     const baseName = sanitizeSkillExportBaseName(
       version.skill.dirName || version.skill.name,
+    );
+    const prefix = `${baseName}/`;
+    zip.addFile(`${prefix}SKILL.md`, Buffer.from(version.skill.skillMd, 'utf8'));
+    addSkillBundleToZip(
+      zip,
+      version.skill.bundle ?? { formatVersion: 1, files: [] },
+      prefix,
     );
     return {
       data: zip.toBuffer(),
