@@ -289,7 +289,7 @@ it('opens the fixed SKILL.md snapshot and saves edits as a new version', async (
   expect(container.querySelector('[role="dialog"]')).toBeNull();
   expect(dialog?.textContent).toContain('Skill · v2');
   expect(dialog?.textContent).toContain(
-    '当前只展示此固定版本真实保存的 SKILL.md',
+    '查看此固定版本保存的全部文件',
   );
   await click('编辑 SKILL.md');
   const editor = document.body.querySelector<HTMLTextAreaElement>(

@@ -136,7 +136,7 @@ describe('Skill home workspace', () => {
     );
   });
 
-  it('keeps embedded content actions in the SKILL.md toolbar', async () => {
+  it('places embedded actions on the directory root and keeps only display modes in the SKILL.md toolbar', async () => {
     const onDebug = vi.fn();
     await act(async () => {
       root.render(
@@ -166,10 +166,13 @@ describe('Skill home workspace', () => {
     expect(toolbar?.textContent).toContain('SKILL.md');
     expect(toolbar?.textContent).toContain('预览');
     expect(toolbar?.textContent).toContain('源码');
-    expect(toolbar?.textContent).toContain('编辑');
-    expect(toolbar?.textContent).toContain('调试 Skill');
+    expect(toolbar?.textContent).not.toContain('编辑');
+    expect(toolbar?.textContent).not.toContain('调试 Skill');
+    const directoryRoot = container.querySelector('.skill-content-package-root');
+    expect(directoryRoot?.textContent).toContain('编辑');
+    expect(directoryRoot?.textContent).toContain('调试 Skill');
 
-    const debug = [...(toolbar?.querySelectorAll('button') ?? [])].find((button) =>
+    const debug = [...(directoryRoot?.querySelectorAll('button') ?? [])].find((button) =>
       button.textContent?.includes('调试 Skill'),
     );
     await act(async () => debug?.click());

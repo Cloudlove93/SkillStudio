@@ -4,17 +4,12 @@ import type {
   ManualEditSkillVersionResult,
   SkillVersionDetail,
 } from '@educlaw/shared';
-import {
-  Eye,
-  FileText,
-  FolderOpen,
-  Loader2,
-  PencilLine,
-  Save,
-  X,
-} from 'lucide-react';
+import { Eye, FolderOpen, Loader2, PencilLine, Save, X } from 'lucide-react';
 import { liteApi } from '../../api/lite-api';
 import { SkillMarkdownContent } from '../lite/lite-rendering';
+import { SkillPackageDirectory } from './SkillPackageDirectory';
+import { SkillPackageFilePreview } from './SkillPackageFilePreview';
+import { getSkillPackageEntries } from './skill-package-files';
 
 type Props = {
   token: string;
@@ -26,7 +21,16 @@ type Props = {
   onSaved: (result: ManualEditSkillVersionResult) => Promise<void> | void;
 };
 
-export function SkillVersionContentDialog({
+export function SkillVersionContentDialog(props: Props) {
+  return (
+    <SkillVersionContentSession
+      key={`${props.packageId}:${props.version.skillId}:${props.version.id}`}
+      {...props}
+    />
+  );
+}
+
+function SkillVersionContentSession({
   token,
   packageId,
   version,
@@ -38,15 +42,26 @@ export function SkillVersionContentDialog({
   const original = version.skill.skillMd;
   const [editing, setEditing] = useState(initialEditing);
   const [draft, setDraft] = useState(original);
+  const [selectedPath, setSelectedPath] = useState('SKILL.md');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const saveLock = useRef(false);
   const requestKey = useRef<string | null>(null);
   const dirty = editing && draft !== original;
   const title = version.skill.name || version.skill.dirName;
+  const packageEntries = useMemo(
+    () => getSkillPackageEntries(version.skill),
+    [version.skill],
+  );
+  const selectedFile =
+    packageEntries.find(
+      (entry) => entry.kind === 'file' && entry.path === selectedPath,
+    ) ?? packageEntries[0]!;
+  const isSkillMd = selectedFile.path === 'SKILL.md';
+  const selectedContent = isSkillMd ? draft : (selectedFile.content ?? '');
+  const showSplit = editing || !isSkillMd;
   const canLeave = useCallback(
-    () =>
-      !dirty || window.confirm('尚未保存的修改会丢失，确定离开吗？'),
+    () => !dirty || window.confirm('尚未保存的修改会丢失，确定离开吗？'),
     [dirty],
   );
   const requestClose = useCallback(() => {
@@ -78,7 +93,7 @@ export function SkillVersionContentDialog({
     requestKey.current = null;
   };
   const save = async () => {
-    if (saveLock.current || saving) return;
+    if (saveLock.current || saving || !isSkillMd) return;
     if (!currentPackageVersionId) {
       setError('无法确认当前 Package 版本，请刷新版本列表后重试。');
       return;
@@ -110,18 +125,20 @@ export function SkillVersionContentDialog({
   };
 
   const filePath = useMemo(
-    () => `${version.skill.dirName}/SKILL.md`,
-    [version.skill.dirName],
+    () => `${version.skill.dirName}/${selectedFile.path}`,
+    [version.skill.dirName, selectedFile.path],
   );
 
   return createPortal(
     <div className="skill-content-dialog" role="dialog" aria-modal="true">
-      <section className="skill-content-shell">
+      <section className={`skill-content-shell${error ? ' has-error' : ''}`}>
         <header className="skill-content-head">
           <div>
             <span className="skill-eyebrow">Skill 内容</span>
-            <h3>{title} · v{version.versionNumber}</h3>
-            <p>当前只展示此固定版本真实保存的 SKILL.md。</p>
+            <h3>
+              {title} · v{version.versionNumber}
+            </h3>
+            <p>查看此固定版本保存的全部文件；仅 SKILL.md 支持编辑。</p>
           </div>
           <div className="skill-content-head-actions">
             {editing ? (
@@ -138,9 +155,13 @@ export function SkillVersionContentDialog({
                   type="button"
                   className="skill-primary-button"
                   onClick={() => void save()}
-                  disabled={saving || !dirty}
+                  disabled={saving || !dirty || !isSkillMd}
                 >
-                  {saving ? <Loader2 className="spin" size={15} /> : <Save size={15} />}
+                  {saving ? (
+                    <Loader2 className="spin" size={15} />
+                  ) : (
+                    <Save size={15} />
+                  )}
                   保存为新版本
                 </button>
               </>
@@ -148,7 +169,10 @@ export function SkillVersionContentDialog({
               <button
                 type="button"
                 className="skill-secondary-button"
-                onClick={() => setEditing(true)}
+                onClick={() => {
+                  setSelectedPath('SKILL.md');
+                  setEditing(true);
+                }}
               >
                 <PencilLine size={15} />
                 编辑 SKILL.md
@@ -167,43 +191,76 @@ export function SkillVersionContentDialog({
           </div>
         </header>
 
-        {error ? <div className="skill-content-error" role="alert">{error}</div> : null}
+        {error ? (
+          <div className="skill-content-error" role="alert">
+            {error}
+          </div>
+        ) : null}
 
         <div className={`skill-content-layout ${editing ? 'is-editing' : ''}`}>
           <aside className="skill-content-tree" aria-label="Skill 文件">
-            <div><FolderOpen size={15} /> {version.skill.dirName}</div>
-            <button type="button" className="is-selected" aria-current="page">
-              <FileText size={14} />
-              SKILL.md
-            </button>
-            <small>该版本未保存 references、scripts 或 assets。</small>
+            <div
+              className="skill-content-tree-root"
+              title={version.skill.dirName}
+            >
+              <FolderOpen size={15} aria-hidden="true" />
+              <span>{version.skill.dirName}/</span>
+            </div>
+            <SkillPackageDirectory
+              entries={packageEntries}
+              selectedPath={selectedFile.path}
+              disabled={saving}
+              onSelect={setSelectedPath}
+            />
           </aside>
 
           <main className="skill-content-main">
             <div className="skill-content-filebar">
               <span>{filePath}</span>
-              <span>{editing ? '源码编辑 + 实时预览' : '只读预览'}</span>
+              <span>
+                {showSplit
+                  ? isSkillMd && editing
+                    ? '源码编辑 + 实时预览'
+                    : '只读源码 + 内容预览'
+                  : '只读预览'}
+              </span>
             </div>
-            {editing ? (
+            {showSplit ? (
               <div className="skill-content-editor-grid">
                 <label>
-                  <span>Markdown 源码</span>
+                  <span>
+                    {isSkillMd ? 'Markdown 源码' : '文件源码（只读）'}
+                  </span>
                   <textarea
-                    aria-label="SKILL.md 源码"
-                    value={draft}
+                    key={selectedFile.path}
+                    aria-label={`${selectedFile.path} 源码`}
+                    value={selectedContent}
+                    readOnly={!isSkillMd || !editing}
                     spellCheck={false}
                     disabled={saving}
                     onChange={(event) => {
+                      if (!isSkillMd || !editing) return;
                       setDraft(event.target.value);
                       setError('');
                       requestKey.current = null;
                     }}
                   />
                 </label>
-                <section aria-label="SKILL.md 实时预览">
-                  <h4><Eye size={14} /> 实时预览</h4>
-                  <div className="skill-content-rendered">
-                    <SkillMarkdownContent content={draft} />
+                <section
+                  aria-label={`${selectedFile.path} ${isSkillMd && editing ? '实时预览' : '内容预览'}`}
+                >
+                  <h4>
+                    <Eye size={14} />{' '}
+                    {isSkillMd && editing ? '实时预览' : '内容预览'}
+                  </h4>
+                  <div
+                    key={selectedFile.path}
+                    className="skill-content-rendered"
+                  >
+                    <SkillPackageFilePreview
+                      path={selectedFile.path}
+                      content={selectedContent}
+                    />
                   </div>
                 </section>
               </div>

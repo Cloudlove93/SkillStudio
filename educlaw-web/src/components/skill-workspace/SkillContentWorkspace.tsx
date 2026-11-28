@@ -3,11 +3,22 @@ import type {
   ManualEditSkillVersionResult,
   SkillVersionDetail,
 } from '@educlaw/shared';
-import { Check, Clipboard, Code2, Eye, FileText, PencilLine, Play } from 'lucide-react';
+import {
+  Check,
+  Clipboard,
+  Code2,
+  Eye,
+  FileText,
+  FolderOpen,
+  PencilLine,
+  Play,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { SkillMarkdownContent } from '../lite/lite-rendering';
 import { SkillVersionContentDialog } from './SkillVersionContentDialog';
 import type { SkillDetailSelection } from './SkillDetailWorkspace';
+import { SkillPackageDirectory } from './SkillPackageDirectory';
+import { getSkillPackageEntries } from './skill-package-files';
 
 type Props = {
   token: string;
@@ -50,7 +61,11 @@ export function SkillContentWorkspace({
   };
 
   if (loading) {
-    return <div className="skill-home-status" role="status">正在读取当前版本…</div>;
+    return (
+      <div className="skill-home-status" role="status">
+        正在读取当前版本…
+      </div>
+    );
   }
 
   if (!version) {
@@ -65,54 +80,83 @@ export function SkillContentWorkspace({
 
   const updatedAt = skill.updatedAt || version.createdAt;
   const content = version.skill.skillMd;
+  const packageEntries = getSkillPackageEntries(version.skill);
 
   return (
-    <div className={`skill-content-page skill-view-enter${embedded ? ' is-embedded' : ''}`}>
-      {!embedded ? <header className="skill-content-page-head">
-        <div className="skill-content-page-heading">
-          <p className="skill-content-breadcrumb">
-            <span>我的 Skill</span>
-            <span aria-hidden="true">/</span>
-            <strong>{skill.name}</strong>
-          </p>
-          <div className="skill-content-title-row">
-            <h1>{skill.name}</h1>
-            <span className="skill-current-version-badge">
-              <Check size={13} aria-hidden="true" />
-              当前使用版本 v{version.versionNumber}
-            </span>
+    <div
+      className={`skill-content-page skill-view-enter${embedded ? ' is-embedded' : ''}`}
+    >
+      {!embedded ? (
+        <header className="skill-content-page-head">
+          <div className="skill-content-page-heading">
+            <p className="skill-content-breadcrumb">
+              <span>我的 Skill</span>
+              <span aria-hidden="true">/</span>
+              <strong>{skill.name}</strong>
+            </p>
+            <div className="skill-content-title-row">
+              <h1>{skill.name}</h1>
+              <span className="skill-current-version-badge">
+                <Check size={13} aria-hidden="true" />
+                当前使用版本 v{version.versionNumber}
+              </span>
+            </div>
+            <p className="skill-content-description">
+              {skill.description || '暂无 Skill 描述'}
+            </p>
+            <time dateTime={updatedAt}>
+              最近更新于 {dateFormatter.format(new Date(updatedAt))}
+            </time>
           </div>
-          <p className="skill-content-description">
-            {skill.description || '暂无 Skill 描述'}
-          </p>
-          <time dateTime={updatedAt}>
-            最近更新于 {dateFormatter.format(new Date(updatedAt))}
-          </time>
-        </div>
-        <div className="skill-content-page-actions">
-          <button type="button" className="skill-primary-button" onClick={onDebug}>
-            <Play size={15} aria-hidden="true" />
-            调试 Skill
-          </button>
-          <button
-            type="button"
-            className="skill-secondary-button"
-            onClick={() => setEditing(true)}
-          >
-            <PencilLine size={15} aria-hidden="true" />
-            编辑 SKILL.md
-          </button>
-        </div>
-      </header> : null}
+        </header>
+      ) : null}
 
       <section className="skill-content-document" aria-label="SKILL.md 内容">
-        <header className={`skill-content-document-bar${embedded ? ' is-embedded' : ''}`}>
+        <section
+          className="skill-content-package-directory"
+          aria-label="Skill 文件目录"
+        >
+          <div className="skill-content-package-root">
+            <div className="skill-content-package-name">
+              <FolderOpen size={16} aria-hidden="true" />
+              <strong title={version.skill.dirName}>
+                {version.skill.dirName}/
+              </strong>
+            </div>
+            <div className="skill-content-package-actions">
+              <button
+                type="button"
+                className="skill-secondary-button"
+                onClick={() => setEditing(true)}
+              >
+                <PencilLine size={15} aria-hidden="true" />
+                {embedded ? '编辑' : '编辑 SKILL.md'}
+              </button>
+              <button
+                type="button"
+                className="skill-primary-button"
+                onClick={onDebug}
+              >
+                <Play size={15} aria-hidden="true" />
+                调试 Skill
+              </button>
+            </div>
+          </div>
+          <SkillPackageDirectory entries={packageEntries} />
+        </section>
+        <header
+          className={`skill-content-document-bar${embedded ? ' is-embedded' : ''}`}
+        >
           <div className="skill-content-document-title">
             {embedded ? <FileText size={15} aria-hidden="true" /> : null}
             <strong>SKILL.md</strong>
           </div>
           <div className="skill-content-document-actions">
-            <div className="skill-content-mode-switch" role="group" aria-label="内容显示方式">
+            <div
+              className="skill-content-mode-switch"
+              role="group"
+              aria-label="内容显示方式"
+            >
               <button
                 type="button"
                 className={mode === 'preview' ? 'is-active' : ''}
@@ -132,22 +176,6 @@ export function SkillContentWorkspace({
                 源码
               </button>
             </div>
-            {embedded ? (
-              <>
-                <button
-                  type="button"
-                  className="skill-secondary-button"
-                  onClick={() => setEditing(true)}
-                >
-                  <PencilLine size={15} aria-hidden="true" />
-                  编辑
-                </button>
-                <button type="button" className="skill-primary-button" onClick={onDebug}>
-                  <Play size={15} aria-hidden="true" />
-                  调试 Skill
-                </button>
-              </>
-            ) : null}
           </div>
         </header>
         {mode === 'preview' ? (
@@ -169,13 +197,16 @@ export function SkillContentWorkspace({
               <Clipboard size={14} aria-hidden="true" />
               复制源码
             </button>
-            <pre className="skill-content-source"><code>{content}</code></pre>
+            <pre className="skill-content-source">
+              <code>{content}</code>
+            </pre>
           </div>
         )}
       </section>
 
       {editing ? (
         <SkillVersionContentDialog
+          key={`${version.skillId}:${version.id}`}
           token={token}
           packageId={packageId}
           version={version}
@@ -190,5 +221,9 @@ export function SkillContentWorkspace({
 }
 
 function BookEmptyState() {
-  return <span className="skill-home-empty-mark" aria-hidden="true">SKILL.md</span>;
+  return (
+    <span className="skill-home-empty-mark" aria-hidden="true">
+      SKILL.md
+    </span>
+  );
 }

@@ -1813,7 +1813,7 @@
 
 .skill-content-shell {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   width: min(1180px, calc(100vw - 96px));
   height: min(820px, calc(100dvh - 96px));
   overflow: hidden;
@@ -1821,6 +1821,10 @@
   border-radius: 8px;
   background: var(--workspace-surface, #ffffff);
   box-shadow: 0 24px 70px rgb(15 23 42 / 24%);
+}
+
+.skill-content-shell.has-error {
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 
 .skill-content-head {
@@ -1883,6 +1887,7 @@
 .skill-content-tree button { padding-left: 28px; cursor: pointer; }
 .skill-content-tree button.is-selected { background: color-mix(in srgb, var(--workspace-primary) 12%, transparent); color: var(--workspace-primary); font-weight: 600; }
 .skill-content-tree small { display: block; margin: 14px 8px 0; color: var(--workspace-muted); font-size: 11px; line-height: 1.55; }
+.skill-content-tree .skill-package-directory-entry { font-size: 12px; }
 
 .skill-content-main {
   display: grid;

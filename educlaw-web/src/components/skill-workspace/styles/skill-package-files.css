@@ -1,0 +1,137 @@
+.skill-content-package-directory {
+  border-top: 1px solid var(--workspace-border);
+  padding: 10px 2px 14px;
+}
+
+.skill-content-package-root {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 42px;
+  margin-bottom: 4px;
+}
+
+.skill-content-package-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--workspace-ink);
+  font:
+    600 13px/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+
+.skill-content-package-name > svg,
+.skill-package-directory-entry > svg,
+.skill-content-tree-root > svg {
+  flex: none;
+  color: var(--workspace-muted);
+}
+
+.skill-content-package-name strong,
+.skill-package-directory-entry > span,
+.skill-content-tree-root > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-content-package-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.skill-content-package-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  white-space: nowrap;
+}
+
+.skill-package-directory-list {
+  display: block;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.skill-package-directory-list > li {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.skill-package-directory-entry {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 4px 8px;
+  color: var(--workspace-ink);
+  font:
+    12px/1.6 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  text-align: start;
+}
+
+button.skill-package-directory-entry {
+  cursor: pointer;
+}
+
+button.skill-package-directory-entry:hover,
+button.skill-package-directory-entry:focus-visible {
+  background: var(--workspace-primary-soft);
+}
+
+button.skill-package-directory-entry.is-selected {
+  background: color-mix(in srgb, var(--workspace-primary) 12%, transparent);
+  color: var(--workspace-primary);
+  font-weight: 600;
+}
+
+button.skill-package-directory-entry.is-selected > svg {
+  color: inherit;
+}
+
+.skill-package-file-text {
+  margin: 0;
+  color: var(--workspace-ink);
+  font:
+    13px/1.7 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.skill-package-empty-file {
+  color: var(--workspace-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .skill-content-package-root {
+    flex-wrap: wrap;
+  }
+
+  .skill-content-package-actions {
+    margin-left: auto;
+  }
+}
