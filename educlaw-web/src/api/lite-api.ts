@@ -37,6 +37,9 @@ import type {
   RollbackSkillVersionPayload,
   SkillAction,
   SkillVersionDetail,
+  SkillBundle,
+  SkillFileChange,
+  SkillFileDiff,
   SkillVersionListResult,
   UserSummary,
 } from '@educlaw/shared';
@@ -66,6 +69,10 @@ export interface AdoptedChange {
   original: string;
   modified: string;
   reason: string;
+  fileChanges?: SkillFileChange[];
+  baseContentHash?: string;
+  bundle?: SkillBundle;
+  files?: SkillFileDiff[];
 }
 
 export interface ChatOptimizeResult {
@@ -1694,7 +1701,8 @@ export const liteApi = {
         body: JSON.stringify({
           sessionId,
           messages,
-          adoptedChanges,
+          adoptedChanges: sessionId && adoptedChanges.some((change) => change.fileChanges) ? [] : adoptedChanges,
+          useSessionDraft: Boolean(sessionId && adoptedChanges.some((change) => change.fileChanges)),
           model,
           targetSkillDirName,
         }),
@@ -1715,7 +1723,7 @@ export const liteApi = {
       {
         method: 'POST',
         signal,
-        body: JSON.stringify({ sessionId, changes, note, targetSkillDirName }),
+        body: JSON.stringify({ sessionId, changes: sessionId && changes.some((change) => change.fileChanges) ? [] : changes, useSessionDraft: Boolean(sessionId && changes.some((change) => change.fileChanges)), note, targetSkillDirName }),
       },
       token,
     ),

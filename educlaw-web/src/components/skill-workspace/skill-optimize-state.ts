@@ -1,4 +1,7 @@
-import type { AdoptedChange, InteractiveOptimizationMessage } from '../../api/lite-api';
+import type {
+  AdoptedChange,
+  InteractiveOptimizationMessage,
+} from '../../api/lite-api';
 
 export type SkillOptimizeState = {
   draft: string;
@@ -15,7 +18,7 @@ export type SkillOptimizeEvent =
   | { type: 'draft'; value: string }
   | { type: 'initialize'; content: string }
   | { type: 'submit'; content: string }
-  | { type: 'reply'; content: string; adoptions: AdoptedChange[] }
+  | { type: 'reply'; content: string; adoptions: AdoptedChange[]; allChanges?: AdoptedChange[] }
   | { type: 'saving' }
   | { type: 'saved'; versionNumber: number }
   | { type: 'error'; message: string };
@@ -46,7 +49,8 @@ export function resolveSkillOptimizeReply(
     (change) =>
       change.target === 'skill' &&
       change.modified.trim().length > 0 &&
-      change.modified.trim() !== change.original.trim(),
+      (change.modified.trim() !== change.original.trim() ||
+        Boolean(change.files?.length)),
   );
   if (hasValidDraft) return ADOPTION_SUCCESS_REPLY;
 
@@ -84,7 +88,7 @@ export function skillOptimizeReducer(
       messages: content
         ? [...state.messages, { role: 'assistant', content }]
         : state.messages,
-      changes: [...state.changes, ...event.adoptions],
+      changes: event.allChanges ?? [...state.changes, ...event.adoptions],
       busy: false,
       error: null,
     };

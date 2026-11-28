@@ -347,13 +347,14 @@ async function createChatResponseMessages(
   model?: string,
   temperature?: number,
   stream = false,
+  options: Pick<ChatRequestInput, 'maxTokens' | 'hidePromptContentInLogs' | 'signal'> = {},
 ): Promise<Response> {
   if (!config.llmApiKey) {
     throw new Error('LLM_API_KEY is not configured');
   }
 
   const resolvedModel = model || config.llmModel;
-  logLlmRequestStart('messages', messages, resolvedModel, stream);
+  logLlmRequestStart('messages', messages, resolvedModel, stream, options.maxTokens, options.hidePromptContentInLogs);
 
   const response = await fetchWithNetworkRetry(
     `${config.llmBaseUrl}/chat/completions`,
@@ -364,9 +365,9 @@ async function createChatResponseMessages(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(
-        buildChatCompletionBody(resolvedModel, messages, stream, temperature),
+        buildChatCompletionBody(resolvedModel, messages, stream, temperature, options.maxTokens),
       ),
-      signal: createAbortSignal(config.llmTimeoutMs),
+      signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(config.llmTimeoutMs)]) : createAbortSignal(config.llmTimeoutMs),
     },
     { kind: 'messages', model: resolvedModel, stream },
   );
@@ -527,10 +528,10 @@ export async function* streamText(input: ChatRequestInput): AsyncGenerator<strin
   }
 }
 
-export async function generateChat(messages: ChatMessage[], model?: string, temperature?: number): Promise<string> {
-  const response = await createChatResponseMessages(messages, model, temperature, false);
+export async function generateChat(messages: ChatMessage[], model?: string, temperature?: number, options: Pick<ChatRequestInput, 'maxTokens' | 'hidePromptContentInLogs' | 'signal'> = {}): Promise<string> {
+  const response = await createChatResponseMessages(messages, model, temperature, false, options);
   const text = await readChatText(response, model || config.llmModel);
-  logLlmTextResult("messages", model || config.llmModel, text);
+  logLlmTextResult("messages", model || config.llmModel, text, options.hidePromptContentInLogs);
   return text;
 }
 

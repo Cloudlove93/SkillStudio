@@ -30,7 +30,8 @@ const REUSABILITY_LABELS: Record<AnswerOptimizationReusability, string> = {
 
 const PATCH_SECTION_LABELS: Record<AnswerOptimizationPatch['section'], string> =
   {
-    Instructions: '指令',
+    Files: '文件内容',
+  Instructions: '指令',
     Workflow: '工作流程',
     'Output Format': '输出格式',
     Examples: '示例',

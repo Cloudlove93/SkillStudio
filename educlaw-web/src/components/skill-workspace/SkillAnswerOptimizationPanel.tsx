@@ -1,3 +1,4 @@
+import { SkillFileChanges } from './SkillFileChanges';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowUp, Check, ChevronDown, ChevronUp, FileText, GitCompare, Loader2, Play, Sparkles } from 'lucide-react';
 import { ANSWER_OPTIMIZATION_SUGGESTION_FALLBACKS } from '@educlaw/shared';
@@ -497,12 +498,13 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
               <div className="skill-answer-optimization-status-content">
                 {statusTab === 'changes' ? (
                   <div className="skill-answer-optimization-review-list">
+                    <SkillFileChanges files={detail?.diff?.files ?? []} />
                     {detail?.baseVersionId !== detail?.evidenceVersionId && (
                       <p className="skill-answer-optimization-rebase-note">
                         <GitCompare size={13} />已保留当前 Skill 的修改，并应用本次改进。
                       </p>
                     )}
-                    {reviewItems.length > 0 ? reviewItems.map((item, index) => (
+                    {detail?.diff?.files?.length ? null : reviewItems.length > 0 ? reviewItems.map((item, index) => (
                       <details className="skill-answer-optimization-review-item" key={item.id} open={index === 0}>
                         <summary>
                           <span className="skill-answer-optimization-review-number">{index + 1}</span>
@@ -524,7 +526,8 @@ export function SkillAnswerOptimizationPanel({ token, selection, onSaved, onReru
                   </div>
                 ) : statusTab === 'preview' ? (
                   <div className="skill-answer-optimization-full-preview">
-                    <div className="skill-answer-optimization-preview-title"><FileText size={14} /><span>修改后的完整 Skill</span></div>
+                    <div className="skill-answer-optimization-preview-title"><FileText size={14} /><span>修改后的 SKILL.md</span></div>
+                    <SkillFileChanges files={detail?.diff?.files ?? []} />
                     {detail.draft?.previewContent
                       ? <MarkdownContent content={detail.draft.previewContent} />
                       : <p className="skill-context-muted">完整预览正在准备中…</p>}

@@ -11,6 +11,7 @@ async function loadService() {
   vi.resetModules();
   vi.doMock("./package-service.js", () => ({
     getPackage: getPackageMock,
+    validatePackageSkillMd: () => [],
     getPackageWithVersionId: async (...args:unknown[]) => ({package:await getPackageMock(...args),versionId:10}),
     applyOptimizedSnapshot: applyOptimizedSnapshotMock,
     listVersions: listVersionsMock,
@@ -49,6 +50,36 @@ afterEach(() => {
 });
 
 describe("interactive-optimization-service", () => {
+  it("optimizes supporting files across turns and rejects a stale base before saving", async () => {
+    const skill = { id: 's', dirName: 'feedback', name: '反馈', description: '课堂反馈', skillMd: '---\nname: feedback\ndescription: 课堂反馈\n---\n# 课堂反馈\n\n## Instructions\n按事实反馈。', bundle: { formatVersion: 1 as const, files: [{ path: 'assets/table.md', purpose: '模板', content: '原始模板' }, { path: 'references/source.md', purpose: '依据', content: '原始依据' }] } };
+    const pkg = { snapshot: { name: '反馈', description: '', versionLabel: 'v1', agentMd: '# Agent', rubricMd: '', skills: [skill] } };
+    getPackageMock.mockResolvedValue(pkg);
+    generateChatMock.mockResolvedValueOnce(JSON.stringify({ reply: '已增加证据栏。', fileChanges: [{ path: 'assets/table.md', operation: 'update', reason: '增加证据', content: '观察｜证据' }] }));
+    const { chatOptimize, applyInteractiveChanges } = await loadService();
+    const first = await chatOptimize('user', '1', { messages: [{ role: 'user', content: '模板增加证据栏' }], adoptedChanges: [], targetSkillDirName: 'feedback' });
+    expect(first.newAdoptions[0]?.modified).toBe(skill.skillMd);
+    expect(first.newAdoptions[0]?.files?.[0]?.path).toBe('assets/table.md');
+    generateChatMock.mockResolvedValueOnce(JSON.stringify({ reply: '已补充建议栏。', fileChanges: [{ path: 'assets/table.md', operation: 'update', reason: '补充建议', content: '观察｜证据｜建议' }] }));
+    const second = await chatOptimize('user', '1', { messages: [{ role: 'user', content: '再加建议栏' }], adoptedChanges: first.newAdoptions, targetSkillDirName: 'feedback' });
+    listVersionsMock.mockResolvedValue([{ id: 11, versionNumber: 2 }]);
+    await applyInteractiveChanges('user', '1', [...first.newAdoptions, ...second.newAdoptions], undefined, undefined, undefined, 'feedback');
+    expect(applyOptimizedSnapshotMock.mock.calls[0]![2].skills[0].bundle.files.find((file: {path:string}) => file.path === 'assets/table.md').content).toBe('观察｜证据｜建议');
+    expect(skill.bundle.files[0]?.content).toBe('原始模板');
+    getPackageMock.mockResolvedValue({ ...pkg, snapshot: { ...pkg.snapshot, skills: [{ ...skill, skillMd: skill.skillMd + '\n另一处修改' }] } });
+    await expect(applyInteractiveChanges('user', '1', first.newAdoptions, undefined, undefined, undefined, 'feedback')).rejects.toThrow('旧草稿不会覆盖');
+    expect(applyOptimizedSnapshotMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("replays saved sessions without creating duplicate versions and rejects divergent retries", async () => {
+    const change = { id: 'c', target: 'skill' as const, targetId: 'feedback', original: '# Skill', modified: '# Skill\n更新', reason: '更新' };
+    getPackageMock.mockResolvedValue({ snapshot: { skills: [] } });
+    queryMock.mockResolvedValue({ rows: [{ id: 7, user_id: 'user', package_id: 1, thread_id: 2, target_skill_dir_name: 'feedback', status: 'saved', messages_json: [], issues_json: [], adopted_json: [change], summary: '', version_id: 11, version_number: 2, created_at: '', updated_at: '' }] });
+    const { applyInteractiveChanges } = await loadService();
+    await expect(applyInteractiveChanges('user', '1', [], undefined, undefined, '7', 'feedback', true)).resolves.toEqual({ versionId: 11, versionNumber: 2 });
+    expect(applyOptimizedSnapshotMock).not.toHaveBeenCalled();
+    await expect(applyInteractiveChanges('user', '1', [{ ...change, modified: '# Other' }], undefined, undefined, '7', 'feedback')).rejects.toThrow('已经保存');
+  });
+
   it("rejects diagnosis before model work when rubric is missing", async () => {
     getPackageMock.mockResolvedValue({
       name: "No Rubric Agent",
@@ -140,6 +171,7 @@ describe("interactive-optimization-service", () => {
     expect(result.newAdoptions[0]).toMatchObject({
       target: "skill",
       targetId: "lesson-plan",
+      files: [{ path: 'SKILL.md', operation: 'update', before: expect.stringContaining('Old lesson workflow'), after: expect.stringContaining('New lesson workflow') }],
     });
     expect(result.reply).toBe("Updated the selected Skill.");
     expect(generateChatMock.mock.calls[0]?.[0]?.[0]?.content).toContain("lesson-plan");

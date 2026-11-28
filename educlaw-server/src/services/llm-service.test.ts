@@ -9,6 +9,18 @@ const baseConfig = {
   llmBaselineModel: "baseline-model",
 };
 
+it('bounds package chat output and hides file contents from logs without changing default chat calls', async () => {
+  const fetchMock = vi.fn(async () => mockChatResponse('PRIVATE_FILE_CONTENT'));
+  vi.stubGlobal('fetch', fetchMock);
+  const { service, logger } = await loadServiceWithLogger();
+  await service.generateChat([{ role: 'user', content: 'PRIVATE_FILE_INPUT' }], undefined, 0.2, { maxTokens: 10000, hidePromptContentInLogs: true, signal: AbortSignal.timeout(1000) });
+  expect(JSON.parse(fetchMock.mock.calls[0]![1].body).max_tokens).toBe(10000);
+  expect(JSON.stringify(logger.info.mock.calls)).not.toContain('PRIVATE_FILE_CONTENT');
+  expect(JSON.stringify(logger.info.mock.calls)).not.toContain('PRIVATE_FILE_INPUT');
+  await service.generateChat([{ role: 'user', content: 'ordinary question' }]);
+  expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).not.toHaveProperty('max_tokens');
+});
+
 it('disables Qwen 3.5 reasoning on the verified SII chat template for text and image JSON', async () => {
   const fetchMock = vi
     .fn()

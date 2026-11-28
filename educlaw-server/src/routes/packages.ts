@@ -511,6 +511,7 @@ router.post(
           adoptedChanges: Array.isArray(req.body?.adoptedChanges)
             ? req.body.adoptedChanges
             : [],
+          useSessionDraft: req.body?.useSessionDraft === true,
           targetSkillDirName:
             typeof req.body?.targetSkillDirName === 'string'
               ? req.body.targetSkillDirName
@@ -546,6 +547,7 @@ router.post(
         typeof req.body?.targetSkillDirName === 'string'
           ? req.body.targetSkillDirName
           : undefined,
+        req.body?.useSessionDraft === true,
       );
       res.json(result);
     } catch (error) {

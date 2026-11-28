@@ -1,4 +1,6 @@
-import type { PackageSkill } from "@educlaw/shared";
+import type { PackageSkill, SkillBundle, SkillFileChange, SkillFileDiff } from "@educlaw/shared";
+import { parseSkillFileChanges } from './skill-file-optimization.js';
+import { normalizeSkillBundle } from './skill-bundle.js';
 
 export const ANSWER_SKILL_OPTIMIZATION_STATUSES = [
   "processing",
@@ -23,6 +25,7 @@ export type AnswerOptimizationReusability =
   (typeof ANSWER_OPTIMIZATION_REUSABILITY_VALUES)[number];
 
 export const ANSWER_SKILL_PATCH_SECTIONS = [
+  "Files",
   "Instructions",
   "Workflow",
   "Output Format",
@@ -75,11 +78,13 @@ export interface AnswerSkillPatch {
   operation: AnswerSkillPatchOperation;
   reason: string;
   proposedContent: string;
+  fileChanges?: SkillFileChange[];
 }
 
 export interface AnswerOptimizationDraft {
   skillId: string;
   skillMd: string;
+  bundle?: SkillBundle;
   validation: {
     valid: boolean;
     errors: string[];
@@ -89,6 +94,7 @@ export interface AnswerOptimizationDraft {
 export interface AnswerOptimizationDiff {
   before: string;
   after: string;
+  files?: SkillFileDiff[];
 }
 
 export interface AnswerOptimizationTestSample {
@@ -500,7 +506,7 @@ function parsePatch(value: unknown): AnswerSkillPatch | null {
   const object = asObject(value, "patch");
   assertOnlyKeys(
     object,
-    ["section", "operation", "reason", "proposedContent"],
+    ["section", "operation", "reason", "proposedContent", "fileChanges"],
     "patch",
   );
   if (!isOneOf(object.section, ANSWER_SKILL_PATCH_SECTIONS)) {
@@ -509,11 +515,16 @@ function parsePatch(value: unknown): AnswerSkillPatch | null {
   if (!isOneOf(object.operation, ANSWER_SKILL_PATCH_OPERATIONS)) {
     throw new AnswerSkillOptimizationContractError("patch.operation is invalid");
   }
+  let fileChanges: SkillFileChange[] | undefined;
+  try { if (object.fileChanges !== undefined) fileChanges = parseSkillFileChanges(object.fileChanges); }
+  catch (error) { throw new AnswerSkillOptimizationContractError(error instanceof Error ? error.message : 'Invalid file changes'); }
+  if (object.section === 'Files' && (!fileChanges?.length || object.operation !== 'replace' || object.proposedContent !== '')) throw new AnswerSkillOptimizationContractError('Files patch requires fileChanges, replace and empty proposedContent');
   return {
     section: object.section,
     operation: object.operation,
     reason: asBoundedString(object.reason, "patch.reason", 1000),
-    proposedContent: asBoundedString(
+    ...(fileChanges ? { fileChanges } : {}),
+    proposedContent: object.section === 'Files' ? '' : asBoundedString(
       object.proposedContent,
       "patch.proposedContent",
       12000,
@@ -561,7 +572,7 @@ function parseStoredTarget(value: unknown): AnswerOptimizationTargetSkill | null
 function parseDraft(value: unknown): AnswerOptimizationDraft | null {
   if (value === null) return null;
   const object = asObject(value, "draft");
-  assertOnlyKeys(object, ["skillId", "skillMd", "validation"], "draft");
+  assertOnlyKeys(object, ["skillId", "skillMd", "validation", "bundle"], "draft");
   const validation = asObject(object.validation, "draft.validation");
   assertOnlyKeys(validation, ["valid", "errors"], "draft.validation");
   if (typeof validation.valid !== "boolean") {
@@ -572,6 +583,7 @@ function parseDraft(value: unknown): AnswerOptimizationDraft | null {
   return {
     skillId: asBoundedString(object.skillId, "draft.skillId", 128),
     skillMd: asBoundedString(object.skillMd, "draft.skillMd", 100000),
+    ...(object.bundle !== undefined ? { bundle: normalizeSkillBundle(object.bundle) } : {}),
     validation: {
       valid: validation.valid,
       errors: asStringArray(
@@ -587,10 +599,21 @@ function parseDraft(value: unknown): AnswerOptimizationDraft | null {
 function parseDiff(value: unknown): AnswerOptimizationDiff | null {
   if (value === null) return null;
   const object = asObject(value, "diff");
-  assertOnlyKeys(object, ["before", "after"], "diff");
+  assertOnlyKeys(object, ["before", "after", "files"], "diff");
+  let files: SkillFileDiff[] | undefined;
+  if (object.files !== undefined) {
+    if (!Array.isArray(object.files) || object.files.length > 13) throw new AnswerSkillOptimizationContractError('Invalid file diff');
+    files = object.files.map((value) => {
+      const file = asObject(value, 'diff.files');
+      if (typeof file.before !== 'string' || typeof file.after !== 'string' || file.before.length > 100000 || file.after.length > 100000) throw new AnswerSkillOptimizationContractError('Invalid file diff contents');
+      const [change] = parseSkillFileChanges([{ path: file.path, operation: file.operation, reason: file.reason, ...(file.operation === 'delete' ? {} : { content: file.after }) }]);
+      return { path: change!.path, operation: change!.operation, reason: change!.reason, before: file.before, after: file.after };
+    });
+  }
   return {
     before: typeof object.before === "string" ? object.before : "",
-    after: asBoundedString(object.after, "diff.after", 20000),
+    after: files ? String(object.after ?? '') : asBoundedString(object.after, "diff.after", 20000),
+    ...(files ? { files } : {}),
   };
 }
 

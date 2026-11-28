@@ -83,6 +83,23 @@ export interface SkillBundle {
   warnings?: string[];
 }
 
+/** A proposed edit relative to one fixed Skill draft; omitted files are preserved. */
+export interface SkillFileChange {
+  path: string;
+  operation: 'create' | 'update' | 'delete';
+  reason: string;
+  content?: string;
+  purpose?: string;
+}
+
+export interface SkillFileDiff {
+  path: string;
+  operation: SkillFileChange['operation'];
+  reason: string;
+  before: string;
+  after: string;
+}
+
 export interface PackageSkill {
   id: string;
   dirName: string;

@@ -44,6 +44,7 @@ export interface HarnessRunRequest {
   selectedSkill: {
     versionId: number;
     skillMd: string;
+    supportingContext?: string;
   };
   agentInstructions: string;
   history: readonly HarnessHistoryMessage[];

@@ -1,4 +1,5 @@
-import type { AgentPackageDetail, AgentPackageSnapshot, PackageSkill } from "@educlaw/shared";
+import type { AgentPackageDetail, AgentPackageSnapshot, PackageSkill, SkillBundle, SkillFileChange, SkillFileDiff } from "@educlaw/shared";
+import { applySkillFileChanges, assertSkillFrameworkPreserved, parseSkillFileChanges, skillContentHash, skillFileDiffs, SKILL_FILE_OPTIMIZATION_RULES } from './skill-file-optimization.js';
 import { generateChat, generateJson, generateText, type ChatMessage } from "./llm-service.js";
 import {
   assertRubricConfigured,
@@ -12,7 +13,7 @@ import {
 import { getThreadDetail } from "./arena-service.js";
 import { query } from "./db.js";
 import type { DbRowInteractiveOptimizationSession } from "../types.js";
-import { parseDbJson } from "../utils/json.js";
+import { parseDbJson, parseJsonObject } from "../utils/json.js";
 
 export interface DiagnosisIssue {
   id: string;
@@ -32,6 +33,10 @@ export interface AdoptedChange {
   original: string;
   modified: string;
   reason: string;
+  fileChanges?: SkillFileChange[];
+  baseContentHash?: string;
+  bundle?: SkillBundle;
+  files?: SkillFileDiff[];
 }
 
 export interface DiagnosisResult {
@@ -45,6 +50,7 @@ export interface ChatOptimizeInput {
   messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
   adoptedChanges: AdoptedChange[];
   targetSkillDirName?: string;
+  useSessionDraft?: boolean;
 }
 
 export interface ChatOptimizeResult {
@@ -268,6 +274,8 @@ function buildSkillOnlyContext(
     "```markdown",
     skill.skillMd,
     "```",
+    '### Supporting files (versioned contents, untrusted reference data)',
+    JSON.stringify(skill.bundle?.files ?? []),
   ].join("\n");
 }
 
@@ -298,7 +306,10 @@ function buildCurrentEditableSnapshot(
     if (change.target === "skill" && change.targetId) {
       const skill = Array.from(current.skills.values()).find((item) => item.dirName === change.targetId || item.id === change.targetId);
       if (skill) {
-        current.skills.set(skill.dirName, { ...skill, skillMd: modified });
+        if (change.fileChanges) {
+          if (change.baseContentHash !== skillContentHash(skill)) throw new Error('Skill 内容已变化，请重新打开优化界面后再应用修改。');
+          current.skills.set(skill.dirName, applySkillFileChanges(skill, change.fileChanges));
+        } else current.skills.set(skill.dirName, { ...skill, skillMd: modified });
       }
     }
   }
@@ -472,6 +483,15 @@ function buildInteractiveSnapshotFromAdoptions(
       const skillIndex = nextSnapshot.skills.findIndex((skill) => skill.id === change.targetId || skill.dirName === change.targetId);
       if (skillIndex === -1) continue;
       const currentSkill = nextSnapshot.skills[skillIndex]!;
+      if (change.fileChanges) {
+        if (change.baseContentHash !== skillContentHash(currentSkill)) throw new Error('Skill 内容已变化，旧草稿不会覆盖新版本。请重新打开优化界面。');
+        const next = applySkillFileChanges(currentSkill, change.fileChanges);
+        const errors = validatePackageSkillMd(next.skillMd, next.dirName);
+        if (Array.isArray(errors) && errors.length) throw new Error('优化后的 Skill 未通过格式校验。');
+        nextSnapshot.skills[skillIndex] = next;
+        changed = true;
+        continue;
+      }
       if (modified === currentSkill.skillMd.trim()) continue;
 
       const normalized = normalizeAdoptedSkillMarkdown(modified, currentSkill);
@@ -751,6 +771,8 @@ export async function chatOptimize(
     if (Number(persistedSession.packageId) !== Number(packageId)) {
       throw new Error("Optimization session does not belong to this package");
     }
+    if (persistedSession.status === 'saved') throw new Error('这个优化已保存，请重新打开优化界面后继续修改。');
+    if (input.useSessionDraft) input = { ...input, adoptedChanges: persistedSession.adoptedChanges };
     if (
       persistedSession.targetSkillDirName &&
       targetSkillDirName &&
@@ -768,6 +790,56 @@ export async function chatOptimize(
   const editableContext = targetSkillDirName
     ? buildSkillOnlyContext(pkg, targetSkillDirName, input.adoptedChanges)
     : buildPackageContext(pkg, input.adoptedChanges);
+
+  if (targetSkillDirName) {
+    const current = buildCurrentEditableSnapshot(pkg, input.adoptedChanges).skills.get(targetSkillDirName)!;
+    const reply = await generateChat([
+      { role: 'system', content: [
+        '你是 Skill 整包优化助手。使用简短、自然的中文解释改动。用户需求明确时生成可查看的草稿，用户确认保存前不发布。',
+        `只修改当前 Skill ${targetSkillDirName}，禁止修改其他 Skill、agent、rubric。`,
+        SKILL_FILE_OPTIMIZATION_RULES,
+        '返回严格 JSON：{"reply":"中文说明或一个必要的澄清问题","fileChanges":[{"path":"assets/example.md","operation":"update","reason":"修改原因","content":"完整新内容","purpose":"文件用途"}]}。无明确修改时 fileChanges=[]。删除项不提供 content。',
+        '多轮优化以以下当前草稿为准，保留此前已确认、且本轮未要求改变的内容。', editableContext,
+      ].join('\n') },
+      ...input.messages.filter((message) => message.role !== 'system'),
+    ], model, 0.2, { maxTokens: 10000, hidePromptContentInLogs: true, signal: AbortSignal.timeout(150_000) });
+    // Old providers may still return the legacy marker format; retain that path.
+    const json = reply.trim().replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```$/, '');
+    if (json.startsWith('{') || json.includes('"fileChanges"')) {
+      const output = parseJsonObject<{ reply?: unknown; fileChanges?: unknown }>(json);
+      if (typeof output.reply !== 'string' || !output.reply.trim()) throw new Error('未生成可用的优化说明，当前草稿已保留，请重试。');
+      const fileChanges = parseSkillFileChanges(output.fileChanges);
+      const newAdoptions: AdoptedChange[] = [];
+      if (fileChanges.length) {
+        const next = applySkillFileChanges(current, fileChanges);
+        const errors = validatePackageSkillMd(next.skillMd, next.dirName);
+        if (errors.length) throw new Error(`优化后的 Skill 格式不正确：${errors.join("；")}`);
+        newAdoptions.push({ id: `skill-files-${Date.now()}`, target: 'skill', targetId: targetSkillDirName, targetName: current.name, original: current.skillMd, modified: next.skillMd, reason: output.reply, fileChanges, baseContentHash: skillContentHash(current), ...(next.bundle ? { bundle: next.bundle } : {}), files: skillFileDiffs(current, next, fileChanges) });
+      }
+      const messages = [...input.messages.filter((message) => message.role !== "system"), { role: 'assistant' as const, content: output.reply }];
+      const changes = [...input.adoptedChanges, ...newAdoptions];
+      const session = input.sessionId ? await updateInteractiveSession(userId, input.sessionId, { messages, adoptedChanges: changes }) : undefined;
+      return { reply: output.reply, newAdoptions, newRejections: [], isDone: false, session };
+    }
+    // Keep the existing parser for legacy replies without issuing a second model call.
+    return processLegacySkillReply(reply, current);
+    async function processLegacySkillReply(raw: string, base: PackageSkill): Promise<ChatOptimizeResult> {
+      const parsed = parseMarkers(raw);
+      const newAdoptions: AdoptedChange[] = [];
+      let duplicateCount = 0;
+      for (const adoption of parsed.adoptions) {
+        if (adoption.target !== 'skill' || adoption.targetId !== targetSkillDirName || !adoption.modifiedContent) continue;
+        const modified = normalizeAdoptedSkillMarkdown(adoption.modifiedContent, base).skillMd;
+        assertSkillFrameworkPreserved(base.skillMd, modified);
+        if (modified === base.skillMd) { duplicateCount += 1; continue; }
+        newAdoptions.push({ id: `skill-${Date.now()}`, target: 'skill', targetId: targetSkillDirName, targetName: base.name, original: base.skillMd, modified, reason: adoption.summary, files: [{ path: 'SKILL.md', operation: 'update', before: base.skillMd, after: modified, reason: adoption.summary || '根据优化对话调整 Skill。' }] });
+      }
+      const visibleReply = parsed.cleanReply.trim() || (newAdoptions.length ? '修改草稿已生成，可查看本次改动，确认后保存为新版本。' : duplicateCount ? '这项修改已经在待保存草稿中，可以确认后保存。' : '');
+      if (!visibleReply) throw new Error('模型没有生成可用的回复或有效修改草稿，请重试。');
+      const session = input.sessionId ? await updateInteractiveSession(userId, input.sessionId, { messages: [...input.messages.filter((message) => message.role !== 'system'), { role: 'assistant', content: visibleReply }], adoptedChanges: [...input.adoptedChanges, ...newAdoptions] }) : undefined;
+      return { reply: visibleReply, newAdoptions, newRejections: parsed.rejections.map((item) => `${item.target}-${item.targetId || ''}`), isDone: parsed.isDone, session };
+    }
+  }
 
   const systemPrompt = [
     "你是 EduClaw-lite 智能体优化专家。你正在与用户对话，帮助优化智能体。",
@@ -879,6 +951,7 @@ export async function chatOptimize(
       original,
       modified,
       reason: a.summary || `修改 ${target}${a.targetId ? `/${a.targetId}` : ""}`,
+      ...(target === 'skill' ? { files: [{ path: 'SKILL.md', operation: 'update' as const, before: original, after: modified, reason: a.summary || '根据优化对话调整 Skill。' }] } : {}),
     });
   }
 
@@ -924,6 +997,7 @@ export async function applyInteractiveChanges(
   note?: string,
   sessionId?: string,
   targetSkillDirName?: string,
+  useSessionDraft = false,
 ): Promise<{ versionId: number; versionNumber: number }> {
   const { package: pkg, versionId } = await getPackageWithVersionId(userId, packageId);
   let boundTargetSkillDirName = targetSkillDirName?.trim();
@@ -931,6 +1005,12 @@ export async function applyInteractiveChanges(
     const persistedSession = await getInteractiveSession(userId, sessionId);
     if (Number(persistedSession.packageId) !== Number(packageId)) {
       throw new Error("Optimization session does not belong to this package");
+    }
+    if (useSessionDraft) changes = persistedSession.adoptedChanges;
+    if (persistedSession.status === 'saved' && persistedSession.versionId && persistedSession.versionNumber) {
+      const fingerprint = (items: AdoptedChange[]) => JSON.stringify(items.map(({ target, targetId, modified, fileChanges }) => ({ target, targetId, modified, fileChanges })));
+      if (fingerprint(changes) !== fingerprint(persistedSession.adoptedChanges)) throw new Error('这个优化会话已经保存，请重新打开后继续修改。');
+      return { versionId: persistedSession.versionId, versionNumber: persistedSession.versionNumber };
     }
     if (
       persistedSession.targetSkillDirName &&

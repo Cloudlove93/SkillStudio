@@ -15,6 +15,7 @@ import {
 import {
   buildOptimizationRecords,
   getOptimizationDiffChunks,
+  getOptimizationFileChanges,
   SkillGenerationHistoryPanel,
 } from './SkillGenerationHistoryPanel';
 
@@ -285,6 +286,205 @@ describe('SkillGenerationHistoryPanel', () => {
     );
   });
 
+  it('shows a file-change list for legacy conversation history without base-version links or file metadata', async () => {
+    const version = {
+      id: '83',
+      skillId: '11',
+      packageId: '7',
+      createdInPackageVersionId: '76',
+      versionNumber: 4,
+      source: 'interactive',
+      basedOnVersionId: null,
+      skill: {
+        id: 'skill-uid',
+        dirName: 'lesson-plan',
+        name: '函数分层作业',
+        description: '',
+        skillMd: '# Skill\n新的执行步骤',
+      },
+      createdAt: '2026-11-11T12:56:16Z',
+      note: '通过 Skill 工作台交互式优化生成',
+    } as unknown as SkillVersionDetail;
+    const optimization = {
+      id: '14',
+      packageId: '7',
+      threadId: '1',
+      targetSkillDirName: 'lesson-plan',
+      status: 'saved',
+      versionId: '76',
+      versionNumber: 4,
+      adoptedChanges: [
+        {
+          id: 'c1',
+          target: 'skill',
+          targetId: 'lesson-plan',
+          original: '# Skill\n旧的执行步骤',
+          modified: '# Skill\n新的执行步骤',
+          reason: '补充执行步骤',
+        },
+      ],
+      messages: [
+        { role: 'user', content: '请补充执行步骤。' },
+        { role: 'assistant', content: '已补充课堂反馈规则。' },
+      ],
+      summary: '已采纳 1 项修改',
+      createdAt: '2026-11-11T12:50:00Z',
+      updatedAt: '2026-11-11T12:56:16Z',
+    } as unknown as InteractiveOptimizationSession;
+    const originalSession = structuredClone(optimization);
+    vi.spyOn(liteApi, 'listInteractiveSessions').mockResolvedValue([
+      optimization,
+    ]);
+    vi.spyOn(liteApi, 'listSkillVersions').mockResolvedValue({
+      items: [version],
+      nextCursor: null,
+      currentVersionId: version.id,
+      currentPackageVersionId: '76',
+    });
+    vi.spyOn(answerSkillOptimizationApi, 'listHistory').mockResolvedValue({
+      data: [],
+      requestId: 'legacy-conversation',
+    });
+    await act(async () =>
+      root.render(
+        <SkillGenerationHistoryPanel
+          session={base}
+          token="token"
+          packageId="7"
+          skillId="11"
+        />,
+      ),
+    );
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === '优化记录')!
+        .click();
+    });
+    const list = container.querySelector<HTMLDetailsElement>(
+      '.skill-file-changes',
+    )!;
+    expect(list).not.toBeNull();
+    expect(list.open).toBe(false);
+    expect(list.querySelector('summary')?.textContent).toContain('1 个文件');
+    await act(async () => list.querySelector('summary')!.click());
+    expect(
+      list.querySelector('.skill-file-changes-list summary')?.textContent,
+    ).toContain('SKILL.md');
+    expect(list.textContent).toContain('旧的执行步骤');
+    expect(list.textContent).toContain('新的执行步骤');
+    expect(container.textContent).toContain('已补充课堂反馈规则。');
+    expect(container.textContent).not.toContain('Skill 内容变更');
+    expect(optimization).toEqual(originalSession);
+  });
+
+  it('prefers exact package snapshots and otherwise uses stored file diffs or legacy conversation text', () => {
+    const saved = {
+      id: '11',
+      skillId: '11',
+      versionNumber: 2,
+      source: 'interactive',
+      basedOnVersionId: null,
+      createdInPackageVersionId: '23',
+      skill: {
+        id: 'uid',
+        dirName: 'lesson-plan',
+        skillMd: 'same',
+        bundle: {
+          formatVersion: 1,
+          files: [
+            { path: 'assets/template.md', content: '新模板', purpose: '模板' },
+          ],
+        },
+      },
+    } as unknown as SkillVersionDetail;
+    const session = {
+      id: '1',
+      versionId: '23',
+      versionNumber: 2,
+      targetSkillDirName: 'lesson-plan',
+      status: 'saved',
+      messages: [],
+      adoptedChanges: [
+        {
+          id: 'c',
+          target: 'skill',
+          targetId: 'lesson-plan',
+          original: 'same',
+          modified: 'same',
+          files: [
+            {
+              path: 'assets/template.md',
+              operation: 'update',
+              before: '旧模板',
+              after: '新模板',
+              reason: '调整模板',
+            },
+          ],
+        },
+      ],
+    } as unknown as InteractiveOptimizationSession;
+    const [record] = buildOptimizationRecords([session], [saved], '11');
+    expect(getOptimizationFileChanges(record!)).toEqual(
+      session.adoptedChanges[0]!.files,
+    );
+    expect(getOptimizationFileChanges({ ...record!, version: null })).toEqual(
+      session.adoptedChanges[0]!.files,
+    );
+    const baseline = {
+      ...saved,
+      id: '10',
+      skill: {
+        ...saved.skill,
+        bundle: {
+          formatVersion: 1 as const,
+          files: [
+            {
+              path: 'assets/template.md',
+              content: '真实基准模板',
+              purpose: '模板',
+            },
+          ],
+        },
+      },
+    };
+    expect(
+      getOptimizationFileChanges({ ...record!, baseVersion: baseline })[0]
+        ?.before,
+    ).toBe('真实基准模板');
+    const legacy = {
+      ...session,
+      adoptedChanges: [
+        {
+          id: 'c1',
+          target: 'skill' as const,
+          targetId: 'lesson-plan',
+          original: '旧规则',
+          modified: '新规则',
+          reason: '修改规则',
+        },
+        {
+          id: 'c2',
+          target: 'skill' as const,
+          targetId: 'other-skill',
+          original: '其他旧规则',
+          modified: '其他新规则',
+          reason: '无关技能',
+        },
+      ],
+    };
+    expect(getOptimizationFileChanges({ ...record!, session: legacy })).toEqual(
+      [
+        {
+          path: 'SKILL.md',
+          operation: 'update',
+          before: '旧规则',
+          after: '新规则',
+          reason: '修改规则',
+        },
+      ],
+    );
+  });
+
   it('includes manual edits with their persisted base version', () => {
     const baseVersion = {
       id: 'skill-version-1',
@@ -426,6 +626,8 @@ describe('SkillGenerationHistoryPanel', () => {
       11,
     );
     expect(container.textContent).toContain('回答级交互式优化');
+    expect(container.textContent).not.toContain('Skill 内容变更');
+    expect(container.querySelector('.skill-file-changes')).not.toBeNull();
     expect(container.textContent).toContain('优化版本 v3');
     expect(container.textContent).not.toContain('优化记录加载失败');
   });

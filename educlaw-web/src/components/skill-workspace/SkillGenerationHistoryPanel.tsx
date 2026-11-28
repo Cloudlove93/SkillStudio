@@ -3,6 +3,7 @@ import type {
   GuidedCreationMessage,
   GuidedCreationSessionDetail,
   SkillVersionDetail,
+  SkillFileDiff,
   StructuredGuidedInput,
 } from '@educlaw/shared';
 import {
@@ -12,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { diffLines } from 'diff';
+import { getSkillFileDiffs, SkillFileChanges } from './SkillFileChanges';
 import { MarkdownContent } from '../lite/lite-rendering';
 import {
   liteApi,
@@ -413,21 +415,8 @@ function OptimizationHistory({
                 {record.relationLabel}
               </p>
             ) : null}
-            {record.session?.adoptedChanges?.some(
-              (change) => change.target === 'skill',
-            ) ? (
-              <SkillOptimizationChanges
-                changes={record.session.adoptedChanges}
-              />
-            ) : null}
-            {!record.session && record.answerOptimization?.diff ? (
-              <SkillVersionChanges
-                original={record.answerOptimization.diff.before}
-                modified={record.answerOptimization.diff.after}
-              />
-            ) : null}
-            {!record.session &&
-            !record.answerOptimization?.diff &&
+            <SkillFileChanges files={getOptimizationFileChanges(record)} />
+            {(record.source === 'manual' || record.source === 'optimized') &&
             record.version &&
             record.baseVersion ? (
               <SkillVersionChanges
@@ -464,6 +453,28 @@ function OptimizationHistory({
       </div>
     </section>
   );
+}
+
+/** Older conversation sessions saved main-file before/after text, but no file list or base-version link. */
+export function getOptimizationFileChanges(record: SkillOptimizationRecord): SkillFileDiff[] {
+  if (record.version && record.baseVersion) {
+    return getSkillFileDiffs(record.baseVersion.skill, record.version.skill);
+  }
+  if (record.answerOptimization?.diff?.files?.length) {
+    return record.answerOptimization.diff.files;
+  }
+  const targetDirName = record.version?.skill.dirName ?? record.session?.targetSkillDirName;
+  const conversationFiles = (record.session?.adoptedChanges ?? []).flatMap((change): SkillFileDiff[] => {
+    if (change.target !== 'skill' || (targetDirName && change.targetId !== targetDirName && change.targetId !== record.version?.skill.id)) return [];
+    if (change.files?.length) return change.files;
+    if (typeof change.original !== 'string' || typeof change.modified !== 'string' || change.original === change.modified) return [];
+    return [{ path: 'SKILL.md', operation: 'update', reason: change.reason || '根据优化对话调整 Skill。', before: change.original, after: change.modified }];
+  });
+  if (conversationFiles.length) return conversationFiles;
+  const diff = record.answerOptimization?.diff;
+  return diff && diff.before !== diff.after
+    ? [{ path: 'SKILL.md', operation: 'update', reason: record.answerOptimization?.patch?.reason ?? '根据回答反馈调整 Skill。', before: diff.before, after: diff.after }]
+    : [];
 }
 
 function optimizationSourceLabel(source: SkillOptimizationRecord['source']) {
@@ -722,45 +733,6 @@ export function buildOptimizationRecords(
   return records.sort(
     (left, right) =>
       new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
-  );
-}
-
-function SkillOptimizationChanges({
-  changes,
-}: {
-  changes: InteractiveOptimizationSession['adoptedChanges'];
-}) {
-  const skillChanges = changes.filter((change) => change.target === 'skill');
-  if (!skillChanges.length) return null;
-  return (
-    <details className="skill-generation-optimization-changes">
-      <summary>
-        <strong>Skill 内容变更</strong>
-        <span>{skillChanges.length} 项</span>
-      </summary>
-      <div>
-        {skillChanges.map((change) => {
-          const kind = !change.original.trim()
-            ? { key: 'added', label: '新增' }
-            : !change.modified.trim()
-              ? { key: 'removed', label: '删除' }
-              : { key: 'changed', label: '调整' };
-          return (
-            <article key={change.id}>
-              <header>
-                <strong>{change.targetName || change.targetId || 'Skill 内容'}</strong>
-                <span className={`is-${kind.key}`}>{kind.label}</span>
-              </header>
-              {change.reason.trim() ? <p>{change.reason}</p> : null}
-              <SkillOptimizationDiff
-                original={change.original}
-                modified={change.modified}
-              />
-            </article>
-          );
-        })}
-      </div>
-    </details>
   );
 }
 

@@ -1,0 +1,50 @@
+.skill-file-changes {
+  margin: 12px 0;
+  border-block: 1px solid var(--workspace-border);
+  color: var(--workspace-ink);
+  font-size: 13px;
+}
+.skill-file-changes summary {
+  cursor: pointer;
+  padding: 10px 4px;
+}
+.skill-file-changes > summary {
+  font-weight: 600;
+}
+.skill-file-changes > summary > span {
+  margin-left: 10px;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.skill-file-changes-list {
+  padding: 0 8px 8px;
+}
+.skill-file-changes-list > details + details {
+  border-top: 1px solid var(--workspace-border);
+}
+.skill-file-changes-list code {
+  overflow-wrap: anywhere;
+}
+.skill-file-changes-list p {
+  margin: 0 4px 8px;
+  color: var(--workspace-muted);
+  white-space: pre-wrap;
+}
+.skill-file-change-diff {
+  max-height: 420px;
+  overflow: auto;
+}
+.skill-file-change-operation {
+  margin-right: 9px;
+  font-size: 12px;
+}
+.skill-file-change-operation.is-create {
+  color: #16804a;
+}
+.skill-file-change-operation.is-delete {
+  color: #c44545;
+}
+.skill-file-change-operation.is-update {
+  color: var(--workspace-primary);
+}

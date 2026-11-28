@@ -39,6 +39,14 @@ function markdownSections(
 export function createOptimizationReviewItems(
   source: ReviewSource,
 ): AnswerOptimizationReviewItem[] {
+  if (source.diff?.files?.length)
+    return source.diff.files.map((file) => ({
+      id: file.path,
+      title: file.path,
+      summary: file.reason,
+      before: file.before,
+      after: file.after,
+    }));
   if (source.patch) {
     const beforeSections = markdownSections(source.diff?.before ?? '');
     const afterSections = markdownSections(source.diff?.after ?? '');
