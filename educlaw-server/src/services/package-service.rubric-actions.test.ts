@@ -20,6 +20,7 @@ interface SeedState {
     user_id: string;
     name: string;
     description: string;
+    model?: string | null;
     current_version_id: string | number;
     created_at: string;
     updated_at: string;
@@ -186,7 +187,8 @@ async function loadService(state: SeedState) {
             ...state.packageRow,
             name: String(args[0]),
             description: String(args[1]),
-            current_version_id: args[3],
+            model: typeof args[2] === 'string' ? args[2] : null,
+            current_version_id: Number(args[3]),
             updated_at: String(args[4]),
           };
           return { rows: [], rowCount: 1 };
