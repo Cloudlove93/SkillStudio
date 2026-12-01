@@ -19,6 +19,7 @@ export interface AdaptiveCognitionProposal {
     quote: string;
   }[];
   question?: AdaptiveCreationQuestion | null;
+  answer?: { sourceId: string; quote: string } | null;
 }
 
 function isAcknowledgement(text: string) {
@@ -89,11 +90,37 @@ export function applyAdaptiveCognition(
     educationDraft = applyEducationOperations(educationDraft, verified);
   }
   const lastInput = session.evidence.at(-1);
-  const question =
+  const previous = session.creationQuestion;
+  const answer = proposal.answer;
+  const reply = answer
+    ? turns.find(({ id }) => id === answer.sourceId)
+    : undefined;
+  const confirmedExecution =
+    previous?.impact === 'execution_rule' &&
+    answer &&
+    reply &&
+    !isAcknowledgement(reply.content) &&
+    !isAcknowledgement(answer.quote) &&
+    sanitizeEducationOperations(
+      {},
+      [
+        {
+          dimension: previous.dimension,
+          content: answer.quote,
+          quote: answer.quote,
+          source: 'user_explicit',
+        },
+      ],
+      reply.content,
+    ).some(({ source }) => source === 'user_explicit');
+  const bareAcknowledgement =
     lastTurn?.id === lastInput?.id &&
     lastTurn &&
-    isAcknowledgement(lastTurn.content)
-      ? session.creationQuestion
+    isAcknowledgement(lastTurn.content);
+  const question =
+    (previous?.impact === 'execution_rule' && !confirmedExecution) ||
+    bareAcknowledgement
+      ? previous
       : proposal.question;
   const creationQuestion =
     question?.text.trim() &&

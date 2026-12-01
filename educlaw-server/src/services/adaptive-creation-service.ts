@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { getAdaptiveExecutionQuestion } from '@educlaw/shared';
 import type {
   AdaptiveCandidate,
   AdaptiveArtifactList,
   AdaptiveCreationChange,
+  AdaptiveCreationQuestion,
   AdaptiveCreationSession,
   AdaptiveEvidence,
   AdaptiveFileEdit,
@@ -217,9 +219,19 @@ function prepareAdaptationPreview(
   const hash = createHash('sha256')
     .update(
       JSON.stringify({
-        packageId: base.packageId,
-        version: base.skillVersionId,
-        head: base.expectedPackageVersionId,
+        ...(base.source === 'zip'
+          ? {
+              source: 'zip',
+              uploadId: base.uploadId,
+              baseHash: createHash('sha256')
+                .update(JSON.stringify(base.skill))
+                .digest('hex'),
+            }
+          : {
+              packageId: base.packageId,
+              version: base.skillVersionId,
+              head: base.expectedPackageVersionId,
+            }),
         target,
         paths,
         changes: fileChanges.map(
@@ -302,17 +314,50 @@ function verifyProposals(
   });
 }
 
-async function readSession(
+function sameExecutionQuestion(
+  left: AdaptiveCreationQuestion | null | undefined,
+  right: AdaptiveCreationQuestion,
+) {
+  return (
+    left?.impact === 'execution_rule' &&
+    left.dimension === right.dimension &&
+    left.text === right.text
+  );
+}
+
+function bindQuestionOptions(
+  question: AdaptiveCreationQuestion,
+  candidates: AdaptiveCandidate[],
+) {
+  return question.options?.flatMap((option) => {
+    const matches = candidates.filter(
+      (candidate) =>
+        candidate.sourceId === option.sourceId &&
+        candidate.quote === option.quote.trim() &&
+        (option.candidateId
+          ? candidate.id === option.candidateId
+          : !option.rule || candidate.rule === option.rule.trim()),
+    );
+    return matches.length === 1
+      ? [{ ...option, candidateId: matches[0].id }]
+      : [];
+  });
+}
+
+async function readSessionState(
   db: Queryable,
   userId: string,
   id: string,
   lock = false,
-): Promise<AdaptiveCreationSession> {
+) {
   const result = await db.query<{
     draft: AdaptiveCreationSession;
     workspace: string;
+    previewLeaseExpired: boolean;
   }>(
-    `select draft, coalesce(workspace_id, id) as workspace
+    `select draft, coalesce(workspace_id, id) as workspace,
+      (preview_lease_expires_at is null or preview_lease_expires_at <= clock_timestamp())
+        as "previewLeaseExpired"
       from skill_adaptive_creation_sessions where user_id = $1 and id = $2${lock ? ' for update' : ''}`,
     [userId, id],
   );
@@ -323,30 +368,89 @@ async function readSession(
       404,
     );
   }
-  const { draft, workspace } = result.rows[0];
-  return { ...draft, workspaceId: workspace };
+  const { draft, workspace, previewLeaseExpired } = result.rows[0];
+  return { session: { ...draft, workspaceId: workspace }, previewLeaseExpired };
 }
+
+async function readSession(
+  db: Queryable,
+  userId: string,
+  id: string,
+  lock = false,
+) {
+  return (await readSessionState(db, userId, id, lock)).session;
+}
+
+// Check expiry after locking the claimed revision, including after any lock wait.
+const activePreviewLeaseFence = `exists (
+  select 1 from (
+    select preview_lease_expires_at from skill_adaptive_creation_sessions
+    where user_id = $1 and id = $2 and revision = $3 for update
+  ) locked where locked.preview_lease_expires_at > clock_timestamp()
+)`;
 
 async function writeSession(
   db: Queryable,
   userId: string,
   current: AdaptiveCreationSession,
   changes: Partial<AdaptiveCreationSession>,
+  options: { leaseMs?: number; leaseFence?: 'active' | 'expired' } = {},
 ): Promise<AdaptiveCreationSession> {
   const next = { ...current, ...changes, revision: current.revision + 1 };
+  const leaseFence =
+    options.leaseFence === 'active'
+      ? `and ${activePreviewLeaseFence}`
+      : options.leaseFence === 'expired'
+        ? 'and (preview_lease_expires_at is null or preview_lease_expires_at <= clock_timestamp())'
+        : '';
   const result = await db.query(
     `with changed as (
-       update skill_adaptive_creation_sessions set draft = $4::jsonb, revision = $5
-       where user_id = $1 and id = $2 and revision = $3
+       update skill_adaptive_creation_sessions
+       set draft = $4::jsonb, revision = $5,
+         preview_lease_expires_at = clock_timestamp() + $6::integer * interval '1 millisecond'
+       where user_id = $1 and id = $2 and revision = $3 ${leaseFence}
        returning coalesce(workspace_id, id) as workspace
      )
      insert into skill_adaptive_creation_workspaces (id, user_id, revision)
        select workspace, $1, 1 from changed
      on conflict (id) do update set revision = skill_adaptive_creation_workspaces.revision + 1`,
-    [userId, current.id, current.revision, JSON.stringify(next), next.revision],
+    [
+      userId,
+      current.id,
+      current.revision,
+      JSON.stringify(next),
+      next.revision,
+      options.leaseMs ?? null,
+    ],
   );
   if (result.rowCount !== 1) conflict();
   return next;
+}
+
+async function heartbeatPreview(
+  userId: string,
+  id: string,
+  revision: number,
+  leaseMs: number,
+) {
+  const lease = await query<{ remainingMs: number }>(
+    `select floor(extract(epoch from (preview_lease_expires_at - clock_timestamp())) * 1000)::integer as "remainingMs"
+      from skill_adaptive_creation_sessions
+      where user_id = $1 and id = $2 and revision = $3
+        and preview_lease_expires_at > clock_timestamp()`,
+    [userId, id, revision],
+  );
+  const remaining = lease.rows[0]?.remainingMs ?? 0;
+  // Poll for ownership loss without writing on every poll.
+  if (remaining <= 0 || remaining > leaseMs / 2) return remaining;
+  const renewed = await query(
+    `update skill_adaptive_creation_sessions
+      set preview_lease_expires_at = clock_timestamp() + $4::integer * interval '1 millisecond'
+      where user_id = $1 and id = $2 and revision = $3
+        and ${activePreviewLeaseFence}`,
+    [userId, id, revision, leaseMs],
+  );
+  return renewed.rowCount === 1 ? leaseMs : 0;
 }
 
 function acceptedRules(draft: AdaptiveCreationSession) {
@@ -596,12 +700,39 @@ function generationScope(
 
 export function createAdaptiveCreationService(
   harness: AdaptiveCreationHarness,
+  { leaseMs = 60_000, pollMs = 1_000 } = {},
 ) {
   const activeAnalyses = new Map<string, Promise<AdaptiveCreationSession>>();
   const activePreviews = new Map<
     string,
     { revision: number; controller: AbortController }
   >();
+
+  async function get(userId: string, id: string) {
+    const { session, previewLeaseExpired } = await readSessionState(
+      { query },
+      userId,
+      id,
+    );
+    if (!session.generating || !previewLeaseExpired) return session;
+    try {
+      return await writeSession(
+        { query },
+        userId,
+        session,
+        { generating: false },
+        { leaseFence: 'expired' },
+      );
+    } catch (error) {
+      if (
+        error instanceof AdaptiveCreationError &&
+        error.code === 'ADAPTIVE_REVISION_CONFLICT'
+      ) {
+        return readSession({ query }, userId, id);
+      }
+      throw error;
+    }
+  }
 
   async function writeInputs(
     userId: string,
@@ -625,19 +756,26 @@ export function createAdaptiveCreationService(
     current: AdaptiveCreationSession,
     request: PreviewRequest,
     changes: Partial<AdaptiveCreationSession>,
+    leaseDurationMs?: number,
   ) {
     try {
-      const session = await writeSession({ query }, userId, current, {
-        ...changes,
-        previewRequests: [...(current.previewRequests ?? []), request],
-      });
+      const session = await writeSession(
+        { query },
+        userId,
+        current,
+        {
+          ...changes,
+          previewRequests: [...(current.previewRequests ?? []), request],
+        },
+        { leaseMs: leaseDurationMs },
+      );
       return { session, claimed: true };
     } catch (error) {
       if (
         error instanceof AdaptiveCreationError &&
         error.code === 'ADAPTIVE_REVISION_CONFLICT'
       ) {
-        const latest = await readSession({ query }, userId, current.id);
+        const latest = await get(userId, current.id);
         if (findPreviewRequest(latest, request))
           return { session: latest, claimed: false };
       }
@@ -652,12 +790,14 @@ export function createAdaptiveCreationService(
     const work = (async () => {
       let proposed;
       const teacherTurns = pendingTeacherTurns(draft);
+      const executionQuestion = getAdaptiveExecutionQuestion(draft);
+      const question = executionQuestion ?? draft.creationQuestion;
       try {
         proposed = await harness.analyse(draft.evidence, undefined, {
           teacherTurns,
           educationDraft: draft.educationDraft,
           hasBase: Boolean(draft.adaptation),
-          question: draft.creationQuestion,
+          question,
         });
       } catch (error) {
         return writeSession({ query }, userId, draft, {
@@ -667,18 +807,42 @@ export function createAdaptiveCreationService(
               : '暂时无法分析，可以重试。',
         });
       }
+      const candidates = verifyProposals(
+        draft.evidence,
+        proposed.candidates,
+        draft.candidates,
+      );
+      const cognition =
+        proposed.cognition &&
+        applyAdaptiveCognition(
+          { ...draft, creationQuestion: question },
+          teacherTurns,
+          proposed.cognition,
+        );
+      if (cognition?.creationQuestion?.options) {
+        const question = cognition.creationQuestion;
+        cognition.creationQuestion = {
+          ...question,
+          options: bindQuestionOptions(question, candidates),
+        };
+      }
+      const answered =
+        executionQuestion &&
+        cognition &&
+        !sameExecutionQuestion(cognition.creationQuestion, executionQuestion);
       return writeSession({ query }, userId, draft, {
-        ...(proposed.cognition &&
-          applyAdaptiveCognition(draft, teacherTurns, proposed.cognition)),
+        ...cognition,
+        ...(answered && {
+          executionRuleDecisions: draft.executionRuleDecisions?.filter(
+            ({ question }) =>
+              !sameExecutionQuestion(question, executionQuestion),
+          ),
+        }),
         goal:
           draft.goal ||
           proposed.objective.trim() ||
           '为老师创建一个教学 Skill。',
-        candidates: verifyProposals(
-          draft.evidence,
-          proposed.candidates,
-          draft.candidates,
-        ),
+        candidates,
         analysisPending: false,
         analysisError: null,
       });
@@ -693,6 +857,21 @@ export function createAdaptiveCreationService(
 
   async function start(userId: string): Promise<AdaptiveCreationSession> {
     return createArtifact({ query }, userId);
+  }
+
+  async function stageZipBase(
+    userId: string,
+    id: string,
+    revision: number,
+    fileName: string,
+    skills: PackageSkill[],
+  ) {
+    const current = await get(userId, id);
+    checkRevision(current, revision);
+    if (current.generating) conflict();
+    return writeSession({ query }, userId, current, {
+      zipBaseUpload: { id: randomUUID(), fileName, skills },
+    });
   }
 
   async function createArtifact(
@@ -867,6 +1046,22 @@ export function createAdaptiveCreationService(
       const preview = requirePreview(current);
       if (preview.stale || preview.hash !== hash || current.bundleMerge)
         conflict();
+      const executionQuestion = getAdaptiveExecutionQuestion(current);
+      if (executionQuestion) {
+        throw new AdaptiveCreationError(
+          'ADAPTIVE_EXECUTION_DECISION_REQUIRED',
+          `请先明确这项执行要求，再保存正式版本。${executionQuestion.text}`,
+          409,
+        );
+      }
+      if (
+        current.candidates.some(
+          (item) =>
+            item.status === 'accepted' &&
+            activeRuleConflicts(current, item).length,
+        )
+      )
+        conflictingRules();
       if (current.adaptation) {
         if (!preview.fileChanges) conflict();
         if (!preview.fileChanges.length) {
@@ -983,20 +1178,56 @@ export function createAdaptiveCreationService(
       );
       return recorded.session;
     }
-    const claim = await recordPreviewRequest(userId, current, request, {
-      generating: true,
-    });
+    const claim = await recordPreviewRequest(
+      userId,
+      current,
+      request,
+      { generating: true },
+      leaseMs,
+    );
     if (!claim.claimed) return claim.session;
     const claimed = claim.session;
     const controller = new AbortController();
     const active = { revision: claimed.revision, controller };
     activePreviews.set(current.id, active);
+    let finished = false;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+    async function refreshLease() {
+      if (finished || controller.signal.aborted) return;
+      const startedAt = performance.now();
+      const remaining =
+        (await heartbeatPreview(
+          userId,
+          current.id,
+          claimed.revision,
+          leaseMs,
+        )) -
+        (performance.now() - startedAt);
+      if (finished || controller.signal.aborted) return;
+      if (remaining <= 0) {
+        controller.abort();
+        return;
+      }
+      clearTimeout(expiryTimer);
+      expiryTimer = setTimeout(() => controller.abort(), remaining).unref();
+      pollTimer = setTimeout(() => {
+        void refreshLease().catch(() => {
+          if (!finished) controller.abort();
+        });
+      }, pollMs).unref();
+    }
+    const finishPreview = (changes: Partial<AdaptiveCreationSession>) =>
+      writeSession(
+        { query },
+        userId,
+        claimed,
+        { ...changes, generating: false },
+        { leaseFence: 'active' },
+      );
     try {
-      if (
-        (await readSession({ query }, userId, current.id)).revision !==
-        claimed.revision
-      )
-        conflict();
+      await refreshLease();
+      if (controller.signal.aborted) conflict();
       const scope = generationScope(current);
       const input = { goal: generationGoal(current, scope), rules, scope };
       let preview: Preview;
@@ -1030,6 +1261,7 @@ export function createAdaptiveCreationService(
           },
           controller.signal,
         );
+        if (controller.signal.aborted) conflict();
         if (retainManuscript && current.preview) {
           const teacher = applyAdaptiveCreationBaseChanges(
             base,
@@ -1056,14 +1288,13 @@ export function createAdaptiveCreationService(
             suggested,
           );
           if (merged.conflicts.length) {
-            return await writeSession({ query }, userId, claimed, {
+            return await finishPreview({
               preview: stalePreview(current.preview),
               bundleMerge: {
                 previewHash: current.preview.hash,
                 ...merged,
                 generatedFiles,
               },
-              generating: false,
             });
           }
           preview = prepareAdaptationPreview(
@@ -1076,6 +1307,7 @@ export function createAdaptiveCreationService(
         }
       } else {
         const manuscript = await harness.compose(input, controller.signal);
+        if (controller.signal.aborted) conflict();
         const seen = new Set<string>();
         managedRules = current.candidates.flatMap(({ id, rule, status }) => {
           if (status !== 'accepted' || seen.has(rule)) return [];
@@ -1093,7 +1325,7 @@ export function createAdaptiveCreationService(
           ),
         });
       }
-      return await writeSession({ query }, userId, claimed, {
+      return await finishPreview({
         preview,
         previewRequests: claimed.previewRequests?.map((item) =>
           item.id === request.id
@@ -1102,14 +1334,16 @@ export function createAdaptiveCreationService(
         ),
         authority: retainManuscript ? current.authority : 'checklist',
         mergeBase: { rules, retainManuscript, managedRules, generatedFiles },
-        generating: false,
       });
     } catch (error) {
-      const latest = await readSession({ query }, userId, current.id);
+      const latest = await get(userId, current.id);
       if (latest.revision !== claimed.revision) conflict();
-      await writeSession({ query }, userId, claimed, { generating: false });
+      await finishPreview({});
       throw error;
     } finally {
+      finished = true;
+      clearTimeout(pollTimer);
+      clearTimeout(expiryTimer);
       if (activePreviews.get(current.id) === active)
         activePreviews.delete(current.id);
     }
@@ -1138,7 +1372,10 @@ export function createAdaptiveCreationService(
         active.controller.abort();
       return next;
     }
-    const current = await readSession({ query }, userId, id);
+    const current =
+      command.type === 'preview'
+        ? await get(userId, id)
+        : await readSession({ query }, userId, id);
     if (command.type === 'preview') {
       const request = {
         id: command.requestId ?? `revision-${command.revision}`,
@@ -1148,6 +1385,16 @@ export function createAdaptiveCreationService(
       if (findPreviewRequest(current, request)) return current;
       checkRevision(current, command.revision);
       if (current.generating) conflict();
+      if (
+        current.adaptation?.base.source === 'zip' &&
+        !current.adaptation.paths.length
+      ) {
+        throw new AdaptiveCreationError(
+          'ADAPTIVE_ZIP_SCOPE_REQUIRED',
+          '请先确认这份 ZIP 底稿允许修改的文件。',
+          422,
+        );
+      }
       return generate(userId, current, request);
     }
     checkRevision(current, command.revision);
@@ -1192,7 +1439,9 @@ export function createAdaptiveCreationService(
         if (current.generating) conflict();
         return current.analysisPending ? analyse(userId, current) : current;
       case 'adopt':
-      case 'defer': {
+      case 'defer':
+      case 'reject':
+      case 'localOnly': {
         const selected = current.candidates.find(
           ({ id }) => id === command.candidateId,
         );
@@ -1203,17 +1452,49 @@ export function createAdaptiveCreationService(
             404,
           );
         }
-        const status = command.type === 'adopt' ? 'accepted' : 'deferred';
+        const status = {
+          adopt: 'accepted',
+          defer: 'deferred',
+          reject: 'rejected',
+          localOnly: 'local_only',
+        }[command.type] as Exclude<AdaptiveCandidate['status'], 'pending'>;
         const competing =
           status === 'accepted' ? activeRuleConflicts(current, selected) : [];
         if (competing.length && !command.replaceConflicts) conflictingRules();
+        const executionQuestion = getAdaptiveExecutionQuestion(current);
+        const resolvedQuestion =
+          status === 'accepted' &&
+          executionQuestion?.options?.some(
+            (option) => option.candidateId === selected.id,
+          )
+            ? executionQuestion
+            : undefined;
+        if (
+          selected.status === status &&
+          !competing.length &&
+          !resolvedQuestion
+        )
+          return current;
         const replaced = new Set(competing.map(({ id }) => id));
+        const decision = {
+          actorId: userId,
+          revision: current.revision,
+          at: new Date().toISOString(),
+        };
+        const record = (
+          item: AdaptiveCandidate,
+          next: typeof status,
+        ): AdaptiveCandidate => ({
+          ...item,
+          status: next,
+          decisions: [...(item.decisions ?? []), { ...decision, status: next }],
+        });
         const candidates = current.candidates.map(
           (item): AdaptiveCandidate =>
             item.id === command.candidateId
-              ? { ...item, status }
+              ? record(item, status)
               : replaced.has(item.id)
-                ? { ...item, status: 'deferred' }
+                ? record(item, 'deferred')
                 : item,
         );
         const acceptedChanged =
@@ -1225,9 +1506,27 @@ export function createAdaptiveCreationService(
           );
         return writeInputs(userId, current, {
           candidates,
-          preview: acceptedChanged
-            ? stalePreview(current.preview)
-            : current.preview,
+          ...(resolvedQuestion && {
+            ...(sameExecutionQuestion(
+              current.creationQuestion,
+              resolvedQuestion,
+            ) && { creationQuestion: null }),
+            executionRuleDecisions: [
+              ...(current.executionRuleDecisions?.filter(
+                ({ question }) =>
+                  !sameExecutionQuestion(question, resolvedQuestion),
+              ) ?? []),
+              {
+                question: resolvedQuestion,
+                candidateId: selected.id,
+                rule: selected.rule,
+              },
+            ],
+          }),
+          preview:
+            acceptedChanged || resolvedQuestion
+              ? stalePreview(current.preview)
+              : current.preview,
         });
       }
       case 'editRule': {
@@ -1283,6 +1582,14 @@ export function createAdaptiveCreationService(
               sourceId: source.id,
               quote: rule,
               status: 'accepted',
+              decisions: [
+                {
+                  status: 'accepted',
+                  actorId: userId,
+                  revision: current.revision,
+                  at: new Date().toISOString(),
+                },
+              ],
             },
           ],
           preview: stalePreview(current.preview),
@@ -1305,8 +1612,48 @@ export function createAdaptiveCreationService(
           preview: null,
         });
       }
+      case 'selectZipBase': {
+        const upload = current.zipBaseUpload;
+        const skill = upload?.skills.find(({ id }) => id === command.skillId);
+        if (!upload || upload.id !== command.uploadId || !skill) {
+          throw new AdaptiveCreationError(
+            'ADAPTIVE_ZIP_BASE_NOT_FOUND',
+            '这份 ZIP 底稿已更新，请重新选择其中的 Skill。',
+            409,
+          );
+        }
+        return writeInputs(userId, current, {
+          ...archiveManuscript(current),
+          adaptation: {
+            base: {
+              source: 'zip',
+              uploadId: upload.id,
+              fileName: upload.fileName,
+              skill,
+            },
+            paths: [],
+            target: 'new-package',
+          },
+          ...(current.creationQuestion?.impact === 'base_version' && {
+            creationQuestion: null,
+          }),
+          authority: 'checklist',
+          mergeBase: undefined,
+          preview: null,
+        });
+      }
       case 'adaptationScope': {
         if (!current.adaptation) conflict();
+        if (
+          current.adaptation.base.source === 'zip' &&
+          command.target !== 'new-package'
+        ) {
+          throw new AdaptiveCreationError(
+            'ADAPTIVE_INVALID_FILE_SCOPE',
+            'ZIP 底稿的改编结果只能保存为新 Skill。',
+            422,
+          );
+        }
         const paths = validateAdaptiveCreationAllowedPaths(command.paths);
         const adaptation = {
           ...current.adaptation,
@@ -1464,7 +1811,8 @@ export function createAdaptiveCreationService(
 
   return {
     start,
-    get: (userId: string, id: string) => readSession({ query }, userId, id),
+    stageZipBase,
+    get,
     change,
     listArtifacts,
     addArtifact,

@@ -1,4 +1,7 @@
 import type {
+  AdaptiveBaseSelection,
+  AdaptiveRepositoryBase,
+  AdaptiveZipBase,
   AgentPackageSnapshot,
   PackageSkill,
   SkillFileChange,
@@ -25,17 +28,7 @@ import {
   SkillVersionError,
 } from './skill-version-service.js';
 
-interface AdaptiveCreationBaseSelection {
-  packageId: string;
-  skillVersionId: string;
-}
-
-export interface AdaptiveCreationBase extends AdaptiveCreationBaseSelection {
-  skillId: string;
-  skillVersionNumber: number;
-  expectedPackageVersionId: string;
-  skill: PackageSkill;
-}
+export type AdaptiveCreationBase = AdaptiveRepositoryBase;
 
 export class AdaptiveCreationBaseError extends Error {
   constructor(
@@ -59,7 +52,7 @@ function validId(value: unknown): value is string {
 async function readBase(
   db: Queryable,
   userId: string,
-  selection: AdaptiveCreationBaseSelection,
+  selection: AdaptiveBaseSelection,
   options?: { lock: boolean; includePackageSnapshot: boolean },
 ): Promise<{
   base: AdaptiveCreationBase;
@@ -113,7 +106,7 @@ async function readBase(
 export async function resolveAdaptiveCreationBase(
   db: Queryable,
   userId: string,
-  selection: AdaptiveCreationBaseSelection,
+  selection: AdaptiveBaseSelection,
 ): Promise<AdaptiveCreationBase> {
   return (await readBase(db, userId, selection)).base;
 }
@@ -169,7 +162,7 @@ function invalidFileChanges(error: unknown) {
 }
 
 export function applyAdaptiveCreationBaseChanges(
-  base: AdaptiveCreationBase,
+  base: AdaptiveCreationBase | AdaptiveZipBase,
   allowedPaths: readonly string[],
   value: unknown,
   allowUnchangedPreview = false,
@@ -235,15 +228,55 @@ function packageConflict(): AdaptiveCreationBaseError {
   );
 }
 
+async function saveNewAdaptationPackage(
+  db: Queryable,
+  userId: string,
+  skill: PackageSkill,
+) {
+  const created = await createPackageWithSnapshotTx(
+    db,
+    userId,
+    {
+      name: skill.name,
+      description: skill.description,
+      versionLabel: 'v1',
+      agentMd: '',
+      rubricMd: '',
+      skills: [skill],
+    },
+    'interactive',
+  );
+  return {
+    packageId: String(created.packageId),
+    skillVersionId: created.skillVersionIds[skill.id]!,
+  };
+}
+
 /** Run inside the same transaction that saves the adaptive creation session. */
 export async function saveAdaptiveCreationBasePreview(
   db: Queryable,
   userId: string,
-  selectedBase: AdaptiveCreationBase,
+  selectedBase: AdaptiveCreationBase | AdaptiveZipBase,
   allowedPaths: readonly string[],
   value: unknown,
   target: 'new-package' | 'original-package',
 ) {
+  if (selectedBase.source === 'zip') {
+    if (target !== 'new-package') {
+      throw new AdaptiveCreationBaseError(
+        'ADAPTIVE_INVALID_ZIP_TARGET',
+        'ZIP 底稿只支持另存为新 Skill。',
+        422,
+      );
+    }
+    const { skill } = applyAdaptiveCreationBaseChanges(
+      selectedBase,
+      allowedPaths,
+      value,
+    );
+    return saveNewAdaptationPackage(db, userId, skill);
+  }
+
   const { base, currentPackageSnapshot } = await readBase(
     db,
     userId,
@@ -259,23 +292,7 @@ export async function saveAdaptiveCreationBasePreview(
     value,
   );
   if (target === 'new-package') {
-    const created = await createPackageWithSnapshotTx(
-      db,
-      userId,
-      {
-        name: skill.name,
-        description: skill.description,
-        versionLabel: 'v1',
-        agentMd: '',
-        rubricMd: '',
-        skills: [skill],
-      },
-      'interactive',
-    );
-    return {
-      packageId: String(created.packageId),
-      skillVersionId: created.skillVersionIds[skill.id]!,
-    };
+    return saveNewAdaptationPackage(db, userId, skill);
   }
 
   if (

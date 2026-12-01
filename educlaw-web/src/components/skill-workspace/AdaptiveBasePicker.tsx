@@ -38,6 +38,7 @@ export function AdaptiveBasePicker({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const packageId = chosen?.packageId;
+  const base = adaptation?.base;
 
   useEffect(() => {
     if (!packageId) return;
@@ -90,11 +91,16 @@ export function AdaptiveBasePicker({
   }
 
   return (
-    <details className="adaptive-creation-card">
+    <details
+      className="adaptive-creation-card"
+      open={base?.source === 'zip' ? true : undefined}
+    >
       <summary>
-        {adaptation
-          ? `底稿 · ${adaptation.base.skill.name} · v${adaptation.base.skillVersionNumber}`
-          : '从已有版本改编'}
+        {base?.source === 'zip'
+          ? `ZIP 底稿 · ${base.skill.name}`
+          : base
+            ? `底稿 · ${base.skill.name} · v${base.skillVersionNumber}`
+            : '从已有版本改编'}
       </summary>
       <label>
         仓库 Skill
@@ -164,8 +170,9 @@ export function AdaptiveBasePicker({
       {adaptation && (
         <AdaptationScope
           key={JSON.stringify([
-            adaptation.base.packageId,
-            adaptation.base.skillVersionId,
+            base?.source === 'zip'
+              ? [base.uploadId, base.skill.id]
+              : [base?.packageId, base?.skillVersionId],
             adaptation.paths,
             adaptation.target,
           ])}
@@ -193,6 +200,7 @@ function AdaptationScope({
   const [paths, setPaths] = useState(adaptation.paths);
   const [newPath, setNewPath] = useState('');
   const [target, setTarget] = useState(adaptation.target);
+  const isZip = adaptation.base.source === 'zip';
   const available = [
     ...new Set([
       'SKILL.md',
@@ -239,28 +247,32 @@ function AdaptationScope({
           </button>
         </div>
       </fieldset>
-      <label>
-        保存目标
-        <select
-          value={target}
-          disabled={disabled}
-          onChange={(event) =>
-            setTarget(
-              event.target.value === 'original-package'
-                ? 'original-package'
-                : 'new-package',
-            )
-          }
-        >
-          <option value="new-package">另存为新 Skill</option>
-          <option value="original-package">在原 Skill 中新增版本</option>
-        </select>
-      </label>
+      {isZip ? (
+        <p>保存时创建新的 Skill。</p>
+      ) : (
+        <label>
+          保存目标
+          <select
+            value={target}
+            disabled={disabled}
+            onChange={(event) =>
+              setTarget(
+                event.target.value === 'original-package'
+                  ? 'original-package'
+                  : 'new-package',
+              )
+            }
+          >
+            <option value="new-package">另存为新 Skill</option>
+            <option value="original-package">在原 Skill 中新增版本</option>
+          </select>
+        </label>
+      )}
       <p>已移出范围的手稿改动会保留在旧手稿记录中。</p>
       <button
         type="button"
         disabled={disabled || !paths.length}
-        onClick={() => onScope(paths, target)}
+        onClick={() => onScope(paths, isZip ? 'new-package' : target)}
       >
         确认修改范围
       </button>

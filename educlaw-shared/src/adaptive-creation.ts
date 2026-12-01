@@ -30,19 +30,38 @@ export interface AdaptiveEvidence extends AdaptiveMaterial {
   kind: 'teacher' | 'material';
 }
 
+export type AdaptiveCandidateStatus =
+  | 'pending'
+  | 'accepted'
+  | 'deferred'
+  | 'rejected'
+  | 'local_only';
+
 export interface AdaptiveCandidate {
   id: string;
   rule: string;
   sourceId: string;
   quote: string;
-  status: 'pending' | 'accepted' | 'deferred';
+  status: AdaptiveCandidateStatus;
   conflictsWith?: string[];
+  decisions?: {
+    status: Exclude<AdaptiveCandidateStatus, 'pending'>;
+    actorId: string;
+    revision: number;
+    at: string;
+  }[];
 }
 
 export interface AdaptiveCreationQuestion {
   dimension: GuidedEducationDimension;
   impact: 'deliverable' | 'base_version' | 'execution_rule';
   text: string;
+  options?: {
+    sourceId: string;
+    quote: string;
+    rule?: string;
+    candidateId?: string;
+  }[];
 }
 
 export interface AdaptiveFileEdit {
@@ -69,6 +88,11 @@ export interface AdaptiveCreationSession {
   educationThrough?: string;
   educationWithdrawn?: GuidedEducationDimension[];
   creationQuestion?: AdaptiveCreationQuestion | null;
+  executionRuleDecisions?: {
+    question: AdaptiveCreationQuestion;
+    candidateId: string;
+    rule: string;
+  }[];
   analysisPending?: boolean;
   analysisError?: string | null;
   generating: boolean;
@@ -98,15 +122,11 @@ export interface AdaptiveCreationSession {
     generatedFiles: SkillFileChange[];
   };
   adaptation?: {
-    base: AdaptiveBaseSelection & {
-      skillId: string;
-      skillVersionNumber: number;
-      expectedPackageVersionId: string;
-      skill: PackageSkill;
-    };
+    base: AdaptiveRepositoryBase | AdaptiveZipBase;
     paths: string[];
     target: 'new-package' | 'original-package';
   };
+  zipBaseUpload?: AdaptiveZipBaseUpload;
   preview: {
     name: string;
     skillMd: string;
@@ -121,6 +141,27 @@ export interface AdaptiveCreationSession {
 export interface AdaptiveBaseSelection {
   packageId: string;
   skillVersionId: string;
+}
+
+export interface AdaptiveRepositoryBase extends AdaptiveBaseSelection {
+  source?: 'repository';
+  skillId: string;
+  skillVersionNumber: number;
+  expectedPackageVersionId: string;
+  skill: PackageSkill;
+}
+
+export interface AdaptiveZipBase {
+  source: 'zip';
+  uploadId: string;
+  fileName: string;
+  skill: PackageSkill;
+}
+
+export interface AdaptiveZipBaseUpload {
+  id: string;
+  fileName: string;
+  skills: PackageSkill[];
 }
 
 export interface AdaptiveArtifactList {
@@ -143,7 +184,7 @@ export type AdaptiveCreationChange =
       materials: AdaptiveMaterial[];
     }
   | {
-      type: 'adopt' | 'defer';
+      type: 'adopt' | 'defer' | 'reject' | 'localOnly';
       revision: number;
       candidateId: string;
       replaceConflicts?: boolean;
@@ -175,6 +216,12 @@ export type AdaptiveCreationChange =
   | { type: 'chooseChecklist'; revision: number; previewHash: string }
   | { type: 'selectBase'; revision: number; selection: AdaptiveBaseSelection }
   | {
+      type: 'selectZipBase';
+      revision: number;
+      uploadId: string;
+      skillId: string;
+    }
+  | {
       type: 'adaptationScope';
       revision: number;
       paths: string[];
@@ -190,3 +237,18 @@ export type AdaptiveCreationRequest =
   | { type: 'addArtifact'; sessionId: string; name: string }
   | { type: 'shareEvidence'; sessionId: string; share: AdaptiveShareMaterials }
   | { type: 'change'; sessionId: string; change: AdaptiveCreationChange };
+
+/** A checked execution choice remains valid only while its adopted rule is current. */
+export function getAdaptiveExecutionQuestion(session: AdaptiveCreationSession) {
+  if (session.creationQuestion?.impact === 'execution_rule')
+    return session.creationQuestion;
+  return session.executionRuleDecisions?.find(
+    ({ candidateId, rule }) =>
+      !session.candidates.some(
+        (candidate) =>
+          candidate.id === candidateId &&
+          candidate.status === 'accepted' &&
+          candidate.rule === rule,
+      ),
+  )?.question;
+}

@@ -3,7 +3,7 @@ import {
   AdaptiveCreationError,
   createAdaptiveCreationService,
 } from '../services/adaptive-creation-service.js';
-import type { AdaptiveCreationChange } from '@educlaw/shared';
+import type { AdaptiveCreationChange, PackageSkill } from '@educlaw/shared';
 
 const service = createAdaptiveCreationService(adaptiveCreationHarness);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,6 +84,8 @@ function parseChange(input: unknown): AdaptiveCreationChange {
       };
     case 'adopt':
     case 'defer':
+    case 'reject':
+    case 'localOnly':
       if (
         body.replaceConflicts !== undefined &&
         typeof body.replaceConflicts !== 'boolean'
@@ -152,6 +154,13 @@ function parseChange(input: unknown): AdaptiveCreationChange {
         },
       };
     }
+    case 'selectZipBase':
+      return {
+        type: body.type,
+        revision,
+        uploadId: id(body.uploadId),
+        skillId: id(body.skillId),
+      };
     case 'adaptationScope':
       if (body.target !== 'new-package' && body.target !== 'original-package')
         invalid();
@@ -167,6 +176,16 @@ function parseChange(input: unknown): AdaptiveCreationChange {
     default:
       return invalid();
   }
+}
+
+export function stageAdaptiveZipBase(
+  userId: string,
+  sessionId: string,
+  revision: number,
+  fileName: string,
+  skills: PackageSkill[],
+) {
+  return service.stageZipBase(userId, sessionId, revision, fileName, skills);
 }
 
 export async function handleAdaptiveCreationAction(

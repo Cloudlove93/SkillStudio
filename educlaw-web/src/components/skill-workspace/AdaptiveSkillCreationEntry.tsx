@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { GUIDED_EDUCATION_LABELS } from '@educlaw/shared';
+import {
+  getAdaptiveExecutionQuestion,
+  GUIDED_EDUCATION_LABELS,
+} from '@educlaw/shared';
 import type {
   AdaptiveArtifactList,
   AdaptiveBaseSelection,
@@ -9,7 +12,9 @@ import type {
 } from '@educlaw/shared';
 import { liteApi } from '../../api/lite-api';
 import { readAdaptiveMaterial } from './adaptive-materials';
+import { uploadAdaptiveZipBase } from './adaptive-zip-base';
 import { AdaptiveArtifactSwitcher } from './AdaptiveArtifactSwitcher';
+import { AdaptiveZipBasePicker } from './AdaptiveZipBasePicker';
 import {
   AdaptiveBasePicker,
   type AdaptiveRepositorySkill,
@@ -280,6 +285,28 @@ export function AdaptiveSkillCreationEntry({
     );
   }
 
+  async function uploadZipBase(file: File) {
+    await apply(async () => {
+      const current = session ?? (await liteApi.startAdaptiveCreation(token));
+      remember(current);
+      const controller = new AbortController();
+      materialRead.current = controller;
+      try {
+        remember(
+          await uploadAdaptiveZipBase(
+            token,
+            current.id,
+            current.revision,
+            file,
+            controller.signal,
+          ),
+        );
+      } finally {
+        if (materialRead.current === controller) materialRead.current = null;
+      }
+    }, 'change');
+  }
+
   async function readFiles(files: File[]) {
     const controller = new AbortController();
     materialRead.current = controller;
@@ -363,9 +390,13 @@ export function AdaptiveSkillCreationEntry({
     session?.candidates.filter(({ status }) => status === 'pending').length ??
     0;
   const needsReview = pending > 0 || Boolean(session?.analysisPending);
+  const executionQuestion = session && getAdaptiveExecutionQuestion(session);
   const creationQuestion = session?.analysisPending
     ? null
-    : session?.creationQuestion;
+    : (executionQuestion ?? session?.creationQuestion);
+  const zipNeedsScope =
+    session?.adaptation?.base.source === 'zip' &&
+    !session.adaptation.paths.length;
   const preview = session?.preview;
   const pendingBundle = session?.bundleMerge;
   const unchangedBundle = Boolean(
@@ -535,6 +566,26 @@ export function AdaptiveSkillCreationEntry({
                   revision: session.revision,
                   paths,
                   target,
+                });
+            }}
+          />
+          <AdaptiveZipBasePicker
+            key={session?.id ?? 'new'}
+            session={session}
+            disabled={
+              locked ||
+              readingFiles ||
+              hasEdits ||
+              Boolean(authorMarkdown.trim())
+            }
+            onUpload={uploadZipBase}
+            onSelect={(uploadId, skillId) => {
+              if (session)
+                change({
+                  type: 'selectZipBase',
+                  revision: session.revision,
+                  uploadId,
+                  skillId,
                 });
             }}
           />
@@ -774,6 +825,9 @@ export function AdaptiveSkillCreationEntry({
                 const replaces = related.some(
                   ({ status }) => status === 'accepted',
                 );
+                const confirmsExecution = executionQuestion?.options?.some(
+                  (option) => option.candidateId === item.id,
+                );
                 return (
                   <article
                     className="adaptive-creation-candidate"
@@ -813,7 +867,7 @@ export function AdaptiveSkillCreationEntry({
                       </label>
                     )}
                     <div className="adaptive-creation-actions">
-                      {item.status === 'accepted' ? (
+                      {item.status === 'accepted' && !confirmsExecution ? (
                         <span>已采纳</span>
                       ) : (
                         <button
@@ -828,7 +882,11 @@ export function AdaptiveSkillCreationEntry({
                             })
                           }
                         >
-                          {replaces ? '采纳并替换冲突做法' : '采纳'}
+                          {replaces
+                            ? '采纳并替换冲突做法'
+                            : item.status === 'accepted'
+                              ? '确认这项执行做法'
+                              : '采纳'}
                         </button>
                       )}
                       {item.status === 'deferred' ? (
@@ -848,6 +906,43 @@ export function AdaptiveSkillCreationEntry({
                           搁置
                         </button>
                       )}
+                      {item.status === 'rejected' && <span>已拒绝</span>}
+                      {item.status === 'local_only' && <span>仅用于本题</span>}
+                      <details>
+                        <summary>其他决定</summary>
+                        <div className="adaptive-creation-actions">
+                          <button
+                            type="button"
+                            disabled={
+                              inputsLocked || item.status === 'rejected'
+                            }
+                            onClick={() =>
+                              change({
+                                type: 'reject',
+                                revision: session.revision,
+                                candidateId: item.id,
+                              })
+                            }
+                          >
+                            拒绝
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              inputsLocked || item.status === 'local_only'
+                            }
+                            onClick={() =>
+                              change({
+                                type: 'localOnly',
+                                revision: session.revision,
+                                candidateId: item.id,
+                              })
+                            }
+                          >
+                            仅用于本题
+                          </button>
+                        </div>
+                      </details>
                       {ruleEdit?.id === item.id ? (
                         <>
                           <button
@@ -901,7 +996,12 @@ export function AdaptiveSkillCreationEntry({
                 <button
                   type="button"
                   className="adaptive-creation-primary"
-                  disabled={locked || hasEdits || Boolean(pendingBundle)}
+                  disabled={
+                    locked ||
+                    hasEdits ||
+                    Boolean(pendingBundle) ||
+                    Boolean(zipNeedsScope)
+                  }
                   onClick={previewDraft}
                 >
                   {generating
@@ -944,6 +1044,11 @@ export function AdaptiveSkillCreationEntry({
               {unchangedBundle && !pendingBundle && (
                 <p className="adaptive-creation-note">
                   预览与底稿相同。修改文件后可保存为新版本。
+                </p>
+              )}
+              {executionQuestion && (
+                <p className="adaptive-creation-note" role="status">
+                  回答执行问题后可保存正式版本。{executionQuestion.text}
                 </p>
               )}
               {preview.fileDiffs?.map((diff) => (
@@ -1148,6 +1253,7 @@ export function AdaptiveSkillCreationEntry({
                     preview.stale ||
                     hasEdits ||
                     unchangedBundle ||
+                    Boolean(executionQuestion) ||
                     Boolean(pendingBundle)
                   }
                   onClick={() =>

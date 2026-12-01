@@ -1,5 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AdaptiveCreationService } from './adaptive-creation-service.js';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type {
+  AdaptiveCreationHarness,
+  AdaptiveCreationService,
+} from './adaptive-creation-service.js';
 
 const url = process.env.TEST_ADAPTIVE_DATABASE_URL;
 if (
@@ -102,6 +107,25 @@ describe.skipIf(!url)(
             const answer = evidence.find(
               (item) => item.content === '面向高二学生。',
             );
+            const incidental = evidence.at(-1);
+            if (incidental?.content === '好的。版式简洁。') {
+              return {
+                objective: '复核高中数学作业',
+                candidates: [],
+                cognition: {
+                  question: null,
+                  answer: { sourceId: incidental.id, quote: '好的。' },
+                  observations: [
+                    {
+                      dimension: 'completion_evidence' as const,
+                      op: 'set' as const,
+                      sourceId: incidental.id,
+                      quote: '版式简洁。',
+                    },
+                  ],
+                },
+              };
+            }
             const acknowledgement = evidence.find(
               (item) => item.content === '对，没错。',
             );
@@ -164,6 +188,9 @@ describe.skipIf(!url)(
                         ]
                       : []),
                 ],
+                answer: answer
+                  ? { sourceId: answer.id, quote: answer.content }
+                  : null,
                 question: answer
                   ? undecided && !deliverable
                     ? {
@@ -189,6 +216,25 @@ describe.skipIf(!url)(
           if (primary && comment) {
             return {
               objective: '整理评价规则',
+              ...(evidence.some(
+                ({ content }) => content === '必须确定正式评分口径。',
+              ) && {
+                cognition: {
+                  observations: [],
+                  question: {
+                    dimension: 'teaching_strategy' as const,
+                    impact: 'execution_rule' as const,
+                    text: '这次解释给 2 分还是 3 分？',
+                    options: [primary, comment].map(
+                      ({ id: sourceId, content: quote }, index) => ({
+                        sourceId,
+                        quote,
+                        rule: index === 0 ? '解释给 2 分。' : '解释给 3 分。',
+                      }),
+                    ),
+                  },
+                },
+              }),
               candidates: [
                 {
                   rule: '解释给 2 分。',
@@ -203,6 +249,17 @@ describe.skipIf(!url)(
                     { sourceId: primary.id, quote: primary.content },
                   ],
                 },
+                ...(evidence.some(
+                  ({ content }) => content === '必须确定正式评分口径。',
+                )
+                  ? [
+                      {
+                        rule: '记录评分依据',
+                        quote: primary.content,
+                        sourceId: primary.id,
+                      },
+                    ]
+                  : []),
               ],
             };
           }
@@ -264,6 +321,244 @@ describe.skipIf(!url)(
 
     afterAll(async () => {
       await closeDb?.();
+    });
+
+    it('keeps a critical execution question through unrelated edits and rejects publishing until answered', async () => {
+      const actor = `${owner}-question`;
+      const id = await start(actor);
+      const opening = await service.change(actor, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '目标是复核高中数学作业。',
+        materials: [],
+      });
+      const incidental = await service.change(actor, id, {
+        type: 'turn',
+        revision: opening.revision,
+        instruction: '好的。版式简洁。',
+        materials: [],
+      });
+      expect(incidental.creationQuestion).toEqual(opening.creationQuestion);
+      const provisional = await service.change(actor, id, {
+        type: 'preview',
+        revision: incidental.revision,
+        allowPending: true,
+      });
+      expect(provisional.preview?.skillMd).toBeTruthy();
+      await expect(
+        service.change(actor, id, {
+          type: 'save',
+          revision: provisional.revision,
+          previewHash: provisional.preview!.hash,
+        }),
+      ).rejects.toMatchObject({ code: 'ADAPTIVE_EXECUTION_DECISION_REQUIRED' });
+      const answered = await service.change(actor, id, {
+        type: 'turn',
+        revision: provisional.revision,
+        instruction: '面向高二学生。',
+        materials: [],
+      });
+      expect(answered.creationQuestion).toBeNull();
+      const checked = await service.change(actor, id, {
+        type: 'preview',
+        revision: answered.revision,
+        allowPending: true,
+      });
+      const saved = await service.change(actor, id, {
+        type: 'save',
+        revision: checked.revision,
+        previewHash: checked.preview!.hash,
+      });
+      expect(saved.saved?.skillVersionId).toBeTruthy();
+    });
+
+    it('records rejected and local-only decisions separately and leaves both out of generation', async () => {
+      const id = await start();
+      const draft = await service.change(owner, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '先提醒学生补写单位。追加作业。',
+        materials: [],
+      });
+      const [first, second] = draft.candidates;
+      const rejected = await service.change(owner, id, {
+        type: 'reject',
+        revision: draft.revision,
+        candidateId: first.id,
+      });
+      const local = await service.change(owner, id, {
+        type: 'localOnly',
+        revision: rejected.revision,
+        candidateId: second.id,
+      });
+      const restored = await service.get(owner, id);
+      expect(restored.candidates.map(({ status }) => status)).toEqual([
+        'rejected',
+        'local_only',
+      ]);
+      expect(restored.candidates[0].decisions?.at(-1)).toMatchObject({
+        status: 'rejected',
+        actorId: owner,
+        revision: draft.revision,
+      });
+      expect(restored.candidates[1].decisions?.at(-1)).toMatchObject({
+        status: 'local_only',
+        actorId: owner,
+        revision: rejected.revision,
+      });
+      await service.change(owner, id, {
+        type: 'preview',
+        revision: local.revision,
+        allowPending: false,
+      });
+      expect(lastComposedRules).toEqual([]);
+    });
+
+    it('resolves a score conflict by adopting one source-linked option rather than repeating the answer', async () => {
+      const actor = `${owner}-rubric-choice`;
+      const id = await start(actor);
+      const draft = await service.change(actor, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '必须确定正式评分口径。',
+        materials: [
+          { name: '正文', content: '正文：解释给 2 分。' },
+          { name: '批注', content: '批注：解释给 3 分。' },
+        ],
+      });
+      const unrelated = await service.change(actor, id, {
+        type: 'adopt',
+        revision: draft.revision,
+        candidateId: draft.candidates[2].id,
+      });
+      expect(unrelated.creationQuestion?.text).toBe(
+        '这次解释给 2 分还是 3 分？',
+      );
+      const reviewed = await service.change(actor, id, {
+        type: 'adopt',
+        revision: unrelated.revision,
+        candidateId: draft.candidates[0].id,
+      });
+      expect(reviewed.creationQuestion).toBeNull();
+      const preview = await service.change(actor, id, {
+        type: 'preview',
+        revision: reviewed.revision,
+        allowPending: true,
+      });
+      expect(lastComposedRules).toEqual(['解释给 2 分。', '记录评分依据']);
+      expect(preview.preview?.skillMd).toContain('解释给 2 分。');
+      const withdrawn = await service.change(actor, id, {
+        type: 'reject',
+        revision: preview.revision,
+        candidateId: draft.candidates[0].id,
+      });
+      const newPreview = await service.change(actor, id, {
+        type: 'preview',
+        revision: withdrawn.revision,
+        allowPending: true,
+      });
+      await expect(
+        service.change(actor, id, {
+          type: 'save',
+          revision: newPreview.revision,
+          previewHash: newPreview.preview!.hash,
+        }),
+      ).rejects.toMatchObject({ code: 'ADAPTIVE_EXECUTION_DECISION_REQUIRED' });
+    });
+
+    it('stages a ZIP snapshot in the draft and only creates a repository version after explicit saving', async () => {
+      const actor = `${owner}-zip`;
+      const { query } = await import('./db.js');
+      const count = async () =>
+        Number(
+          (
+            await query<{ count: string }>(
+              'select count(*) from agent_packages where user_id = $1',
+              [actor],
+            )
+          ).rows[0].count,
+        );
+      const initialPackageCount = await count();
+      const id = await start(actor);
+      const skill = {
+        id: 'feedback',
+        dirName: 'adaptive-feedback',
+        name: '课堂反馈',
+        description: '用于老师复核学生课堂反馈的任务。',
+        skillMd: manuscript,
+        bundle: {
+          formatVersion: 1 as const,
+          files: [
+            {
+              path: 'references/rubric.md',
+              content: '甲项\n乙项\n丙项\n',
+              purpose: '评分',
+            },
+          ],
+        },
+      };
+      const staged = await service.stageZipBase(actor, id, 0, '课堂反馈.zip', [
+        skill,
+      ]);
+      expect(staged.adaptation).toBeUndefined();
+      expect(await count()).toBe(initialPackageCount);
+      await expect(
+        service.stageZipBase(owner, id, staged.revision, '另一份.zip', [skill]),
+      ).rejects.toMatchObject({ statusCode: 404 });
+      const selected = await service.change(actor, id, {
+        type: 'selectZipBase',
+        revision: staged.revision,
+        uploadId: staged.zipBaseUpload!.id,
+        skillId: skill.id,
+      });
+      await expect(
+        service.change(actor, id, {
+          type: 'preview',
+          revision: selected.revision,
+          allowPending: true,
+        }),
+      ).rejects.toMatchObject({ code: 'ADAPTIVE_ZIP_SCOPE_REQUIRED' });
+      const paths = ['references/rubric.md'];
+      await expect(
+        service.change(actor, id, {
+          type: 'adaptationScope',
+          revision: selected.revision,
+          paths,
+          target: 'original-package',
+        }),
+      ).rejects.toMatchObject({ statusCode: 422 });
+      const scoped = await service.change(actor, id, {
+        type: 'adaptationScope',
+        revision: selected.revision,
+        paths,
+        target: 'new-package',
+      });
+      const rules = await service.change(actor, id, {
+        type: 'addRule',
+        revision: scoped.revision,
+        rule: '更新第一条',
+      });
+      const preview = await service.change(actor, id, {
+        type: 'preview',
+        revision: rules.revision,
+        allowPending: true,
+      });
+      expect(await count()).toBe(initialPackageCount);
+      expect(preview.preview?.fileChanges?.[0]).toMatchObject({
+        path: paths[0],
+        content: '清单甲项\n乙项\n丙项\n',
+      });
+      const saved = await service.change(actor, id, {
+        type: 'save',
+        revision: preview.revision,
+        previewHash: preview.preview!.hash,
+      });
+      expect(await count()).toBe(initialPackageCount + 1);
+      const { rows } = await query<{ based_on_version_id: number | null }>(
+        'select based_on_version_id from agent_skill_versions where id = $1',
+        [saved.saved?.skillVersionId],
+      );
+      expect(rows[0]?.based_on_version_id).toBeNull();
     });
 
     it('merges an authorized supporting file and saves only after the teacher resolves overlap', async () => {
@@ -1123,6 +1418,252 @@ describe.skipIf(!url)(
       expect(await service.get(owner, id)).toMatchObject({
         preview: null,
         generating: false,
+      });
+    });
+
+    describe('durable adaptive preview execution', () => {
+      const fixtureLease = { leaseMs: 800, pollMs: 25 };
+      const analyse: AdaptiveCreationHarness['analyse'] = async () => ({
+        objective: '为课堂作业生成反馈',
+        candidates: [],
+      });
+      const compose: AdaptiveCreationHarness['compose'] = async () => ({
+        name: '课堂反馈',
+        skillMd: manuscript,
+      });
+      let db: typeof import('./db.js');
+      let createService: typeof import('./adaptive-creation-service.js').createAdaptiveCreationService;
+
+      beforeAll(async () => {
+        db = await import('./db.js');
+        ({ createAdaptiveCreationService: createService } =
+          await import('./adaptive-creation-service.js'));
+      });
+
+      async function newDraft(worker: AdaptiveCreationService) {
+        const draft = await worker.start(owner);
+        return worker.change(owner, draft.id, {
+          type: 'turn',
+          revision: draft.revision,
+          instruction: '制作一个供老师复核课堂作业的 Skill。',
+          materials: [],
+        });
+      }
+
+      it('closes the active provider connection when another service cancels the preview', async () => {
+        let started = false;
+        let providerClosed = false;
+        const provider = createServer((_request, response) => {
+          started = true;
+          response.on('close', () => {
+            providerClosed = true;
+          });
+        });
+        await new Promise<void>((resolve) =>
+          provider.listen(0, '127.0.0.1', resolve),
+        );
+        const { port } = provider.address() as AddressInfo;
+        const worker = createService(
+          {
+            analyse,
+            compose: async (_input, signal) => {
+              await fetch(`http://127.0.0.1:${port}/`, { signal });
+              return compose(_input, signal);
+            },
+          },
+          fixtureLease,
+        );
+        const other = createService({ analyse, compose }, fixtureLease);
+        try {
+          const draft = await newDraft(worker);
+          const work = worker
+            .change(owner, draft.id, {
+              type: 'preview',
+              revision: draft.revision,
+              allowPending: true,
+            })
+            .catch((error: unknown) => error);
+          await vi.waitFor(() => expect(started).toBe(true));
+          const claimed = await other.get(owner, draft.id);
+          expect(claimed.generating).toBe(true);
+          const cancelled = await other.change(owner, draft.id, {
+            type: 'cancelPreview',
+            revision: draft.revision,
+          });
+          expect(cancelled.generating).toBe(false);
+          await vi.waitFor(() => expect(providerClosed).toBe(true));
+          expect(await work).toMatchObject({ statusCode: 409 });
+          expect(await other.get(owner, draft.id)).toEqual(cancelled);
+        } finally {
+          provider.closeAllConnections();
+          await new Promise<void>((resolve) => provider.close(() => resolve()));
+        }
+      });
+
+      it.each([
+        ['legacy', null],
+        ['expired', '2000-01-01T00:00:00Z'],
+      ])(
+        'recovers an abandoned %s preview and waits for an explicit retry',
+        async (_kind, expiry) => {
+          const worker = createService({ analyse, compose }, fixtureLease);
+          const draft = await newDraft(worker);
+          const request = {
+            id: 'abandoned-preview',
+            revision: draft.revision,
+            allowPending: true,
+          };
+          const claimed = {
+            ...draft,
+            revision: draft.revision + 1,
+            generating: true,
+            previewRequests: [request],
+          };
+          await db.query(
+            `update skill_adaptive_creation_sessions
+            set draft = $2::jsonb, revision = $3, preview_lease_expires_at = $4
+            where id = $1`,
+            [draft.id, JSON.stringify(claimed), claimed.revision, expiry],
+          );
+
+          const model = vi.fn(compose);
+          const restarted = createService(
+            { analyse, compose: model },
+            fixtureLease,
+          );
+          const recoveringPeer = createService(
+            { analyse, compose: model },
+            fixtureLease,
+          );
+          const [recovered, concurrentStatus] = await Promise.all([
+            restarted.get(owner, draft.id),
+            recoveringPeer.get(owner, draft.id),
+          ]);
+          expect(recovered).toEqual({
+            ...claimed,
+            revision: claimed.revision + 1,
+            generating: false,
+          });
+          expect(concurrentStatus).toEqual(recovered);
+          const replay = await restarted.change(owner, draft.id, {
+            type: 'preview',
+            revision: request.revision,
+            requestId: request.id,
+            allowPending: request.allowPending,
+          });
+          expect(replay).toEqual(recovered);
+          expect(model).not.toHaveBeenCalled();
+
+          const retry = await restarted.change(owner, draft.id, {
+            type: 'preview',
+            revision: recovered.revision,
+            allowPending: true,
+          });
+          expect(retry.preview?.skillMd).toContain('先提醒学生补写单位');
+          expect(retry.evidence).toEqual(draft.evidence);
+          expect(model).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('renews an active lease without changing the teacher-facing revision', async () => {
+        let started = false;
+        let finish!: () => void;
+        const wait = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        const worker = createService(
+          {
+            analyse,
+            compose: async (input, signal) => {
+              started = true;
+              await wait;
+              return compose(input, signal);
+            },
+          },
+          fixtureLease,
+        );
+        const draft = await newDraft(worker);
+        const work = worker.change(owner, draft.id, {
+          type: 'preview',
+          revision: draft.revision,
+          allowPending: true,
+        });
+        const rendered = expect(work).resolves.toMatchObject({
+          generating: false,
+          preview: { skillMd: expect.stringContaining('先提醒学生补写单位') },
+        });
+        try {
+          await vi.waitFor(() => expect(started).toBe(true));
+          const claim = await worker.get(owner, draft.id);
+          const shortened = await db.query<{ expires: Date }>(
+            `update skill_adaptive_creation_sessions
+              set preview_lease_expires_at = clock_timestamp() + interval '300 milliseconds'
+              where id = $1 returning preview_lease_expires_at as expires`,
+            [draft.id],
+          );
+          await vi.waitFor(async () => {
+            const current = await db.query<{ expires: Date }>(
+              `select preview_lease_expires_at as expires
+                from skill_adaptive_creation_sessions where id = $1`,
+              [draft.id],
+            );
+            expect(current.rows[0].expires.getTime()).toBeGreaterThan(
+              shortened.rows[0].expires.getTime(),
+            );
+          });
+          expect(await worker.get(owner, draft.id)).toEqual(claim);
+        } finally {
+          finish();
+          await rendered;
+        }
+      });
+
+      it('fences a late model result after expiry even before any status poll', async () => {
+        let started = false;
+        let abortedAtProviderReturn: boolean | undefined;
+        let finish!: () => void;
+        const wait = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        const worker = createService(
+          {
+            analyse,
+            compose: async (input, signal) => {
+              started = true;
+              await wait;
+              abortedAtProviderReturn = signal.aborted;
+              return compose(input, signal);
+            },
+          },
+          { leaseMs: 10_000, pollMs: 5_000 },
+        );
+        const draft = await newDraft(worker);
+        const work = worker.change(owner, draft.id, {
+          type: 'preview',
+          revision: draft.revision,
+          allowPending: true,
+        });
+        const rejected = expect(work).rejects.toMatchObject({
+          statusCode: 409,
+        });
+        try {
+          await vi.waitFor(() => expect(started).toBe(true));
+          await db.query(
+            `update skill_adaptive_creation_sessions
+              set preview_lease_expires_at = clock_timestamp() - interval '1 second'
+              where id = $1`,
+            [draft.id],
+          );
+        } finally {
+          finish();
+          await rejected;
+        }
+        expect(abortedAtProviderReturn).toBe(false);
+        expect(await worker.get(owner, draft.id)).toMatchObject({
+          generating: false,
+          preview: null,
+          revision: draft.revision + 2,
+        });
       });
     });
   },

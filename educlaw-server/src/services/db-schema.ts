@@ -710,6 +710,7 @@ export const schemaStatements = historicalSchemaStatements.concat(
     )
   `,
   `alter table skill_adaptive_creation_sessions add column if not exists workspace_id uuid`,
+  `alter table skill_adaptive_creation_sessions add column if not exists preview_lease_expires_at timestamptz`,
   `create index if not exists idx_adaptive_creation_workspace on skill_adaptive_creation_sessions (user_id, workspace_id)`,
   `
     create table if not exists skill_adaptive_creation_workspaces (

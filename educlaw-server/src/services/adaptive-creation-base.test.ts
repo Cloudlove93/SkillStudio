@@ -84,6 +84,26 @@ const changes = [
 ];
 const allowed = ['SKILL.md', 'references/criteria.md'];
 
+it('rejects saving a ZIP base into the original repository package before any query', async () => {
+  const { saveAdaptiveCreationBasePreview } =
+    await import('./adaptive-creation-base.js');
+  const db = {
+    query: () => {
+      throw new Error('ZIP adaptation has no original repository package');
+    },
+  };
+  await expect(
+    saveAdaptiveCreationBasePreview(
+      db,
+      actor,
+      { source: 'zip', uploadId: 'upload-id', fileName: 'feedback.zip', skill },
+      allowed,
+      changes,
+      'original-package',
+    ),
+  ).rejects.toMatchObject({ code: 'ADAPTIVE_INVALID_ZIP_TARGET' });
+});
+
 describe('fixed-version adaptation file scope', () => {
   const base = {
     packageId: '1',

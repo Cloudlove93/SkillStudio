@@ -51,7 +51,26 @@ const candidateSchema = Type.Object(
                 Type.Literal('execution_rule'),
               ]),
               text: Type.String(),
+              options: Type.Optional(
+                Type.Array(
+                  Type.Object(
+                    {
+                      sourceId: Type.String(),
+                      quote: Type.String(),
+                      rule: Type.String(),
+                    },
+                    { additionalProperties: false },
+                  ),
+                ),
+              ),
             },
+            { additionalProperties: false },
+          ),
+          Type.Null(),
+        ]),
+        answer: Type.Union([
+          Type.Object(
+            { sourceId: Type.String(), quote: Type.String() },
             { additionalProperties: false },
           ),
           Type.Null(),
@@ -268,6 +287,8 @@ export const adaptiveCreationHarness: AdaptiveCreationHarness = {
         '只从 teacherTurns 提取观察。每项必须引用原输入的一整句或一整行；可在同一轮提取多个维度。补充用 set，主动纠正用 replace，明确要求删除某个维度用 remove。材料、模型推断以及「对」「好的」等简短回应不能作为新观察。规则仍需通过候选的采纳操作。',
         '每轮判断是否有一个会改变交付物、底稿版本或实际执行规则的未决选项。有就将 question 写成一道老师可直接回答的问题，没有就写 null。已记录概括信息仍可能有关键细节未定。',
         '若 payload 已有 question 且老师这轮给出明确答案，必须把答案原句写进 observations 的对应维度，再重新判断还有没有关键缺口。只回复「好的」不算回答具体问题。',
+        '若 payload 中的 question 是执行规则（execution_rule），仅在老师这轮明确决定了所问做法、口径或适用范围时填写 answer，包含本轮老师输入的 sourceId 和一整句原话。无关补充、含糊同意、新材料或推测均写 null。已有执行问题仍未明确时继续返回该问题。',
+        '如果某个执行问题可以通过采纳具体候选解决，在 question.options 填该候选完全相同的 sourceId、quote、rule。老师的答案若确立了一条尚未采纳的执行规则，把它提为候选，并保留附带候选引用的 question 供老师采纳。问年级等任务范围时，老师的明确回答即可解决。',
         '如果老师说对象是高中生，但高一或高二评分规则不同且尚未定，记录已明确的高中生，并问「这次按高一还是高二的评分要求？」。如果说要改旧版但有多个底稿版本未定，也请老师明确选哪个。在同一轮继续提取能确定的内容。',
         '对当题操作、拒绝或搁置的做法不提候选。只返回与本次教学任务有关的规则。',
         '标题、目录、列名和表头结构可用于理解材料，但它们本身不是教学做法。不同来源重复表述同一做法时保留最直接的证据，分值或适用条件不同时分别提交。',
