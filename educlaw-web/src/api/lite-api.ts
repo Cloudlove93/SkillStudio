@@ -1,4 +1,6 @@
 import type {
+  AdaptiveArtifactList,
+  AdaptiveShareMaterials,
   AdaptiveCreationChange,
   AdaptiveCreationSession,
   AgentPackageDetail,
@@ -808,6 +810,12 @@ export const liteApi = {
     guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'start' }),
   adaptiveCreationSession: (token: string, sessionId: string) =>
     guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'get', sessionId }),
+  adaptiveCreationArtifacts: (token: string, sessionId: string) =>
+    guidedActionRequest<AdaptiveArtifactList>(token, ADAPTIVE_CREATION_ACTION, { type: 'listArtifacts', sessionId }),
+  addAdaptiveCreationArtifact: (token: string, sessionId: string, name: string) =>
+    guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'addArtifact', sessionId, name }),
+  shareAdaptiveCreationEvidence: (token: string, sessionId: string, share: AdaptiveShareMaterials) =>
+    guidedActionRequest<AdaptiveArtifactList>(token, ADAPTIVE_CREATION_ACTION, { type: 'shareEvidence', sessionId, share }),
   changeAdaptiveCreation: (token: string, sessionId: string, change: AdaptiveCreationChange) =>
     guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'change', sessionId, change }),
   startArenaRun: (

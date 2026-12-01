@@ -1,12 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type {
   AdaptiveCandidate,
+  AdaptiveArtifactList,
   AdaptiveCreationChange,
   AdaptiveCreationSession,
   AdaptiveEvidence,
+  AdaptiveShareMaterials,
   AgentPackageSnapshot,
+  PackageSkill,
 } from '@educlaw/shared';
 import { query, withTransaction, type Queryable } from './db.js';
+import {
+  applyAdaptiveCreationBaseChanges,
+  resolveAdaptiveCreationBase,
+  saveAdaptiveCreationBasePreview,
+  validateAdaptiveCreationAllowedPaths,
+} from './adaptive-creation-base.js';
 import { createPackageWithSnapshotTx } from './package-service.js';
 import { missingSkillBundleLinks } from './skill-bundle.js';
 import {
@@ -17,9 +26,13 @@ import {
 export type AdaptiveProposal = Pick<
   AdaptiveCandidate,
   'rule' | 'sourceId' | 'quote'
->;
+> & { conflictsWith?: { sourceId: string; quote: string }[] };
 type Manuscript = { name: string; skillMd: string };
 type Preview = NonNullable<AdaptiveCreationSession['preview']>;
+type Adaptation = NonNullable<AdaptiveCreationSession['adaptation']>;
+type PreviewRequest = NonNullable<
+  AdaptiveCreationSession['previewRequests']
+>[number];
 
 export interface AdaptiveCreationHarness {
   analyse(
@@ -30,6 +43,15 @@ export interface AdaptiveCreationHarness {
     input: { goal: string; rules: string[] },
     signal: AbortSignal,
   ): Promise<Manuscript>;
+  adapt?(
+    input: {
+      goal: string;
+      rules: string[];
+      skill: PackageSkill;
+      paths: string[];
+    },
+    signal: AbortSignal,
+  ): Promise<unknown>;
 }
 
 export class AdaptiveCreationError extends Error {
@@ -53,6 +75,58 @@ function conflict(): never {
 
 function checkRevision(session: AdaptiveCreationSession, revision: number) {
   if (session.revision !== revision || session.saved) conflict();
+}
+
+function findPreviewRequest(
+  session: AdaptiveCreationSession,
+  request: PreviewRequest,
+) {
+  const original = session.previewRequests?.find(
+    (item) => item.id === request.id,
+  );
+  if (
+    original &&
+    (original.allowPending !== request.allowPending ||
+      original.revision !== request.revision)
+  ) {
+    throw new AdaptiveCreationError(
+      'ADAPTIVE_PREVIEW_REQUEST_CONFLICT',
+      '该预览请求已对应另一份输入，若要重新生成请发起新的请求。',
+      409,
+    );
+  }
+  if (
+    original &&
+    ((original.previewHash &&
+      (session.preview?.hash !== original.previewHash ||
+        session.preview.stale)) ||
+      (!original.previewHash &&
+        session.previewRequests?.at(-1)?.id !== original.id))
+  ) {
+    throw new AdaptiveCreationError(
+      'ADAPTIVE_PREVIEW_SUPERSEDED',
+      '这次预览已有后续变更，请核对当前预览。',
+      409,
+    );
+  }
+  return original;
+}
+
+function archiveManuscript(
+  draft: AdaptiveCreationSession,
+): Pick<AdaptiveCreationSession, 'archivedManuscripts'> {
+  if (
+    !draft.preview ||
+    draft.archivedManuscripts?.some(({ hash }) => hash === draft.preview?.hash)
+  )
+    return {};
+  const { name, skillMd, hash, fileDiffs } = draft.preview;
+  return {
+    archivedManuscripts: [
+      ...(draft.archivedManuscripts ?? []),
+      { name, skillMd, hash, fileDiffs },
+    ],
+  };
 }
 
 function packageSnapshot({ name, skillMd }: Manuscript): AgentPackageSnapshot {
@@ -102,6 +176,46 @@ function preparePreview(draft: Manuscript): Preview {
   };
 }
 
+function prepareAdaptationPreview(
+  adaptation: Adaptation,
+  changes: unknown,
+): Preview {
+  const { base, paths, target } = adaptation;
+  const { skill, fileChanges, fileDiffs } = applyAdaptiveCreationBaseChanges(
+    base,
+    paths,
+    changes,
+  );
+  const hash = createHash('sha256')
+    .update(
+      JSON.stringify({
+        packageId: base.packageId,
+        version: base.skillVersionId,
+        head: base.expectedPackageVersionId,
+        target,
+        paths,
+        changes: fileChanges.map(
+          ({ path, operation, reason, content, purpose }) => [
+            path,
+            operation,
+            reason,
+            content,
+            purpose,
+          ],
+        ),
+      }),
+    )
+    .digest('hex');
+  return {
+    name: skill.name,
+    skillMd: skill.skillMd,
+    hash,
+    stale: false,
+    fileChanges,
+    fileDiffs,
+  };
+}
+
 function verifyProposals(
   evidence: readonly AdaptiveEvidence[],
   suggestions: AdaptiveProposal[],
@@ -129,7 +243,35 @@ function verifyProposals(
       status: 'pending',
     });
   }
-  return candidates;
+  const links = new Map(
+    candidates.map((candidate) => [
+      candidate.id,
+      new Set(candidate.conflictsWith),
+    ]),
+  );
+  for (const suggestion of suggestions) {
+    const candidate = candidates.find(
+      (item) =>
+        item.sourceId === suggestion.sourceId &&
+        item.quote === suggestion.quote.trim(),
+    );
+    if (!candidate) continue;
+    for (const reference of suggestion.conflictsWith ?? []) {
+      const other = candidates.find(
+        (item) =>
+          item.sourceId === reference.sourceId &&
+          item.quote === reference.quote.trim(),
+      );
+      if (other && other.id !== candidate.id) {
+        links.get(candidate.id)!.add(other.id);
+        links.get(other.id)!.add(candidate.id);
+      }
+    }
+  }
+  return candidates.map((item) => {
+    const related = links.get(item.id)!;
+    return related.size ? { ...item, conflictsWith: [...related] } : item;
+  });
 }
 
 async function readSession(
@@ -138,8 +280,12 @@ async function readSession(
   id: string,
   lock = false,
 ): Promise<AdaptiveCreationSession> {
-  const result = await db.query<{ draft: AdaptiveCreationSession }>(
-    `select draft from skill_adaptive_creation_sessions where user_id = $1 and id = $2${lock ? ' for update' : ''}`,
+  const result = await db.query<{
+    draft: AdaptiveCreationSession;
+    workspace: string;
+  }>(
+    `select draft, coalesce(workspace_id, id) as workspace
+      from skill_adaptive_creation_sessions where user_id = $1 and id = $2${lock ? ' for update' : ''}`,
     [userId, id],
   );
   if (!result.rows[0]) {
@@ -149,7 +295,8 @@ async function readSession(
       404,
     );
   }
-  return result.rows[0].draft;
+  const { draft, workspace } = result.rows[0];
+  return { ...draft, workspaceId: workspace };
 }
 
 async function writeSession(
@@ -160,13 +307,88 @@ async function writeSession(
 ): Promise<AdaptiveCreationSession> {
   const next = { ...current, ...changes, revision: current.revision + 1 };
   const result = await db.query(
-    `update skill_adaptive_creation_sessions
-        set draft = $4::jsonb, revision = $5
-      where user_id = $1 and id = $2 and revision = $3`,
+    `with changed as (
+       update skill_adaptive_creation_sessions set draft = $4::jsonb, revision = $5
+       where user_id = $1 and id = $2 and revision = $3
+       returning coalesce(workspace_id, id) as workspace
+     )
+     insert into skill_adaptive_creation_workspaces (id, user_id, revision)
+       select workspace, $1, 1 from changed
+     on conflict (id) do update set revision = skill_adaptive_creation_workspaces.revision + 1`,
     [userId, current.id, current.revision, JSON.stringify(next), next.revision],
   );
   if (result.rowCount !== 1) conflict();
   return next;
+}
+
+function acceptedRules(draft: AdaptiveCreationSession) {
+  return draft.candidates
+    .filter(({ status }) => status === 'accepted')
+    .map(({ rule }) => rule);
+}
+
+function activeRuleConflicts(
+  draft: AdaptiveCreationSession,
+  candidate: AdaptiveCandidate,
+) {
+  return draft.candidates.filter(
+    (item) =>
+      item.status === 'accepted' && candidate.conflictsWith?.includes(item.id),
+  );
+}
+
+function conflictingRules(): never {
+  throw new AdaptiveCreationError(
+    'ADAPTIVE_RULE_CONFLICT',
+    '这几条做法在同一情境下有冲突。请核对后明确选择要采纳的做法。',
+    409,
+  );
+}
+
+function mergeManuscript(
+  draft: AdaptiveCreationSession,
+  previous: Preview,
+  rules: string[],
+): string {
+  const prior = draft.mergeBase?.rules ?? [];
+  if (prior.some((rule) => !rules.includes(rule))) {
+    throw new AdaptiveCreationError(
+      'ADAPTIVE_RECONCILIATION_REQUIRED',
+      '有原先采纳的做法已撤回。请核对手稿中的相关内容，再确认当前预览。',
+      409,
+    );
+  }
+  const added = rules.filter((rule) => !prior.includes(rule));
+  if (!added.length) return previous.skillMd;
+  const sections = [
+    ...previous.skillMd.matchAll(/^#{1,2}[ \t]+Instructions[ \t]*\r?$/gim),
+  ];
+  if (sections.length !== 1) {
+    throw new AdaptiveCreationError(
+      'ADAPTIVE_RECONCILIATION_REQUIRED',
+      '手稿中的 Instructions 位置不唯一，请手动合并并核对。',
+      409,
+    );
+  }
+  const end = sections[0].index! + sections[0][0].length;
+  const body = previous.skillMd.slice(end);
+  const nextSection = /^#{1,2}[ \t]+\S/m.exec(body)?.index ?? body.length;
+  const position = end + nextSection;
+  const eol = previous.skillMd.includes('\r\n') ? '\r\n' : '\n';
+  const addition = added
+    .map((rule) => `- ${rule.replace(/\r?\n/g, eol + '  ')}`)
+    .join(eol);
+  return (
+    previous.skillMd.slice(0, position) +
+    eol +
+    '### 已采纳做法' +
+    eol +
+    eol +
+    addition +
+    eol +
+    eol +
+    previous.skillMd.slice(position)
+  );
 }
 
 function requirePreview(session: AdaptiveCreationSession): Preview {
@@ -204,6 +426,47 @@ export function createAdaptiveCreationService(
     string,
     { revision: number; controller: AbortController }
   >();
+
+  async function writeInputs(
+    userId: string,
+    current: AdaptiveCreationSession,
+    changes: Partial<AdaptiveCreationSession>,
+  ) {
+    const next = await writeSession({ query }, userId, current, {
+      ...changes,
+      generating: false,
+    });
+    if (current.generating) {
+      const active = activePreviews.get(current.id);
+      if (active?.revision === current.revision) active.controller.abort();
+    }
+    return next;
+  }
+
+  async function recordPreviewRequest(
+    userId: string,
+    current: AdaptiveCreationSession,
+    request: PreviewRequest,
+    changes: Partial<AdaptiveCreationSession>,
+  ) {
+    try {
+      const session = await writeSession({ query }, userId, current, {
+        ...changes,
+        previewRequests: [...(current.previewRequests ?? []), request],
+      });
+      return { session, claimed: true };
+    } catch (error) {
+      if (
+        error instanceof AdaptiveCreationError &&
+        error.code === 'ADAPTIVE_REVISION_CONFLICT'
+      ) {
+        const latest = await readSession({ query }, userId, current.id);
+        if (findPreviewRequest(latest, request))
+          return { session: latest, claimed: false };
+      }
+      throw error;
+    }
+  }
 
   async function analyse(userId: string, draft: AdaptiveCreationSession) {
     const key = `${draft.id}:${draft.revision}`;
@@ -244,8 +507,20 @@ export function createAdaptiveCreationService(
   }
 
   async function start(userId: string): Promise<AdaptiveCreationSession> {
+    return createArtifact({ query }, userId);
+  }
+
+  async function createArtifact(
+    db: Queryable,
+    userId: string,
+    workspaceId?: string,
+    name?: string,
+  ) {
+    const id = randomUUID();
     const next: AdaptiveCreationSession = {
-      id: randomUUID(),
+      id,
+      workspaceId: workspaceId ?? id,
+      ...(name ? { artifactName: name } : {}),
       revision: 0,
       goal: '',
       evidence: [],
@@ -254,11 +529,138 @@ export function createAdaptiveCreationService(
       preview: null,
       saved: null,
     };
-    await query(
-      'insert into skill_adaptive_creation_sessions (user_id, id, draft) values ($1, $2, $3::jsonb)',
-      [userId, next.id, JSON.stringify(next)],
+    await db.query(
+      `with member as (
+        insert into skill_adaptive_creation_sessions (user_id, id, draft, workspace_id)
+          values ($1, $2, $3::jsonb, $4) returning workspace_id
+      )
+      insert into skill_adaptive_creation_workspaces (id, user_id, revision)
+        select workspace_id, $1, 0 from member
+      on conflict (id) do update set revision = skill_adaptive_creation_workspaces.revision + 1`,
+      [userId, id, JSON.stringify(next), next.workspaceId],
     );
     return next;
+  }
+
+  async function listArtifacts(
+    userId: string,
+    id: string,
+  ): Promise<AdaptiveArtifactList> {
+    const source = await readSession({ query }, userId, id);
+    const list = await query<{
+      revision: string;
+      draft: AdaptiveCreationSession;
+    }>(
+      `select coalesce(workspace.revision, 0) as revision, member.draft
+         from skill_adaptive_creation_sessions member
+         left join skill_adaptive_creation_workspaces workspace
+           on workspace.id = coalesce(member.workspace_id, member.id) and workspace.user_id = member.user_id
+        where member.user_id = $1 and (member.workspace_id = $2 or member.id = $2)
+        order by member.id <> $2, member.id`,
+      [userId, source.workspaceId],
+    );
+    return {
+      id: source.workspaceId!,
+      revision: Number(list.rows[0]?.revision ?? 0),
+      artifacts: list.rows.map(({ draft }) => ({
+        id: draft.id,
+        revision: draft.revision,
+        name: draft.artifactName || draft.goal || '未命名产物',
+        saved: !!draft.saved,
+      })),
+    };
+  }
+
+  async function addArtifact(userId: string, id: string, name: string) {
+    const source = await readSession({ query }, userId, id);
+    return createArtifact({ query }, userId, source.workspaceId!, name);
+  }
+
+  async function shareEvidence(
+    userId: string,
+    id: string,
+    input: AdaptiveShareMaterials,
+  ) {
+    const stopped: { id: string; revision: number }[] = [];
+    await withTransaction(async (db) => {
+      const ids = [id, ...input.targets.map(({ artifactId }) => artifactId)];
+      if (new Set(ids).size !== ids.length) conflict();
+      const result = await db.query<{
+        draft: AdaptiveCreationSession;
+        workspace: string;
+      }>(
+        `select draft, coalesce(workspace_id, id) as workspace from skill_adaptive_creation_sessions
+          where user_id = $1 and id = any($2::uuid[]) order by id for update`,
+        [userId, ids],
+      );
+      const source = result.rows.find(({ draft }) => draft.id === id);
+      if (
+        !source ||
+        result.rows.length !== ids.length ||
+        result.rows.some(({ workspace }) => workspace !== source.workspace)
+      ) {
+        throw new AdaptiveCreationError(
+          'ADAPTIVE_ARTIFACT_NOT_FOUND',
+          '找不到同一工作区内的产物。',
+          404,
+        );
+      }
+      if (source.draft.revision !== input.revision) conflict();
+      const evidence = source.draft.evidence.filter(
+        ({ id: evidenceId, kind }) =>
+          kind === 'material' && input.evidenceIds.includes(evidenceId),
+      );
+      if (
+        !evidence.length ||
+        evidence.length !== new Set(input.evidenceIds).size
+      ) {
+        throw new AdaptiveCreationError(
+          'ADAPTIVE_MATERIAL_NOT_FOUND',
+          '找不到要共享的材料。',
+          422,
+        );
+      }
+      for (const { draft } of result.rows) {
+        const target = input.targets.find(
+          ({ artifactId }) => artifactId === draft.id,
+        );
+        if (!target) continue;
+        checkRevision(draft, target.revision);
+        const additions = evidence.filter(
+          (material) =>
+            !draft.evidence.some(
+              (other) =>
+                other.kind === 'material' &&
+                other.name === material.name &&
+                other.location === material.location &&
+                other.content === material.content &&
+                other.uploadId === material.uploadId,
+            ),
+        );
+        if (!additions.length) continue;
+        await writeSession(
+          db,
+          userId,
+          { ...draft, workspaceId: source.workspace },
+          {
+            evidence: [
+              ...draft.evidence,
+              ...additions.map((entry) => ({ ...entry, id: randomUUID() })),
+            ],
+            preview: stalePreview(draft.preview),
+            analysisPending: true,
+            analysisError: null,
+            generating: false,
+          },
+        );
+        if (draft.generating) stopped.push(draft);
+      }
+    });
+    for (const entry of stopped) {
+      const active = activePreviews.get(entry.id);
+      if (active?.revision === entry.revision) active.controller.abort();
+    }
+    return listArtifacts(userId, id);
   }
 
   async function save(
@@ -278,6 +680,24 @@ export function createAdaptiveCreationService(
       checkRevision(current, revision);
       const preview = requirePreview(current);
       if (preview.stale || preview.hash !== hash) conflict();
+      if (current.adaptation) {
+        if (!preview.fileChanges) conflict();
+        const { base, paths, target } = current.adaptation;
+        if (
+          prepareAdaptationPreview(current.adaptation, preview.fileChanges)
+            .hash !== hash
+        )
+          conflict();
+        const saved = await saveAdaptiveCreationBasePreview(
+          db,
+          userId,
+          base,
+          paths,
+          preview.fileChanges,
+          target,
+        );
+        return writeSession(db, userId, current, { saved });
+      }
       const created = await createPackageWithSnapshotTx(
         db,
         userId,
@@ -299,9 +719,17 @@ export function createAdaptiveCreationService(
   async function generate(
     userId: string,
     current: AdaptiveCreationSession,
-    allowPending: boolean,
+    request: PreviewRequest,
   ) {
-    if (!current.goal) {
+    if (
+      current.candidates.some(
+        (item) =>
+          item.status === 'accepted' &&
+          activeRuleConflicts(current, item).length,
+      )
+    )
+      conflictingRules();
+    if (!current.goal && !current.preview && !current.adaptation) {
       throw new AdaptiveCreationError(
         'ADAPTIVE_EMPTY_GOAL',
         '请先描述你想创建的 Skill。',
@@ -309,7 +737,7 @@ export function createAdaptiveCreationService(
       );
     }
     if (
-      !allowPending &&
+      !request.allowPending &&
       (current.analysisPending ||
         current.candidates.some(({ status }) => status === 'pending'))
     ) {
@@ -319,9 +747,28 @@ export function createAdaptiveCreationService(
         409,
       );
     }
-    const claimed = await writeSession({ query }, userId, current, {
+    const rules = acceptedRules(current);
+    if (current.preview && current.mergeBase?.retainManuscript) {
+      const skillMd = mergeManuscript(current, current.preview, rules);
+      const preview = current.adaptation
+        ? editAdaptationPreview(current.adaptation, current.preview, skillMd)
+        : preparePreview({ name: current.preview.name, skillMd });
+      const recorded = await recordPreviewRequest(
+        userId,
+        current,
+        { ...request, previewHash: preview.hash },
+        {
+          preview,
+          mergeBase: { ...current.mergeBase, rules },
+        },
+      );
+      return recorded.session;
+    }
+    const claim = await recordPreviewRequest(userId, current, request, {
       generating: true,
     });
+    if (!claim.claimed) return claim.session;
+    const claimed = claim.session;
     const controller = new AbortController();
     const active = { revision: claimed.revision, controller };
     activePreviews.set(current.id, active);
@@ -331,17 +778,31 @@ export function createAdaptiveCreationService(
         claimed.revision
       )
         conflict();
-      const manuscript = await harness.compose(
-        {
-          goal: generationGoal(current),
-          rules: current.candidates
-            .filter(({ status }) => status === 'accepted')
-            .map(({ rule }) => rule),
-        },
-        controller.signal,
-      );
+      const input = { goal: generationGoal(current), rules };
+      let preview: Preview;
+      if (current.adaptation) {
+        if (!harness.adapt)
+          throw new Error('Adaptive creation model adapter unavailable');
+        const { base, paths } = current.adaptation;
+        const changes = await harness.adapt(
+          { ...input, skill: base.skill, paths },
+          controller.signal,
+        );
+        preview = prepareAdaptationPreview(current.adaptation, changes);
+      } else {
+        preview = preparePreview(
+          await harness.compose(input, controller.signal),
+        );
+      }
       return await writeSession({ query }, userId, claimed, {
-        preview: preparePreview(manuscript),
+        preview,
+        previewRequests: claimed.previewRequests?.map((item) =>
+          item.id === request.id
+            ? { ...item, previewHash: preview.hash }
+            : item,
+        ),
+        authority: 'checklist',
+        mergeBase: { rules, retainManuscript: false },
         generating: false,
       });
     } catch (error) {
@@ -379,8 +840,18 @@ export function createAdaptiveCreationService(
       return next;
     }
     const current = await readSession({ query }, userId, id);
+    if (command.type === 'preview') {
+      const request = {
+        id: command.requestId ?? `revision-${command.revision}`,
+        revision: command.revision,
+        allowPending: command.allowPending,
+      };
+      if (findPreviewRequest(current, request)) return current;
+      checkRevision(current, command.revision);
+      if (current.generating) conflict();
+      return generate(userId, current, request);
+    }
     checkRevision(current, command.revision);
-    if (current.generating) conflict();
 
     switch (command.type) {
       case 'turn': {
@@ -410,7 +881,7 @@ export function createAdaptiveCreationService(
             422,
           );
         }
-        const draft = await writeSession({ query }, userId, current, {
+        const draft = await writeInputs(userId, current, {
           evidence: [...current.evidence, ...added],
           analysisPending: true,
           analysisError: null,
@@ -419,10 +890,14 @@ export function createAdaptiveCreationService(
         return analyse(userId, draft);
       }
       case 'retryAnalysis':
+        if (current.generating) conflict();
         return current.analysisPending ? analyse(userId, current) : current;
       case 'adopt':
       case 'defer': {
-        if (!current.candidates.some(({ id }) => id === command.candidateId)) {
+        const selected = current.candidates.find(
+          ({ id }) => id === command.candidateId,
+        );
+        if (!selected) {
           throw new AdaptiveCreationError(
             'ADAPTIVE_CANDIDATE_NOT_FOUND',
             '找不到此候选做法。',
@@ -430,31 +905,166 @@ export function createAdaptiveCreationService(
           );
         }
         const status = command.type === 'adopt' ? 'accepted' : 'deferred';
+        const competing =
+          status === 'accepted' ? activeRuleConflicts(current, selected) : [];
+        if (competing.length && !command.replaceConflicts) conflictingRules();
+        const replaced = new Set(competing.map(({ id }) => id));
         const candidates = current.candidates.map(
           (item): AdaptiveCandidate =>
-            item.id === command.candidateId ? { ...item, status } : item,
+            item.id === command.candidateId
+              ? { ...item, status }
+              : replaced.has(item.id)
+                ? { ...item, status: 'deferred' }
+                : item,
         );
-        const acceptedChanged = current.candidates.some(
-          (item) =>
-            item.id === command.candidateId &&
-            (item.status === 'accepted') !== (status === 'accepted'),
-        );
-        return writeSession({ query }, userId, current, {
+        const acceptedChanged =
+          replaced.size > 0 ||
+          current.candidates.some(
+            (item) =>
+              item.id === command.candidateId &&
+              (item.status === 'accepted') !== (status === 'accepted'),
+          );
+        return writeInputs(userId, current, {
           candidates,
           preview: acceptedChanged
             ? stalePreview(current.preview)
             : current.preview,
         });
       }
-      case 'preview':
-        return generate(userId, current, command.allowPending);
-      case 'edit': {
-        const previous = requirePreview(current);
-        const preview = preparePreview({
-          name: previous.name,
-          skillMd: command.skillMd,
+      case 'editRule': {
+        const selected = current.candidates.find(
+          ({ id }) => id === command.candidateId,
+        );
+        if (!selected)
+          throw new AdaptiveCreationError(
+            'ADAPTIVE_CANDIDATE_NOT_FOUND',
+            '找不到此候选做法。',
+            404,
+          );
+        const rule = command.rule.trim();
+        if (!rule)
+          throw new AdaptiveCreationError(
+            'ADAPTIVE_EMPTY_RULE',
+            '请填写要核对的做法。',
+            422,
+          );
+        if (selected.rule === rule) return current;
+        const candidates = current.candidates.map((item) =>
+          item.id === selected.id ? { ...item, rule } : item,
+        );
+        return writeInputs(userId, current, {
+          candidates,
+          preview:
+            selected.status === 'accepted'
+              ? stalePreview(current.preview)
+              : current.preview,
         });
-        return writeSession({ query }, userId, current, { preview });
+      }
+      case 'addRule': {
+        const rule = command.rule.trim();
+        if (!rule)
+          throw new AdaptiveCreationError(
+            'ADAPTIVE_EMPTY_RULE',
+            '请填写要添加的做法。',
+            422,
+          );
+        const source: AdaptiveEvidence = {
+          id: randomUUID(),
+          kind: 'teacher',
+          name: '老师手写规则',
+          content: rule,
+        };
+        return writeInputs(userId, current, {
+          evidence: [...current.evidence, source],
+          candidates: [
+            ...current.candidates,
+            {
+              id: randomUUID(),
+              rule,
+              sourceId: source.id,
+              quote: rule,
+              status: 'accepted',
+            },
+          ],
+          preview: stalePreview(current.preview),
+        });
+      }
+      case 'selectBase': {
+        const base = await resolveAdaptiveCreationBase(
+          { query },
+          userId,
+          command.selection,
+        );
+        return writeInputs(userId, current, {
+          ...archiveManuscript(current),
+          adaptation: { base, paths: ['SKILL.md'], target: 'new-package' },
+          authority: 'checklist',
+          mergeBase: undefined,
+          preview: null,
+        });
+      }
+      case 'adaptationScope': {
+        if (!current.adaptation) conflict();
+        const paths = validateAdaptiveCreationAllowedPaths(command.paths);
+        const adaptation = {
+          ...current.adaptation,
+          paths,
+          target: command.target,
+        };
+        const previousChanges = current.preview?.fileChanges ?? [];
+        const kept = previousChanges.filter(({ path }) => paths.includes(path));
+        const removedChanges = kept.length < previousChanges.length;
+        return writeInputs(userId, current, {
+          adaptation,
+          ...(removedChanges
+            ? {
+                ...archiveManuscript(current),
+                preview: kept.length
+                  ? stalePreview(prepareAdaptationPreview(adaptation, kept))
+                  : null,
+                authority: 'checklist',
+                mergeBase: undefined,
+              }
+            : { preview: stalePreview(current.preview) }),
+        });
+      }
+      case 'author': {
+        if (current.adaptation) conflict();
+        const preview = preparePreview(command);
+        return writeInputs(userId, current, {
+          goal: current.goal || command.name,
+          preview,
+          authority: 'raw_draft',
+          mergeBase: { rules: acceptedRules(current), retainManuscript: true },
+        });
+      }
+      case 'chooseChecklist': {
+        const preview = requirePreview(current);
+        if (
+          preview.stale ||
+          preview.hash !== command.previewHash ||
+          !current.mergeBase?.retainManuscript
+        )
+          conflict();
+        return writeSession({ query }, userId, current, {
+          authority: 'checklist',
+        });
+      }
+      case 'edit': {
+        const previous = current.preview;
+        if (!previous) conflict();
+        if (previous.stale && command.checkedHash !== previous.hash) conflict();
+        const preview = current.adaptation
+          ? editAdaptationPreview(current.adaptation, previous, command.skillMd)
+          : preparePreview({
+              name: previous.name,
+              skillMd: command.skillMd,
+            });
+        return writeInputs(userId, current, {
+          preview,
+          authority: 'raw_draft',
+          mergeBase: { rules: acceptedRules(current), retainManuscript: true },
+        });
       }
     }
   }
@@ -463,7 +1073,39 @@ export function createAdaptiveCreationService(
     start,
     get: (userId: string, id: string) => readSession({ query }, userId, id),
     change,
+    listArtifacts,
+    addArtifact,
+    shareEvidence,
   };
+}
+
+function editAdaptationPreview(
+  adaptation: Adaptation,
+  previous: Preview,
+  skillMd: string,
+) {
+  if (!previous.fileChanges) conflict();
+  if (skillMd === previous.skillMd)
+    return prepareAdaptationPreview(adaptation, previous.fileChanges);
+  if (!adaptation.paths.includes('SKILL.md')) {
+    throw new AdaptiveCreationError(
+      'ADAPTIVE_INVALID_FILE_SCOPE',
+      'SKILL.md 不在你确认的修改范围内。',
+      422,
+    );
+  }
+  const changes = previous.fileChanges.filter(
+    ({ path }) => path !== 'SKILL.md',
+  );
+  if (skillMd.trim() !== adaptation.base.skill.skillMd.trim()) {
+    changes.push({
+      path: 'SKILL.md',
+      operation: 'update',
+      reason: '老师核对并编辑手稿',
+      content: skillMd,
+    });
+  }
+  return prepareAdaptationPreview(adaptation, changes);
 }
 
 export type AdaptiveCreationService = ReturnType<

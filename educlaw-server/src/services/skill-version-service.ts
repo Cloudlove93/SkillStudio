@@ -1310,6 +1310,57 @@ export async function getSkillVersionDetail(input: {
   });
 }
 
+export async function getActiveSkillVersionSelectionTx(
+  client: Queryable,
+  input: {
+    authUserId: string;
+    packageId: string;
+    versionId: string;
+    lock?: boolean;
+    includePackageSnapshot?: boolean;
+  },
+) {
+  const packageId = positiveId(input.packageId, 'packageId');
+  const versionId = positiveId(input.versionId, 'versionId');
+  const pkg = await getOwnedPackage(
+    client,
+    input.authUserId,
+    packageId,
+    input.lock,
+  );
+  const version = await getOwnedSkillVersion(client, {
+    authUserId: input.authUserId,
+    packageId,
+    versionId,
+    lock: input.lock,
+  });
+  if (version.status !== 'active') {
+    throw new SkillVersionError(
+      'SKILL_VERSION_NOT_FOUND',
+      'Skill version not found',
+      404,
+    );
+  }
+  const currentPackageVersion = input.includePackageSnapshot
+    ? await getPackageVersion(client, packageId, pkg.current_version_id)
+    : undefined;
+  return {
+    currentPackageVersionId: String(pkg.current_version_id),
+    currentPackageSnapshot: currentPackageVersion
+      ? {
+          ...parseDbJson<AgentPackageSnapshot>(
+            currentPackageVersion.snapshot_json,
+            emptySnapshot(),
+          ),
+          // Package renames update the package row without creating a version.
+          name: pkg.name,
+          description: pkg.description,
+        }
+      : undefined,
+    version: toSkillVersion(version),
+  };
+}
+
 export async function discardSkillVersion(input: {
   authUserId: string;
   packageId: string;

@@ -709,6 +709,15 @@ export const schemaStatements = historicalSchemaStatements.concat(
       draft jsonb not null check (jsonb_typeof(draft) = 'object')
     )
   `,
+  `alter table skill_adaptive_creation_sessions add column if not exists workspace_id uuid`,
+  `create index if not exists idx_adaptive_creation_workspace on skill_adaptive_creation_sessions (user_id, workspace_id)`,
+  `
+    create table if not exists skill_adaptive_creation_workspaces (
+      id uuid primary key,
+      user_id text not null,
+      revision bigint not null default 0 check (revision >= 0)
+    )
+  `,
 );
 
 /**

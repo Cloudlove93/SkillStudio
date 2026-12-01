@@ -2,6 +2,7 @@ import { createTrackedRouter } from '../services/http-drain.js';
 import { ADAPTIVE_CREATION_ACTION } from '@educlaw/shared';
 import { handleAdaptiveCreationAction } from './adaptive-creation-action.js';
 import { AdaptiveCreationError } from '../services/adaptive-creation-service.js';
+import { AdaptiveCreationBaseError } from '../services/adaptive-creation-base.js';
 import { Router } from 'express';
 import type { AuthedRequest } from '../types.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -553,7 +554,7 @@ router.post(
       });
       res.json({ success: true, data });
     } catch (error) {
-      if (error instanceof AdaptiveCreationError) {
+      if (error instanceof AdaptiveCreationError || error instanceof AdaptiveCreationBaseError) {
         res.status(error.statusCode).json({ code: error.code, message: error.message });
         return;
       }

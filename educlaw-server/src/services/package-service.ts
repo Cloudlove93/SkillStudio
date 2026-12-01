@@ -2360,6 +2360,7 @@ export async function createPackageVersionWithSnapshotTx(
     snapshot: AgentPackageSnapshot;
     source: PackageVersion['source'];
     note?: string;
+    skillLineage?: { skillUid: string; basedOnSkillVersionId: string };
   },
 ): Promise<CreatedPackageSnapshotIds> {
   const now = new Date().toISOString();
@@ -2418,13 +2419,21 @@ export async function createPackageVersionWithSnapshotTx(
       String(row.skill_version_id),
     ]),
   );
-  const forcedSkillVersions = buildForcedSkillVersionsForSnapshot(
+  let forcedSkillVersions = buildForcedSkillVersionsForSnapshot(
     input.source,
     input.note,
     currentSnapshot,
     fixedSnapshot,
     currentSkillVersionIds,
   );
+  if (input.skillLineage) {
+    forcedSkillVersions ??= new Map();
+    forcedSkillVersions.set(input.skillLineage.skillUid, {
+      source: input.source,
+      basedOnVersionId: input.skillLineage.basedOnSkillVersionId,
+      note: input.note,
+    });
+  }
   const versionResult = await client.query<{ id: number }>(
     'insert into agent_package_versions (package_id, version_number, source, snapshot_json, note, created_at) values ($1, $2, $3, $4, $5, $6) returning id',
     [

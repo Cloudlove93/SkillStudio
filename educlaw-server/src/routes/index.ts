@@ -5,9 +5,11 @@ import personalKeyRoutes from './personal-key.js';
 import actionRoutes from './actions.js';
 import answerSkillOptimizationRoutes from './answer-skill-optimizations.js';
 import skillRoutes from './skills.js';
+import { createAdaptiveMaterialsRouter } from './adaptive-materials.js';
 
 const router: import('express').Router = Router();
 
+router.use(createAdaptiveMaterialsRouter());
 router.use(personalKeyRoutes);
 router.use(actionRoutes);
 router.use(packageRoutes);

@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { parseAdaptiveWordHtml } from './adaptive-materials';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  parseAdaptiveWordHtml,
+  readAdaptiveMaterial,
+} from './adaptive-materials';
 
 describe('Word evidence from Mammoth', () => {
   it('keeps table row positions and separates comments from their source paragraph', () => {
@@ -47,5 +50,60 @@ describe('Word evidence from Mammoth', () => {
       location: '表 1 · 第 2 行',
       content: '列 2：清晰',
     });
+  });
+});
+
+describe('PDF evidence upload', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends the original PDF with the user token and preserves its returned page and table locations', async () => {
+    const file = new File(['%PDF-1.7'], '课堂反馈.PDF');
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({
+        evidence: [
+          { location: '第 10 页 · 表 2 · 第 2 行', content: '列 3：-0.5 分' },
+        ],
+      }),
+    );
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(readAdaptiveMaterial(file, 'user-token')).resolves.toEqual({
+      name: '课堂反馈.PDF',
+      evidence: [
+        {
+          name: '课堂反馈.PDF',
+          location: '第 10 页 · 表 2 · 第 2 行',
+          content: '列 3：-0.5 分',
+        },
+      ],
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/adaptive-materials/pdf',
+      expect.objectContaining({
+        method: 'POST',
+        body: file,
+        headers: expect.any(Headers),
+      }),
+    );
+    const [, init] = fetch.mock.calls[0];
+    expect(new Headers(init?.headers).get('Authorization')).toBe(
+      'Bearer user-token',
+    );
+    expect(new Headers(init?.headers).get('Content-Type')).toBe(
+      'application/pdf',
+    );
+  });
+
+  it('shows the parser failure so the user can replace or retry the material', async () => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json(
+        { error: '这份 PDF 需要密码，请提供解锁后的文件。' },
+        { status: 422 },
+      ),
+    );
+
+    await expect(
+      readAdaptiveMaterial(new File(['%PDF-1.7'], 'locked.pdf'), 'user-token'),
+    ).rejects.toThrow('这份 PDF 需要密码，请提供解锁后的文件。');
   });
 });

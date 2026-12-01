@@ -2229,6 +2229,7 @@ function SkillFirstWorkspaceContent() {
       token={token}
       userId={user.id}
       legacy={legacyCreationEntry}
+      repositorySkills={repositorySkills}
       onOpenRepository={() => {
         openRepository();
         void refreshRepository().catch((error) => {

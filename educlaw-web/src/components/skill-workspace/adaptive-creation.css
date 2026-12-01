@@ -39,6 +39,26 @@
   background: #fcfcfe;
   font: inherit;
 }
+
+.adaptive-creation select,
+.adaptive-creation input:not([type]) {
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #a9aec1;
+  border-radius: 7px;
+  background: #fff;
+  margin-inline-start: 5px;
+}
+
+.adaptive-creation-scope-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.adaptive-creation pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .adaptive-creation .adaptive-creation-manuscript {
   font-family: ui-monospace, monospace;
   font-size: 13px;

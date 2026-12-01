@@ -32,15 +32,26 @@ function id(value: unknown) {
   return candidate;
 }
 
+function revisionNumber(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+    invalid();
+  return value;
+}
+
+function strings(value: unknown) {
+  if (!Array.isArray(value)) invalid();
+  return value.map((item) => text(item));
+}
+
+function hash(value: unknown) {
+  const content = text(value);
+  if (!/^[a-f0-9]{64}$/.test(content)) invalid();
+  return content;
+}
+
 function parseChange(input: unknown): AdaptiveCreationChange {
   const body = object(input);
-  const revision = body.revision;
-  if (
-    typeof revision !== 'number' ||
-    !Number.isSafeInteger(revision) ||
-    revision < 0
-  )
-    invalid();
+  const revision = revisionNumber(body.revision);
 
   switch (body.type) {
     case 'turn':
@@ -57,25 +68,86 @@ function parseChange(input: unknown): AdaptiveCreationChange {
             ...(material.location === undefined
               ? {}
               : { location: text(material.location) }),
+            ...(material.uploadId === undefined
+              ? {}
+              : { uploadId: text(material.uploadId) }),
           };
         }),
       };
     case 'adopt':
     case 'defer':
-      return { type: body.type, revision, candidateId: id(body.candidateId) };
+      if (
+        body.replaceConflicts !== undefined &&
+        typeof body.replaceConflicts !== 'boolean'
+      )
+        invalid();
+      return {
+        type: body.type,
+        revision,
+        candidateId: id(body.candidateId),
+        replaceConflicts: body.replaceConflicts,
+      };
+    case 'editRule':
+      return {
+        type: 'editRule',
+        revision,
+        candidateId: id(body.candidateId),
+        rule: text(body.rule).trim(),
+      };
+    case 'addRule':
+      return { type: 'addRule', revision, rule: text(body.rule).trim() };
     case 'preview':
       if (typeof body.allowPending !== 'boolean') invalid();
-      return { type: 'preview', revision, allowPending: body.allowPending };
+      return {
+        type: 'preview',
+        revision,
+        allowPending: body.allowPending,
+        ...(body.requestId === undefined
+          ? {}
+          : { requestId: id(body.requestId) }),
+      };
     case 'cancelPreview':
     case 'retryAnalysis':
       return { type: body.type, revision };
     case 'edit':
-      return { type: 'edit', revision, skillMd: text(body.skillMd) };
-    case 'save': {
-      const previewHash = text(body.previewHash);
-      if (!/^[a-f0-9]{64}$/.test(previewHash)) invalid();
-      return { type: 'save', revision, previewHash };
+      return {
+        type: 'edit',
+        revision,
+        skillMd: text(body.skillMd),
+        ...(body.checkedHash === undefined
+          ? {}
+          : { checkedHash: hash(body.checkedHash) }),
+      };
+    case 'author':
+      return {
+        type: 'author',
+        revision,
+        name: text(body.name),
+        skillMd: text(body.skillMd),
+      };
+    case 'selectBase': {
+      const selection = object(body.selection);
+      return {
+        type: 'selectBase',
+        revision,
+        selection: {
+          packageId: text(selection.packageId),
+          skillVersionId: text(selection.skillVersionId),
+        },
+      };
     }
+    case 'adaptationScope':
+      if (body.target !== 'new-package' && body.target !== 'original-package')
+        invalid();
+      return {
+        type: 'adaptationScope',
+        revision,
+        paths: strings(body.paths),
+        target: body.target,
+      };
+    case 'chooseChecklist':
+    case 'save':
+      return { type: body.type, revision, previewHash: hash(body.previewHash) };
     default:
       return invalid();
   }
@@ -101,6 +173,29 @@ export async function handleAdaptiveCreationAction(
       return service.start(userId);
     case 'get':
       return service.get(userId, id(request.sessionId));
+    case 'listArtifacts':
+      return service.listArtifacts(userId, id(request.sessionId));
+    case 'addArtifact':
+      return service.addArtifact(
+        userId,
+        id(request.sessionId),
+        text(request.name).trim(),
+      );
+    case 'shareEvidence': {
+      const share = object(request.share);
+      if (!Array.isArray(share.targets) || !share.targets.length) invalid();
+      return service.shareEvidence(userId, id(request.sessionId), {
+        revision: revisionNumber(share.revision),
+        evidenceIds: strings(share.evidenceIds),
+        targets: share.targets.map((value) => {
+          const target = object(value);
+          return {
+            artifactId: id(target.artifactId),
+            revision: revisionNumber(target.revision),
+          };
+        }),
+      });
+    }
     case 'change':
       return service.change(
         userId,

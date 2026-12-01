@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
+  AdaptiveArtifactList,
+  AdaptiveBaseSelection,
   AdaptiveCreationChange,
   AdaptiveCreationSession,
 } from '@educlaw/shared';
 import { liteApi } from '../../api/lite-api';
 import { readAdaptiveMaterial } from './adaptive-materials';
+import { AdaptiveArtifactSwitcher } from './AdaptiveArtifactSwitcher';
+import {
+  AdaptiveBasePicker,
+  type AdaptiveRepositorySkill,
+} from './AdaptiveBasePicker';
 import './adaptive-creation.css';
 
 type LoadState =
@@ -20,28 +27,40 @@ export function AdaptiveSkillCreationEntry({
   token,
   userId,
   legacy,
+  repositorySkills,
   onOpenRepository,
 }: {
   token: string;
   userId: string;
   legacy: ReactNode;
+  repositorySkills: readonly AdaptiveRepositorySkill[];
   onOpenRepository: () => void;
 }) {
   const storageKey = `educlaw:adaptive-creation:v1:${userId}`;
   const [load, setLoad] = useState<LoadState>({ status: 'loading' });
   const [session, setSession] = useState<AdaptiveCreationSession | null>(null);
+  const [artifacts, setArtifacts] = useState<AdaptiveArtifactList | null>(null);
+  const [authorName, setAuthorName] = useState('');
+  const [authorMarkdown, setAuthorMarkdown] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [instruction, setInstruction] = useState('');
   const [materials, setMaterials] = useState<
     Awaited<ReturnType<typeof readAdaptiveMaterial>>[]
   >([]);
   const [edit, setEdit] = useState<string | null>(null);
+  const [ruleEdit, setRuleEdit] = useState<{ id: string; text: string } | null>(
+    null,
+  );
+  const [newRule, setNewRule] = useState('');
   const [reviewPending, setReviewPending] = useState(false);
   const [busy, setBusy] = useState<'turn' | 'preview' | 'change' | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState('');
   const [readingFiles, setReadingFiles] = useState(false);
+  const materialRead = useRef<AbortController | null>(null);
   const cancellingPreview = useRef(false);
+
+  useEffect(() => () => materialRead.current?.abort(), [token]);
 
   useEffect(() => {
     let mounted = true;
@@ -86,6 +105,29 @@ export function AdaptiveSkillCreationEntry({
       mounted = false;
     };
   }, [token, storageKey, refresh]);
+
+  const artifactId = session?.id;
+  const artifactRevision = session?.revision;
+  useEffect(() => {
+    if (!artifactId) return;
+    let live = true;
+    void liteApi
+      .adaptiveCreationArtifacts(token, artifactId)
+      .then((result) => {
+        if (!live) return;
+        setArtifacts((current) =>
+          current?.id === result.id && current.revision > result.revision
+            ? current
+            : result,
+        );
+      })
+      .catch((failure: unknown) => {
+        if (live) setError(errorText(failure));
+      });
+    return () => {
+      live = false;
+    };
+  }, [token, artifactId, artifactRevision]);
 
   const recoveringPreviewId =
     busy !== 'preview' && session?.generating ? session.id : null;
@@ -144,11 +186,12 @@ export function AdaptiveSkillCreationEntry({
         setError(errorText(failure));
       if (session) {
         // A conflicting update may have completed in another tab or while cancelling.
-        try {
-          remember(await liteApi.adaptiveCreationSession(token, session.id));
-        } catch {
-          /* Keep the current draft visible. */
-        }
+        const [draft, collection] = await Promise.allSettled([
+          liteApi.adaptiveCreationSession(token, session.id),
+          liteApi.adaptiveCreationArtifacts(token, session.id),
+        ]);
+        if (draft.status === 'fulfilled') remember(draft.value);
+        if (collection.status === 'fulfilled') setArtifacts(collection.value);
       }
     } finally {
       setBusy(null);
@@ -187,24 +230,82 @@ export function AdaptiveSkillCreationEntry({
     );
   }
 
+  function changeOrStart(
+    command: (revision: number) => AdaptiveCreationChange,
+    onSuccess?: () => void,
+  ) {
+    void apply(async () => {
+      const current = session ?? (await liteApi.startAdaptiveCreation(token));
+      remember(current);
+      remember(
+        await liteApi.changeAdaptiveCreation(
+          token,
+          current.id,
+          command(current.revision),
+        ),
+      );
+      onSuccess?.();
+    }, 'change');
+  }
+
+  function selectArtifact(
+    loadArtifact: () => Promise<AdaptiveCreationSession>,
+  ) {
+    void apply(async () => {
+      remember(await loadArtifact());
+      setInstruction('');
+      setMaterials([]);
+      setEdit(null);
+      setReviewPending(false);
+      setAuthorName('');
+      setAuthorMarkdown('');
+      setRuleEdit(null);
+      setNewRule('');
+    }, 'change');
+  }
+
+  function selectBase(selection: AdaptiveBaseSelection) {
+    changeOrStart(
+      (revision) => ({ type: 'selectBase', revision, selection }),
+      () => {
+        setEdit(null);
+        setReviewPending(false);
+      },
+    );
+  }
+
   async function readFiles(files: File[]) {
+    const controller = new AbortController();
+    materialRead.current = controller;
     setReadingFiles(true);
     setError('');
     try {
-      const results = await Promise.allSettled(files.map(readAdaptiveMaterial));
-      const next = results.flatMap((result) =>
-        result.status === 'fulfilled' ? [result.value] : [],
-      );
+      const next: Awaited<ReturnType<typeof readAdaptiveMaterial>>[] = [];
+      const failures: string[] = [];
+      for (const file of files) {
+        if (controller.signal.aborted) return;
+        try {
+          const upload = await readAdaptiveMaterial(
+            file,
+            token,
+            controller.signal,
+          );
+          const uploadId =
+            globalThis.crypto?.randomUUID?.() ??
+            `${Date.now()}-${Math.random()}`;
+          next.push({
+            ...upload,
+            evidence: upload.evidence.map((item) => ({ ...item, uploadId })),
+          });
+        } catch (failure) {
+          if (controller.signal.aborted) return;
+          failures.push(`${file.name}：${errorText(failure)}`);
+        }
+      }
       setMaterials((current) => [...current, ...next]);
-      const failures = results
-        .map((result, index) =>
-          result.status === 'rejected'
-            ? `${files[index].name}：${errorText(result.reason)}`
-            : '',
-        )
-        .filter(Boolean);
       if (failures.length) setError(failures.join('。'));
     } finally {
+      if (materialRead.current === controller) materialRead.current = null;
       setReadingFiles(false);
     }
   }
@@ -259,6 +360,7 @@ export function AdaptiveSkillCreationEntry({
   const preview = session?.preview;
   const generating = Boolean(session?.generating || busy === 'preview');
   const locked = Boolean(busy || generating || cancelling);
+  const inputsLocked = Boolean(busy || cancelling);
   const canSend = Boolean(instruction.trim() || materials.length);
   const saved = session?.saved;
 
@@ -273,6 +375,7 @@ export function AdaptiveSkillCreationEntry({
         type: 'preview',
         revision: session.revision,
         allowPending: reviewPending,
+        requestId: globalThis.crypto?.randomUUID?.(),
       },
       () => {
         setEdit(null);
@@ -296,6 +399,57 @@ export function AdaptiveSkillCreationEntry({
         <p className="adaptive-creation-error" role="alert">
           {error}
         </p>
+      )}
+      {session?.archivedManuscripts?.map((draft) => (
+        <details className="adaptive-creation-card" key={draft.hash}>
+          <summary>保留的旧手稿 · {draft.name}</summary>
+          <pre>{draft.skillMd}</pre>
+          {draft.fileDiffs
+            ?.filter(({ path }) => path !== 'SKILL.md')
+            .map((diff) => (
+              <details key={diff.path}>
+                <summary>{diff.path}</summary>
+                <pre>{diff.after}</pre>
+              </details>
+            ))}
+        </details>
+      ))}
+      {session && artifacts && artifacts.id === session.workspaceId && (
+        <AdaptiveArtifactSwitcher
+          key={session.id}
+          collection={artifacts}
+          current={session}
+          disabled={Boolean(
+            busy ||
+            cancelling ||
+            readingFiles ||
+            ruleEdit ||
+            newRule.trim() ||
+            edit !== null ||
+            instruction.trim() ||
+            materials.length ||
+            authorMarkdown.trim(),
+          )}
+          onSwitch={(id) =>
+            selectArtifact(() => liteApi.adaptiveCreationSession(token, id))
+          }
+          onAdd={(name) =>
+            selectArtifact(() =>
+              liteApi.addAdaptiveCreationArtifact(token, session.id, name),
+            )
+          }
+          onShare={(share) => {
+            void apply(async () => {
+              setArtifacts(
+                await liteApi.shareAdaptiveCreationEvidence(
+                  token,
+                  session.id,
+                  share,
+                ),
+              );
+            }, 'change');
+          }}
+        />
       )}
       {saved ? (
         <section className="adaptive-creation-card" aria-label="保存结果">
@@ -330,6 +484,68 @@ export function AdaptiveSkillCreationEntry({
         </section>
       ) : (
         <>
+          <AdaptiveBasePicker
+            key={session?.id ?? 'new'}
+            token={token}
+            skills={repositorySkills}
+            disabled={locked || edit !== null || Boolean(authorMarkdown.trim())}
+            adaptation={session?.adaptation}
+            onSelect={selectBase}
+            onScope={(paths, target) => {
+              if (session)
+                change({
+                  type: 'adaptationScope',
+                  revision: session.revision,
+                  paths,
+                  target,
+                });
+            }}
+          />
+          {!session?.adaptation && !preview && (
+            <details className="adaptive-creation-card">
+              <summary>直接编写 Skill 手稿</summary>
+              <label>
+                Skill 名称
+                <input
+                  value={authorName}
+                  disabled={locked}
+                  onChange={(event) => setAuthorName(event.target.value)}
+                />
+              </label>
+              <label>
+                完整 SKILL.md
+                <textarea
+                  className="adaptive-creation-manuscript"
+                  rows={10}
+                  disabled={locked}
+                  value={authorMarkdown}
+                  onChange={(event) => setAuthorMarkdown(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={
+                  locked || !authorName.trim() || !authorMarkdown.trim()
+                }
+                onClick={() => {
+                  changeOrStart(
+                    (revision) => ({
+                      type: 'author',
+                      revision,
+                      name: authorName.trim(),
+                      skillMd: authorMarkdown,
+                    }),
+                    () => {
+                      setAuthorName('');
+                      setAuthorMarkdown('');
+                    },
+                  );
+                }}
+              >
+                校验手稿并生成预览
+              </button>
+            </details>
+          )}
           <form
             className="adaptive-creation-card"
             onSubmit={(event) => {
@@ -346,7 +562,7 @@ export function AdaptiveSkillCreationEntry({
               id="adaptive-instruction"
               rows={4}
               value={instruction}
-              disabled={locked}
+              disabled={inputsLocked}
               placeholder={
                 session?.goal
                   ? '例如：学生漏写单位时，先请学生补上。'
@@ -355,12 +571,12 @@ export function AdaptiveSkillCreationEntry({
               onChange={(event) => setInstruction(event.target.value)}
             />
             <label className="adaptive-creation-file">
-              添加文字材料（Word、TXT、Markdown、CSV）
+              添加文字材料（PDF、Word、TXT、Markdown、CSV）
               <input
                 type="file"
                 multiple
-                accept=".docx,.txt,.md,.csv"
-                disabled={locked || readingFiles}
+                accept=".pdf,application/pdf,.docx,.txt,.md,.csv"
+                disabled={inputsLocked || readingFiles}
                 onChange={(event) => {
                   const files = Array.from(event.currentTarget.files ?? []);
                   event.currentTarget.value = '';
@@ -375,7 +591,7 @@ export function AdaptiveSkillCreationEntry({
                     <span>{file.name}</span>
                     <button
                       type="button"
-                      disabled={locked}
+                      disabled={inputsLocked}
                       aria-label={`移除 ${file.name}`}
                       onClick={() =>
                         setMaterials((current) =>
@@ -393,7 +609,7 @@ export function AdaptiveSkillCreationEntry({
               <button
                 className="adaptive-creation-primary"
                 type="submit"
-                disabled={!canSend || locked || readingFiles}
+                disabled={!canSend || inputsLocked || readingFiles}
               >
                 {busy === 'turn' ? '正在分析…' : '分析这次输入'}
               </button>
@@ -436,12 +652,40 @@ export function AdaptiveSkillCreationEntry({
               </details>
             )}
           </form>
-          {session?.goal && (
+          {session && (session.goal || session.adaptation) && (
             <section
               className="adaptive-creation-card"
               aria-labelledby="adaptive-candidate-title"
             >
               <h2 id="adaptive-candidate-title">候选做法</h2>
+              <details>
+                <summary>直接添加做法</summary>
+                <label>
+                  老师手写规则
+                  <textarea
+                    rows={3}
+                    value={newRule}
+                    disabled={inputsLocked}
+                    onChange={(event) => setNewRule(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={inputsLocked || !newRule.trim()}
+                  onClick={() => {
+                    change(
+                      {
+                        type: 'addRule',
+                        revision: session.revision,
+                        rule: newRule,
+                      },
+                      () => setNewRule(''),
+                    );
+                  }}
+                >
+                  添加并采纳
+                </button>
+              </details>
               {pending > 0 && (
                 <p className="adaptive-creation-note" role="status">
                   有 {pending} 条做法待你核对，采纳后用于生成。
@@ -452,57 +696,129 @@ export function AdaptiveSkillCreationEntry({
                   这次没有提取到需要采纳的做法。可以继续补充说明，也可以直接预览。
                 </p>
               )}
-              {session.candidates.map((item) => (
-                <article className="adaptive-creation-candidate" key={item.id}>
-                  <p>{item.rule}</p>
-                  <blockquote>
-                    {item.quote}
-                    <footer>
-                      {session.evidence
-                        .filter(({ id }) => item.sourceId === id)
-                        .map(({ name, location }) =>
-                          [name, location].filter(Boolean).join(' · '),
-                        )}
-                    </footer>
-                  </blockquote>
-                  <div className="adaptive-creation-actions">
-                    {item.status === 'accepted' ? (
-                      <span>已采纳</span>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={locked}
-                        onClick={() =>
-                          change({
-                            type: 'adopt',
-                            revision: session.revision,
-                            candidateId: item.id,
-                          })
-                        }
-                      >
-                        采纳
-                      </button>
+              {session.candidates.map((item) => {
+                const related = session.candidates.filter(({ id }) =>
+                  item.conflictsWith?.includes(id),
+                );
+                const replaces = related.some(
+                  ({ status }) => status === 'accepted',
+                );
+                return (
+                  <article
+                    className="adaptive-creation-candidate"
+                    key={item.id}
+                  >
+                    <p>{item.rule}</p>
+                    <blockquote>
+                      {item.quote}
+                      <footer>
+                        {session.evidence
+                          .filter(({ id }) => item.sourceId === id)
+                          .map(({ name, location }) =>
+                            [name, location].filter(Boolean).join(' · '),
+                          )}
+                      </footer>
+                    </blockquote>
+                    {!!related.length && (
+                      <p className="adaptive-creation-note">
+                        需要核对的冲突做法：
+                        {related.map(({ rule }) => rule).join(' · ')}
+                      </p>
                     )}
-                    {item.status === 'deferred' ? (
-                      <span>已搁置</span>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={locked}
-                        onClick={() =>
-                          change({
-                            type: 'defer',
-                            revision: session.revision,
-                            candidateId: item.id,
-                          })
-                        }
-                      >
-                        搁置
-                      </button>
+                    {ruleEdit?.id === item.id && (
+                      <label>
+                        编辑候选做法
+                        <textarea
+                          rows={3}
+                          disabled={inputsLocked}
+                          value={ruleEdit.text}
+                          onChange={(event) =>
+                            setRuleEdit({
+                              id: item.id,
+                              text: event.target.value,
+                            })
+                          }
+                        />
+                      </label>
                     )}
-                  </div>
-                </article>
-              ))}
+                    <div className="adaptive-creation-actions">
+                      {item.status === 'accepted' ? (
+                        <span>已采纳</span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={inputsLocked}
+                          onClick={() =>
+                            change({
+                              type: 'adopt',
+                              revision: session.revision,
+                              candidateId: item.id,
+                              replaceConflicts: replaces,
+                            })
+                          }
+                        >
+                          {replaces ? '采纳并替换冲突做法' : '采纳'}
+                        </button>
+                      )}
+                      {item.status === 'deferred' ? (
+                        <span>已搁置</span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={inputsLocked}
+                          onClick={() =>
+                            change({
+                              type: 'defer',
+                              revision: session.revision,
+                              candidateId: item.id,
+                            })
+                          }
+                        >
+                          搁置
+                        </button>
+                      )}
+                      {ruleEdit?.id === item.id ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={inputsLocked || !ruleEdit.text.trim()}
+                            onClick={() =>
+                              change(
+                                {
+                                  type: 'editRule',
+                                  revision: session.revision,
+                                  candidateId: item.id,
+                                  rule: ruleEdit.text,
+                                },
+                                () => setRuleEdit(null),
+                              )
+                            }
+                          >
+                            保存修改
+                          </button>
+                          <button
+                            type="button"
+                            disabled={inputsLocked}
+                            onClick={() => setRuleEdit(null)}
+                          >
+                            取消修改
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={inputsLocked}
+                          onClick={() =>
+                            setRuleEdit({ id: item.id, text: item.rule })
+                          }
+                        >
+                          编辑做法
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
               {reviewPending && needsReview && (
                 <p className="adaptive-creation-note" role="status">
                   {session.analysisPending
@@ -543,9 +859,40 @@ export function AdaptiveSkillCreationEntry({
               aria-labelledby="adaptive-preview-title"
             >
               <h2 id="adaptive-preview-title">Skill 预览 · {preview.name}</h2>
+              <p>
+                当前依据：
+                {session.authority === 'raw_draft'
+                  ? '老师核对的手稿'
+                  : '已确认清单'}
+              </p>
               {preview.stale && (
                 <p className="adaptive-creation-note">
                   创建依据已更新。可保留这份手稿并重新核对，也可重新生成预览。
+                </p>
+              )}
+              {preview.fileDiffs?.map((diff) => (
+                <details key={diff.path}>
+                  <summary>
+                    {diff.path} ·{' '}
+                    {diff.operation === 'create' ? '新增' : '更新'}
+                  </summary>
+                  <p>{diff.reason}</p>
+                  {diff.before && (
+                    <>
+                      <strong>改编前</strong>
+                      <pre>{diff.before}</pre>
+                    </>
+                  )}
+                  <strong>改编后</strong>
+                  <pre>{diff.after}</pre>
+                </details>
+              ))}
+              {session.adaptation && (
+                <p>
+                  保存目标：
+                  {session.adaptation.target === 'original-package'
+                    ? '在原 Skill 中新增版本'
+                    : '另存为新 Skill'}
                 </p>
               )}
               <label htmlFor="adaptive-skill-md">SKILL.md</label>
@@ -555,7 +902,13 @@ export function AdaptiveSkillCreationEntry({
                 spellCheck={false}
                 rows={14}
                 value={edit ?? preview.skillMd}
-                disabled={locked}
+                disabled={
+                  locked ||
+                  Boolean(
+                    session.adaptation &&
+                    !session.adaptation.paths.includes('SKILL.md'),
+                  )
+                }
                 onChange={(event) =>
                   setEdit(
                     event.target.value === preview.skillMd
@@ -574,6 +927,7 @@ export function AdaptiveSkillCreationEntry({
                         type: 'edit',
                         revision: session.revision,
                         skillMd: edit ?? preview.skillMd,
+                        checkedHash: preview.hash,
                       },
                       () => setEdit(null),
                     );
@@ -581,6 +935,24 @@ export function AdaptiveSkillCreationEntry({
                 >
                   确认当前预览
                 </button>
+                {session.authority === 'raw_draft' &&
+                  session.mergeBase?.retainManuscript &&
+                  !preview.stale &&
+                  edit === null && (
+                    <button
+                      type="button"
+                      disabled={locked}
+                      onClick={() =>
+                        change({
+                          type: 'chooseChecklist',
+                          revision: session.revision,
+                          previewHash: preview.hash,
+                        })
+                      }
+                    >
+                      保留手稿并按清单继续
+                    </button>
+                  )}
                 <button
                   type="button"
                   className="adaptive-creation-primary"

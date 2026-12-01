@@ -60,6 +60,32 @@ describe.skipIf(!url)(
       service = createAdaptiveCreationService({
         analyse: async (evidence) => {
           if (failAnalysis) throw new Error('transient test provider error');
+          const primary = evidence.find(
+            (item) => item.content === '正文：解释给 2 分。',
+          );
+          const comment = evidence.find(
+            (item) => item.content === '批注：解释给 3 分。',
+          );
+          if (primary && comment) {
+            return {
+              objective: '整理评价规则',
+              candidates: [
+                {
+                  rule: '解释给 2 分。',
+                  quote: primary.content,
+                  sourceId: primary.id,
+                },
+                {
+                  rule: '解释给 3 分。',
+                  quote: comment.content,
+                  sourceId: comment.id,
+                  conflictsWith: [
+                    { sourceId: primary.id, quote: primary.content },
+                  ],
+                },
+              ],
+            };
+          }
           return {
             objective: '制作课堂反馈 Skill',
             candidates: [
@@ -98,6 +124,178 @@ describe.skipIf(!url)(
 
     afterAll(async () => {
       await closeDb?.();
+    });
+
+    it('requires explicit replacement for a linked competing rule and keeps source when a teacher edits the rule', async () => {
+      const id = await start();
+      const draft = await service.change(owner, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '提炼评价口径。',
+        materials: [
+          { name: '原文', content: '正文：解释给 2 分。' },
+          { name: '旧意见', content: '批注：解释给 3 分。' },
+        ],
+      });
+      const [primary, comment] = draft.candidates;
+      const approved = await service.change(owner, id, {
+        type: 'adopt',
+        revision: draft.revision,
+        candidateId: primary.id,
+      });
+      await expect(
+        service.change(owner, id, {
+          type: 'adopt',
+          revision: approved.revision,
+          candidateId: comment.id,
+        }),
+      ).rejects.toMatchObject({ code: 'ADAPTIVE_RULE_CONFLICT' });
+      const replacement = await service.change(owner, id, {
+        type: 'adopt',
+        revision: approved.revision,
+        candidateId: comment.id,
+        replaceConflicts: true,
+      });
+      expect(replacement.candidates.map(({ status }) => status)).toEqual([
+        'deferred',
+        'accepted',
+      ]);
+      const edited = await service.change(owner, id, {
+        type: 'editRule',
+        revision: replacement.revision,
+        candidateId: comment.id,
+        rule: '只在正式测验中解释给 3 分。',
+      });
+      expect(edited.candidates[1]).toMatchObject({
+        rule: '只在正式测验中解释给 3 分。',
+        status: 'accepted',
+        quote: '批注：解释给 3 分。',
+      });
+      const direct = await service.change(owner, id, {
+        type: 'addRule',
+        revision: edited.revision,
+        rule: '日常练习先给学生口头反馈。',
+      });
+      const authored = direct.candidates.at(-1)!;
+      expect(authored).toMatchObject({
+        rule: '日常练习先给学生口头反馈。',
+        status: 'accepted',
+      });
+      expect(
+        direct.evidence.find(({ id }) => id === authored.sourceId),
+      ).toMatchObject({
+        kind: 'teacher',
+        content: '日常练习先给学生口头反馈。',
+      });
+    });
+
+    it('keeps artifact revisions independent and applies shared evidence to explicitly chosen drafts', async () => {
+      const id = await start();
+      const source = await service.change(owner, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '创建课堂反馈。',
+        materials: [
+          {
+            name: '评分表.txt',
+            content: '先提醒学生补写单位。',
+            uploadId: 'first-upload',
+          },
+          {
+            name: '评分表.txt',
+            content: '第二份同名材料。',
+            uploadId: 'second-upload',
+          },
+        ],
+      });
+      const shared = await service.addArtifact(owner, id, '反馈附录');
+      const independent = await service.addArtifact(owner, id, '独立任务');
+      const before = await service.listArtifacts(owner, id);
+      const untouched = await service.change(owner, independent.id, {
+        type: 'author',
+        revision: 0,
+        name: '独立任务',
+        skillMd: manuscript,
+      });
+      await service.shareEvidence(owner, id, {
+        revision: source.revision,
+        evidenceIds: [source.evidence[1].id],
+        targets: [{ artifactId: shared.id, revision: 0 }],
+      });
+      const collection = await service.listArtifacts(owner, shared.id);
+      expect(collection.id).toBe(before.id);
+      expect(collection.revision).toBeGreaterThan(before.revision);
+      expect(collection.artifacts.map(({ id }) => id)).toEqual(
+        expect.arrayContaining([id, shared.id, independent.id]),
+      );
+      const stored = await service.get(owner, shared.id);
+      expect(stored.evidence.map(({ name }) => name)).toEqual(['评分表.txt']);
+      expect(stored.evidence[0].uploadId).toBe('first-upload');
+      expect(stored.analysisPending).toBe(true);
+      expect(await service.get(owner, independent.id)).toEqual(untouched);
+      expect(
+        (
+          await service.change(owner, independent.id, {
+            type: 'save',
+            revision: untouched.revision,
+            previewHash: untouched.preview!.hash,
+          })
+        ).saved?.skillVersionId,
+      ).toBeTruthy();
+      await expect(
+        service.listArtifacts('other-teacher', id),
+      ).rejects.toMatchObject({ statusCode: 404 });
+    });
+
+    it('merges later checklist additions without replacing a teacher-authored manuscript', async () => {
+      const id = await start();
+      const raw = await service.change(owner, id, {
+        type: 'author',
+        revision: 0,
+        name: '教师手稿',
+        skillMd:
+          manuscript + '\n教师手写例外：学生有合理单位换算时先请其口述。\n',
+      });
+      const evidence = await service.change(owner, id, {
+        type: 'turn',
+        revision: raw.revision,
+        instruction: '先提醒学生补写单位。',
+        materials: [
+          { name: '评分表.txt', content: '追加作业须由老师另行批准。' },
+        ],
+      });
+      const candidate = evidence.candidates.find(
+        ({ rule }) => rule === '追加作业',
+      )!;
+      const adopted = await service.change(owner, id, {
+        type: 'adopt',
+        revision: evidence.revision,
+        candidateId: candidate.id,
+      });
+      const merged = await service.change(owner, id, {
+        type: 'preview',
+        revision: adopted.revision,
+        allowPending: true,
+      });
+      expect(merged.authority).toBe('raw_draft');
+      expect(merged.preview?.skillMd).toContain(
+        '教师手写例外：学生有合理单位换算时先请其口述。',
+      );
+      expect(merged.preview?.skillMd).toContain('追加作业');
+      expect(merged.preview?.hash).not.toBe(raw.preview?.hash);
+      const deferred = await service.change(owner, id, {
+        type: 'defer',
+        revision: merged.revision,
+        candidateId: candidate.id,
+      });
+      await expect(
+        service.change(owner, id, {
+          type: 'preview',
+          revision: deferred.revision,
+          allowPending: true,
+        }),
+      ).rejects.toMatchObject({ code: 'ADAPTIVE_RECONCILIATION_REQUIRED' });
+      expect((await service.get(owner, id)).preview?.stale).toBe(true);
     });
 
     it('starts from a material without requiring a separate teacher instruction', async () => {
@@ -274,6 +472,85 @@ describe.skipIf(!url)(
           allowPending: true,
         }),
       ).rejects.toMatchObject({ statusCode: 409 });
+      expect(await service.get(owner, id)).toMatchObject({
+        preview: null,
+        generating: false,
+      });
+    });
+
+    it('replays a preview request without another model call and rejects a changed intent', async () => {
+      const id = await start();
+      const draft = await service.change(owner, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '先提醒学生补写单位。',
+        materials: [],
+      });
+      const command = {
+        type: 'preview' as const,
+        revision: draft.revision,
+        allowPending: true,
+        requestId: 'preview-replay-1',
+      };
+      const first = await service.change(owner, id, command);
+      const replay = await service.change(owner, id, command);
+      expect(replay.preview).toEqual(first.preview);
+      expect(replay.revision).toBe(first.revision);
+      await expect(
+        service.change(owner, id, { ...command, allowPending: false }),
+      ).rejects.toMatchObject({ code: 'ADAPTIVE_PREVIEW_REQUEST_CONFLICT' });
+      await service.change(owner, id, {
+        type: 'edit',
+        revision: first.revision,
+        skillMd: first.preview!.skillMd + '\n教师补充说明。',
+      });
+      await expect(service.change(owner, id, command)).rejects.toMatchObject({
+        code: 'ADAPTIVE_PREVIEW_SUPERSEDED',
+      });
+    });
+
+    it('publishes no preview derived from a draft that the teacher edits while generation is running', async () => {
+      const id = await start();
+      const draft = await service.change(owner, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '制作 Skill，先提醒学生补写单位。',
+        materials: [],
+      });
+      let finish!: () => void;
+      delayCompose = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const started = new Promise<void>((resolve) => {
+        composeStarted = resolve;
+      });
+      const working = service.change(owner, id, {
+        type: 'preview',
+        revision: draft.revision,
+        allowPending: true,
+      });
+      const rejected = expect(working).rejects.toMatchObject({
+        statusCode: 409,
+      });
+      await started;
+      try {
+        const generating = await service.get(owner, id);
+        const edited = await service.change(owner, id, {
+          type: 'turn',
+          revision: generating.revision,
+          instruction: '请在展示结果前由老师复核。',
+          materials: [],
+        });
+        expect(edited.evidence.at(-1)?.content).toBe(
+          '请在展示结果前由老师复核。',
+        );
+        expect(edited.generating).toBe(false);
+      } finally {
+        finish();
+        delayCompose = undefined;
+        composeStarted = undefined;
+      }
+      await rejected;
       expect(await service.get(owner, id)).toMatchObject({
         preview: null,
         generating: false,
