@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   AdaptiveCreationChange,
   AdaptiveCreationSession,
-  AdaptiveMaterial,
 } from '@educlaw/shared';
 import { liteApi } from '../../api/lite-api';
+import { readAdaptiveMaterial } from './adaptive-materials';
 import './adaptive-creation.css';
 
 type LoadState =
@@ -32,7 +32,9 @@ export function AdaptiveSkillCreationEntry({
   const [session, setSession] = useState<AdaptiveCreationSession | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [instruction, setInstruction] = useState('');
-  const [materials, setMaterials] = useState<AdaptiveMaterial[]>([]);
+  const [materials, setMaterials] = useState<
+    Awaited<ReturnType<typeof readAdaptiveMaterial>>[]
+  >([]);
   const [edit, setEdit] = useState<string | null>(null);
   const [reviewPending, setReviewPending] = useState(false);
   const [busy, setBusy] = useState<'turn' | 'preview' | 'change' | null>(null);
@@ -162,7 +164,7 @@ export function AdaptiveSkillCreationEntry({
           type: 'turn',
           revision: current.revision,
           instruction,
-          materials,
+          materials: materials.flatMap((item) => item.evidence),
         }),
       );
       setInstruction('');
@@ -189,19 +191,19 @@ export function AdaptiveSkillCreationEntry({
     setReadingFiles(true);
     setError('');
     try {
-      const next = await Promise.all(
-        files.map(async (file) => {
-          if (!/\.(txt|md|csv)$/i.test(file.name))
-            throw new Error('这个入口目前支持 TXT、Markdown 和 CSV。');
-          const content = await file.text();
-          if (!content.trim())
-            throw new Error(`${file.name} 没有可读取的文字。`);
-          return { name: file.name, content };
-        }),
+      const results = await Promise.allSettled(files.map(readAdaptiveMaterial));
+      const next = results.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : [],
       );
       setMaterials((current) => [...current, ...next]);
-    } catch (failure) {
-      setError(errorText(failure));
+      const failures = results
+        .map((result, index) =>
+          result.status === 'rejected'
+            ? `${files[index].name}：${errorText(result.reason)}`
+            : '',
+        )
+        .filter(Boolean);
+      if (failures.length) setError(failures.join('。'));
     } finally {
       setReadingFiles(false);
     }
@@ -253,17 +255,16 @@ export function AdaptiveSkillCreationEntry({
   const pending =
     session?.candidates.filter(({ status }) => status === 'pending').length ??
     0;
+  const needsReview = pending > 0 || Boolean(session?.analysisPending);
   const preview = session?.preview;
   const generating = Boolean(session?.generating || busy === 'preview');
   const locked = Boolean(busy || generating || cancelling);
-  const canSend = Boolean(
-    instruction.trim() || (session?.goal && materials.length),
-  );
+  const canSend = Boolean(instruction.trim() || materials.length);
   const saved = session?.saved;
 
   function previewDraft() {
     if (!session) return;
-    if (pending && !reviewPending) {
+    if (needsReview && !reviewPending) {
       setReviewPending(true);
       return;
     }
@@ -354,11 +355,11 @@ export function AdaptiveSkillCreationEntry({
               onChange={(event) => setInstruction(event.target.value)}
             />
             <label className="adaptive-creation-file">
-              添加文字材料（TXT、Markdown、CSV）
+              添加文字材料（Word、TXT、Markdown、CSV）
               <input
                 type="file"
                 multiple
-                accept=".txt,.md,.csv"
+                accept=".docx,.txt,.md,.csv"
                 disabled={locked || readingFiles}
                 onChange={(event) => {
                   const files = Array.from(event.currentTarget.files ?? []);
@@ -397,6 +398,43 @@ export function AdaptiveSkillCreationEntry({
                 {busy === 'turn' ? '正在分析…' : '分析这次输入'}
               </button>
             </div>
+            {session?.analysisPending && (
+              <>
+                <p className="adaptive-creation-note" role="status">
+                  {session.analysisError
+                    ? `${session.analysisError} 已提交的输入仍在草稿中。`
+                    : '已保存输入，尚待分析。'}
+                </p>
+                <div>
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() => {
+                      change({
+                        type: 'retryAnalysis',
+                        revision: session.revision,
+                      });
+                    }}
+                  >
+                    重试已保存的输入
+                  </button>
+                </div>
+              </>
+            )}
+            {session && session.evidence.length > 0 && (
+              <details>
+                <summary>已提交的说明与材料</summary>
+                {session.evidence.map((source) => (
+                  <details key={source.id}>
+                    <summary>
+                      {source.name}
+                      {source.location ? ` · ${source.location}` : ''}
+                    </summary>
+                    <p className="adaptive-creation-goal">{source.content}</p>
+                  </details>
+                ))}
+              </details>
+            )}
           </form>
           {session?.goal && (
             <section
@@ -409,7 +447,7 @@ export function AdaptiveSkillCreationEntry({
                   有 {pending} 条做法待你核对，采纳后用于生成。
                 </p>
               )}
-              {session.candidates.length === 0 && (
+              {session.candidates.length === 0 && !session.analysisPending && (
                 <p>
                   这次没有提取到需要采纳的做法。可以继续补充说明，也可以直接预览。
                 </p>
@@ -420,10 +458,11 @@ export function AdaptiveSkillCreationEntry({
                   <blockquote>
                     {item.quote}
                     <footer>
-                      {
-                        session.evidence.find(({ id }) => item.sourceId === id)
-                          ?.name
-                      }
+                      {session.evidence
+                        .filter(({ id }) => item.sourceId === id)
+                        .map(({ name, location }) =>
+                          [name, location].filter(Boolean).join(' · '),
+                        )}
                     </footer>
                   </blockquote>
                   <div className="adaptive-creation-actions">
@@ -464,9 +503,11 @@ export function AdaptiveSkillCreationEntry({
                   </div>
                 </article>
               ))}
-              {reviewPending && pending > 0 && (
+              {reviewPending && needsReview && (
                 <p className="adaptive-creation-note" role="status">
-                  还有候选未经采纳。继续预览只使用已采纳的做法。
+                  {session.analysisPending
+                    ? '有输入尚待分析。继续预览只使用已采纳的做法。'
+                    : '还有候选未经采纳。继续预览只使用已采纳的做法。'}
                 </p>
               )}
               <div className="adaptive-creation-actions">
@@ -478,7 +519,7 @@ export function AdaptiveSkillCreationEntry({
                 >
                   {generating
                     ? '正在生成…'
-                    : reviewPending && pending
+                    : reviewPending && needsReview
                       ? '继续生成预览'
                       : preview
                         ? '重新生成预览'

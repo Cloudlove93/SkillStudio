@@ -172,6 +172,15 @@ async function loadService(state: SeedState) {
           return { rows: version ? [version] : [], rowCount: version ? 1 : 0 };
         }
 
+        if (sql.startsWith('select aps.skill_uid, apvs.skill_version_id from agent_package_version_skills apvs')) {
+          const version = state.versions.find((item) =>
+            String(item.id) === String(args[0]) &&
+            String(item.package_id) === String(args[1]),
+          );
+          const rows = version ? [{ skill_uid: 'skill-1', skill_version_id: '1' }] : [];
+          return { rows, rowCount: rows.length };
+        }
+
         if (sql.startsWith('insert into agent_package_versions')) {
           const id = nextId++;
           state.versions.push({

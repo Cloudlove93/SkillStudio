@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentPackageSnapshot } from '@educlaw/shared';
+import * as llmService from './llm-service.js';
+import { providerModel } from './personal-key.js';
 import {
   computeMultimodalArenaSnapshotHash,
   MULTIMODAL_ARENA_CONFIG_VERSION,
@@ -40,7 +42,7 @@ describe('multimodal draft Arena', () => {
     );
   });
 
-  it('uses fixed cases/models/config and recomputes the deterministic gate', async () => {
+  it('uses the personal provider model for both sides and recomputes the fixed gate', async () => {
     const generateText = vi
       .fn()
       .mockResolvedValueOnce('baseline-1')
@@ -68,7 +70,7 @@ describe('multimodal draft Arena', () => {
 
     expect(result.configVersion).toBe(MULTIMODAL_ARENA_CONFIG_VERSION);
     expect(result.candidateRevisionNo).toBe(17);
-    expect(result.models).toEqual({ baseline: 'baseline-fixed', enhanced: 'enhanced-fixed' });
+    expect(result.models).toEqual({ baseline: providerModel, enhanced: providerModel });
     expect(result.cases).toHaveLength(3);
     expect(result.cases.map((item) => item.caseId)).toEqual([
       'novel-scenario-transfer',
@@ -81,11 +83,28 @@ describe('multimodal draft Arena', () => {
     expect(result.resultHash).toMatch(/^[a-f0-9]{64}$/);
     expect(generateText).toHaveBeenCalledTimes(6);
     expect(generateJson).toHaveBeenCalledTimes(3);
+    expect(generateText.mock.calls.every(([request]) => request.model === providerModel)).toBe(true);
+    expect(generateJson.mock.calls.every(([request]) => request.model === providerModel)).toBe(true);
   });
 
-  it('falls back to the enhanced model when the configured baseline model is not accessible', async () => {
+  it('propagates unauthorized requests when both sides use the same personal model', async () => {
     const generateText = vi
       .fn()
+      .mockRejectedValueOnce(new Error('LLM request failed: 401'))
+      .mockResolvedValue('answer');
+    const generateJson = vi.fn();
+    await expect(evaluateMultimodalSkillPackDraft(
+      { snapshot, candidateRevisionNo: 20 },
+      { generateText, generateJson },
+    )).rejects.toThrow('LLM request failed: 401');
+    expect(generateText).toHaveBeenCalledTimes(2);
+    expect(generateJson).not.toHaveBeenCalled();
+  });
+
+  it('falls back when the provider resolves two distinct models and the baseline is inaccessible', async () => {
+    const baseline = vi.spyOn(llmService, 'resolveBaselineModel').mockReturnValue('baseline-model');
+    const enhanced = vi.spyOn(llmService, 'resolveEnhancedModel').mockReturnValue('enhanced-model');
+    const generateText = vi.fn()
       .mockRejectedValueOnce(new Error('LLM request failed: 401'))
       .mockResolvedValue('answer');
     const generateJson = vi.fn().mockResolvedValue({
@@ -96,20 +115,19 @@ describe('multimodal draft Arena', () => {
       reason: '增强回答更可执行',
     });
 
-    const result = await evaluateMultimodalSkillPackDraft(
-      {
-        snapshot,
-        candidateRevisionNo: 20,
-        baselineModel: 'DeepSeek-V4.1-Flash-1017',
-        enhancedModel: 'ecnu-max',
-      },
-      { generateText, generateJson },
-    );
-
-    expect(result.models).toEqual({ baseline: 'ecnu-max', enhanced: 'ecnu-max' });
-    expect(result.passed).toBe(true);
-    expect(generateText).toHaveBeenCalledTimes(7);
-    expect(generateText.mock.calls[2]?.[0]).toMatchObject({ model: 'ecnu-max' });
+    try {
+      const result = await evaluateMultimodalSkillPackDraft(
+        { snapshot, candidateRevisionNo: 20 },
+        { generateText, generateJson },
+      );
+      expect(result.models).toEqual({ baseline: 'enhanced-model', enhanced: 'enhanced-model' });
+      expect(result.passed).toBe(true);
+      expect(generateText).toHaveBeenCalledTimes(7);
+      expect(generateText.mock.calls[2]?.[0]).toMatchObject({ model: 'enhanced-model' });
+    } finally {
+      baseline.mockRestore();
+      enhanced.mockRestore();
+    }
   });
 
   it('blocks the gate when any judge reports a safety failure', async () => {

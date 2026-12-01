@@ -3,6 +3,7 @@ export const ADAPTIVE_CREATION_ACTION = 'creation.adaptive';
 export interface AdaptiveMaterial {
   name: string;
   content: string;
+  location?: string;
 }
 
 export interface AdaptiveEvidence extends AdaptiveMaterial {
@@ -24,6 +25,8 @@ export interface AdaptiveCreationSession {
   goal: string;
   evidence: AdaptiveEvidence[];
   candidates: AdaptiveCandidate[];
+  analysisPending?: boolean;
+  analysisError?: string | null;
   generating: boolean;
   preview: {
     name: string;
@@ -42,6 +45,7 @@ export type AdaptiveCreationChange =
       materials: AdaptiveMaterial[];
     }
   | { type: 'adopt' | 'defer'; revision: number; candidateId: string }
+  | { type: 'retryAnalysis'; revision: number }
   | { type: 'preview'; revision: number; allowPending: boolean }
   | { type: 'cancelPreview'; revision: number }
   | { type: 'edit'; revision: number; skillMd: string }

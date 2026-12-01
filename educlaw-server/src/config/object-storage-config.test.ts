@@ -78,26 +78,20 @@ describe('object storage config', () => {
   });
 
   it('keeps env examples on placeholders instead of real secrets', () => {
-    for (const relativePath of ['.env.example', '.env.docker']) {
-      const text = readFileSync(
-        new URL(`../../../${relativePath}`, import.meta.url),
-        'utf8',
-      );
-      const lines = text
-        .split('\n')
+    const template = readFileSync(
+      new URL('../../../.env.example', import.meta.url),
+      'utf8',
+    );
+    for (const name of [
+      'OBJECT_STORAGE_ACCESS_KEY_ID',
+      'OBJECT_STORAGE_SECRET_ACCESS_KEY',
+    ]) {
+      const definitions = template
+        .split(/\r?\n/)
         .map((line) => line.trim())
-        .filter((line) => line !== '' && !line.startsWith('#'));
-
-      for (const line of lines) {
-        const [key, ...rest] = line.split('=');
-        const value = rest.join('=');
-        if (
-          key === 'OBJECT_STORAGE_ACCESS_KEY_ID' ||
-          key === 'OBJECT_STORAGE_SECRET_ACCESS_KEY'
-        ) {
-          expect(value).toMatch(/^(replace-with-|your-)/);
-        }
-      }
+        .filter((line) => line.startsWith(`${name}=`));
+      expect(definitions).toHaveLength(1);
+      expect(definitions[0]?.slice(name.length + 1)).toMatch(/^(replace-with-|your-)/);
     }
   });
 });

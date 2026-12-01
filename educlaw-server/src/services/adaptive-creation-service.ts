@@ -199,10 +199,49 @@ function generationGoal(session: AdaptiveCreationSession) {
 export function createAdaptiveCreationService(
   harness: AdaptiveCreationHarness,
 ) {
+  const activeAnalyses = new Map<string, Promise<AdaptiveCreationSession>>();
   const activePreviews = new Map<
     string,
     { revision: number; controller: AbortController }
   >();
+
+  async function analyse(userId: string, draft: AdaptiveCreationSession) {
+    const key = `${draft.id}:${draft.revision}`;
+    const existing = activeAnalyses.get(key);
+    if (existing) return existing;
+    const work = (async () => {
+      let proposed;
+      try {
+        proposed = await harness.analyse(draft.evidence);
+      } catch (error) {
+        return writeSession({ query }, userId, draft, {
+          analysisError:
+            error instanceof AdaptiveCreationError
+              ? error.message
+              : '暂时无法分析，可以重试。',
+        });
+      }
+      return writeSession({ query }, userId, draft, {
+        goal:
+          draft.goal ||
+          proposed.objective.trim() ||
+          '为老师创建一个教学 Skill。',
+        candidates: verifyProposals(
+          draft.evidence,
+          proposed.candidates,
+          draft.candidates,
+        ),
+        analysisPending: false,
+        analysisError: null,
+      });
+    })();
+    activeAnalyses.set(key, work);
+    try {
+      return await work;
+    } finally {
+      activeAnalyses.delete(key);
+    }
+  }
 
   async function start(userId: string): Promise<AdaptiveCreationSession> {
     const next: AdaptiveCreationSession = {
@@ -271,7 +310,8 @@ export function createAdaptiveCreationService(
     }
     if (
       !allowPending &&
-      current.candidates.some(({ status }) => status === 'pending')
+      (current.analysisPending ||
+        current.candidates.some(({ status }) => status === 'pending'))
     ) {
       throw new AdaptiveCreationError(
         'ADAPTIVE_PENDING_CANDIDATES',
@@ -363,29 +403,23 @@ export function createAdaptiveCreationService(
             kind: 'material' as const,
           })),
         ];
-        if ((!current.goal && !instruction) || !added.length) {
+        if (!added.length) {
           throw new AdaptiveCreationError(
-            'ADAPTIVE_EMPTY_GOAL',
-            '请先描述教学任务。',
+            'ADAPTIVE_EMPTY_INPUT',
+            '请描述教学任务或添加材料。',
             422,
           );
         }
-        const evidence = [...current.evidence, ...added];
-        const proposed = await harness.analyse(evidence);
-        return writeSession({ query }, userId, current, {
-          goal:
-            current.goal ||
-            proposed.objective.trim() ||
-            '为老师创建一个教学 Skill。',
-          evidence,
-          candidates: verifyProposals(
-            evidence,
-            proposed.candidates,
-            current.candidates,
-          ),
+        const draft = await writeSession({ query }, userId, current, {
+          evidence: [...current.evidence, ...added],
+          analysisPending: true,
+          analysisError: null,
           preview: stalePreview(current.preview),
         });
+        return analyse(userId, draft);
       }
+      case 'retryAnalysis':
+        return current.analysisPending ? analyse(userId, current) : current;
       case 'adopt':
       case 'defer': {
         if (!current.candidates.some(({ id }) => id === command.candidateId)) {

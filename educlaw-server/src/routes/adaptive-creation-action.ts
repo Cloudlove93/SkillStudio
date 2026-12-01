@@ -51,7 +51,13 @@ function parseChange(input: unknown): AdaptiveCreationChange {
         instruction: text(body.instruction, true),
         materials: body.materials.map((input) => {
           const material = object(input);
-          return { name: text(material.name), content: text(material.content) };
+          return {
+            name: text(material.name),
+            content: text(material.content),
+            ...(material.location === undefined
+              ? {}
+              : { location: text(material.location) }),
+          };
         }),
       };
     case 'adopt':
@@ -61,7 +67,8 @@ function parseChange(input: unknown): AdaptiveCreationChange {
       if (typeof body.allowPending !== 'boolean') invalid();
       return { type: 'preview', revision, allowPending: body.allowPending };
     case 'cancelPreview':
-      return { type: 'cancelPreview', revision };
+    case 'retryAnalysis':
+      return { type: body.type, revision };
     case 'edit':
       return { type: 'edit', revision, skillMd: text(body.skillMd) };
     case 'save': {

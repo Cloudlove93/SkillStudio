@@ -44,6 +44,7 @@ let lastComposedRules: string[];
 let lastComposedGoal: string;
 let delayCompose: Promise<void> | undefined;
 let composeStarted: (() => void) | undefined;
+let failAnalysis = false;
 
 describe.skipIf(!url)(
   'adaptive creation with PostgreSQL and real package version persistence',
@@ -57,21 +58,24 @@ describe.skipIf(!url)(
       const { createAdaptiveCreationService } =
         await import('./adaptive-creation-service.js');
       service = createAdaptiveCreationService({
-        analyse: async (evidence) => ({
-          objective: '制作课堂反馈 Skill',
-          candidates: [
-            {
-              rule: '先提醒学生补写单位',
-              sourceId: evidence[0].id,
-              quote: '先提醒学生补写单位',
-            },
-            {
-              rule: '追加作业',
-              sourceId: evidence[evidence.length - 1].id,
-              quote: '追加作业',
-            },
-          ],
-        }),
+        analyse: async (evidence) => {
+          if (failAnalysis) throw new Error('transient test provider error');
+          return {
+            objective: '制作课堂反馈 Skill',
+            candidates: [
+              {
+                rule: '先提醒学生补写单位',
+                sourceId: evidence[0].id,
+                quote: '先提醒学生补写单位',
+              },
+              {
+                rule: '追加作业',
+                sourceId: evidence[evidence.length - 1].id,
+                quote: '追加作业',
+              },
+            ],
+          };
+        },
         compose: async ({ goal, rules }) => {
           lastComposedGoal = goal;
           lastComposedRules = rules;
@@ -94,6 +98,57 @@ describe.skipIf(!url)(
 
     afterAll(async () => {
       await closeDb?.();
+    });
+
+    it('starts from a material without requiring a separate teacher instruction', async () => {
+      const id = await start();
+      const draft = await service.change(owner, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '',
+        materials: [{ name: '评分表.txt', content: '先提醒学生补写单位。' }],
+      });
+      expect(draft.goal).toBe('制作课堂反馈 Skill');
+      expect(draft.evidence).toMatchObject([
+        { name: '评分表.txt', kind: 'material' },
+      ]);
+      expect(draft.candidates).toMatchObject([
+        { rule: '先提醒学生补写单位', status: 'pending' },
+      ]);
+    });
+
+    it('preserves a submitted turn when the provider fails and retries it without duplicating evidence', async () => {
+      const id = await start();
+      failAnalysis = true;
+      try {
+        const failed = await service.change(owner, id, {
+          type: 'turn',
+          revision: 0,
+          instruction: '先提醒学生补写单位。',
+          materials: [
+            { name: '评分表.txt', content: '追加作业须由老师另行批准。' },
+          ],
+        });
+        expect(failed.analysisPending).toBe(true);
+        expect(failed.analysisError).toBeTruthy();
+        expect(failed.analysisError).not.toContain(
+          'transient test provider error',
+        );
+        expect(
+          (await service.get(owner, id)).evidence.map((item) => item.content),
+        ).toEqual(['先提醒学生补写单位。', '追加作业须由老师另行批准。']);
+        failAnalysis = false;
+        const recovered = await service.change(owner, id, {
+          type: 'retryAnalysis',
+          revision: failed.revision,
+        });
+        expect(recovered.analysisPending).toBe(false);
+        expect(recovered.analysisError).toBeNull();
+        expect(recovered.evidence).toEqual(failed.evidence);
+        expect(recovered.candidates).toHaveLength(2);
+      } finally {
+        failAnalysis = false;
+      }
     });
 
     it('requires the teacher to review pending candidates and saves only a confirmed preview once', async () => {
