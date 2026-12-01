@@ -16,7 +16,13 @@ import {
   saveAdaptiveCreationBasePreview,
   validateAdaptiveCreationAllowedPaths,
 } from './adaptive-creation-base.js';
+import {
+  applyAdaptiveCognition,
+  pendingTeacherTurns,
+  type AdaptiveCognitionProposal,
+} from './adaptive-creation-cognition.js';
 import { createPackageWithSnapshotTx } from './package-service.js';
+import { normalizeEducationEvidence } from './guided-education-policy.js';
 import { missingSkillBundleLinks } from './skill-bundle.js';
 import {
   extractSkillFrontmatterValue,
@@ -33,20 +39,32 @@ type Adaptation = NonNullable<AdaptiveCreationSession['adaptation']>;
 type PreviewRequest = NonNullable<
   AdaptiveCreationSession['previewRequests']
 >[number];
+const scopeDimensions = [
+  'educational_goal',
+  'audience_context',
+  'completion_evidence',
+] as const;
+type CreationScope = Partial<Record<(typeof scopeDimensions)[number], string>>;
+type CreationInput = { goal: string; rules: string[]; scope?: CreationScope };
 
 export interface AdaptiveCreationHarness {
   analyse(
     evidence: readonly AdaptiveEvidence[],
     signal?: AbortSignal,
-  ): Promise<{ objective: string; candidates: AdaptiveProposal[] }>;
-  compose(
-    input: { goal: string; rules: string[] },
-    signal: AbortSignal,
-  ): Promise<Manuscript>;
+    context?: {
+      teacherTurns: readonly AdaptiveEvidence[];
+      educationDraft: AdaptiveCreationSession['educationDraft'];
+      hasBase: boolean;
+      question: AdaptiveCreationSession['creationQuestion'];
+    },
+  ): Promise<{
+    objective: string;
+    candidates: AdaptiveProposal[];
+    cognition?: AdaptiveCognitionProposal;
+  }>;
+  compose(input: CreationInput, signal: AbortSignal): Promise<Manuscript>;
   adapt?(
-    input: {
-      goal: string;
-      rules: string[];
+    input: CreationInput & {
       skill: PackageSkill;
       paths: string[];
     },
@@ -345,50 +363,160 @@ function conflictingRules(): never {
   );
 }
 
+function instructionsSection(markdown: string) {
+  const headings: { text: string; start: number; end: number }[] = [];
+  const fences: { start: number; end: number }[] = [];
+  let open: { marker: string; start: number } | undefined;
+  for (const line of markdown.matchAll(
+    /^ {0,3}(`{3,}|~{3,}|#{1,2})([^\r\n]*)\r?$/gm,
+  )) {
+    const [, marker, text] = line;
+    if (open) {
+      if (
+        marker[0] === open.marker[0] &&
+        marker.length >= open.marker.length &&
+        !text.trim()
+      ) {
+        fences.push({ start: open.start, end: line.index! + line[0].length });
+        open = undefined;
+      }
+    } else if (marker[0] !== '#') {
+      open = { marker, start: line.index! };
+    } else if (/^[ \t]+\S/u.test(text)) {
+      headings.push({
+        text: text.trim(),
+        start: line.index!,
+        end: line.index! + line[0].length,
+      });
+    }
+  }
+  if (open) fences.push({ start: open.start, end: markdown.length });
+  const instructions = headings.filter(({ text }) =>
+    /^Instructions$/i.test(text),
+  );
+  if (instructions.length !== 1) return undefined;
+  const start = instructions[0].end;
+  const end =
+    headings[headings.indexOf(instructions[0]) + 1]?.start ?? markdown.length;
+  return {
+    start,
+    end,
+    fences,
+    endsInFence: Boolean(open && end === markdown.length),
+  };
+}
+
+type ManagedRule = { id: string; rule: string };
+const ruleMarker = (id: string) => `<!-- innoskill-rule:${id} -->`;
+
+function ruleBlock({ id, rule }: ManagedRule, eol: string) {
+  return [
+    '',
+    ruleMarker(id),
+    `- ${rule.replace(/\r?\n/g, eol + '  ')}`,
+    `<!-- /innoskill-rule:${id} -->`,
+    '',
+    '',
+  ].join(eol);
+}
+
+function managedRulePosition(markdown: string, id: string, block: string) {
+  const section = instructionsSection(markdown);
+  const position = markdown.indexOf(block);
+  const marker = ruleMarker(id);
+  if (
+    !section ||
+    position < section.start ||
+    position + block.length > section.end ||
+    markdown.indexOf(marker) !== markdown.lastIndexOf(marker) ||
+    section.fences.some(
+      ({ start, end }) => position < end && position + block.length > start,
+    )
+  )
+    return -1;
+  return position;
+}
+
+function appendManagedRules(markdown: string, rules: readonly ManagedRule[]) {
+  if (!rules.length) return markdown;
+  const section = instructionsSection(markdown);
+  if (!section || section.endsInFence)
+    throw new AdaptiveCreationError(
+      'ADAPTIVE_RECONCILIATION_REQUIRED',
+      '手稿中的 Instructions 无法安全定位，请核对后重试。',
+      409,
+    );
+  const eol = markdown.includes('\r\n') ? '\r\n' : '\n';
+  return (
+    markdown.slice(0, section.end) +
+    rules.map((rule) => ruleBlock(rule, eol)).join('') +
+    markdown.slice(section.end)
+  );
+}
+
 function mergeManuscript(
   draft: AdaptiveCreationSession,
   previous: Preview,
   rules: string[],
-): string {
+) {
+  const reconcile = (message: string): never => {
+    throw new AdaptiveCreationError(
+      'ADAPTIVE_RECONCILIATION_REQUIRED',
+      message,
+      409,
+    );
+  };
   const prior = draft.mergeBase?.rules ?? [];
-  if (prior.some((rule) => !rules.includes(rule))) {
-    throw new AdaptiveCreationError(
-      'ADAPTIVE_RECONCILIATION_REQUIRED',
-      '有原先采纳的做法已撤回。请核对手稿中的相关内容，再确认当前预览。',
-      409,
-    );
-  }
-  const added = rules.filter((rule) => !prior.includes(rule));
-  if (!added.length) return previous.skillMd;
-  const sections = [
-    ...previous.skillMd.matchAll(/^#{1,2}[ \t]+Instructions[ \t]*\r?$/gim),
-  ];
-  if (sections.length !== 1) {
-    throw new AdaptiveCreationError(
-      'ADAPTIVE_RECONCILIATION_REQUIRED',
-      '手稿中的 Instructions 位置不唯一，请手动合并并核对。',
-      409,
-    );
-  }
-  const end = sections[0].index! + sections[0][0].length;
-  const body = previous.skillMd.slice(end);
-  const nextSection = /^#{1,2}[ \t]+\S/m.exec(body)?.index ?? body.length;
-  const position = end + nextSection;
-  const eol = previous.skillMd.includes('\r\n') ? '\r\n' : '\n';
-  const addition = added
-    .map((rule) => `- ${rule.replace(/\r?\n/g, eol + '  ')}`)
-    .join(eol);
-  return (
-    previous.skillMd.slice(0, position) +
-    eol +
-    '### 已采纳做法' +
-    eol +
-    eol +
-    addition +
-    eol +
-    eol +
-    previous.skillMd.slice(position)
+  const base = draft.mergeBase?.managedRules ?? [];
+  const unmanaged = prior.filter(
+    (rule) => !base.some((item) => item.rule === rule),
   );
+  const accepted = draft.candidates.filter(
+    ({ status }) => status === 'accepted',
+  );
+  const byId = new Map(accepted.map(({ id, rule }) => [id, rule]));
+  const unanchored = unmanaged.find((rule) => !rules.includes(rule));
+  if (unanchored)
+    reconcile(
+      `原先采纳的做法「${unanchored}」已撤回。请核对手稿中对应的内容，再确认预览。`,
+    );
+
+  let skillMd = previous.skillMd;
+  const eol = skillMd.includes('\r\n') ? '\r\n' : '\n';
+  const managedRules: ManagedRule[] = [];
+  for (const { id, rule } of base) {
+    const updated = byId.get(id);
+    if (updated !== rule) {
+      const original = ruleBlock({ id, rule }, eol);
+      const position = managedRulePosition(skillMd, id, original);
+      if (position < 0)
+        reconcile(
+          `手稿中「${rule}」的位置已改动或不唯一。请核对手稿并保留你希望采用的内容。`,
+        );
+      skillMd =
+        skillMd.slice(0, position) +
+        (updated ? ruleBlock({ id, rule: updated }, eol) : '') +
+        skillMd.slice(position + original.length);
+    }
+    if (updated) managedRules.push({ id, rule: updated });
+  }
+
+  const included = new Set([
+    ...unmanaged,
+    ...managedRules.map(({ rule }) => rule),
+  ]);
+  const added: ManagedRule[] = [];
+  for (const { id, rule } of accepted) {
+    if (included.has(rule)) continue;
+    if (skillMd.includes(ruleMarker(id)))
+      reconcile(`请核对手稿中「${rule}」的位置。`);
+    added.push({ id, rule });
+    included.add(rule);
+  }
+  return {
+    skillMd: appendManagedRules(skillMd, added),
+    managedRules: [...managedRules, ...added],
+  };
 }
 
 function requirePreview(session: AdaptiveCreationSession): Preview {
@@ -400,7 +528,18 @@ function stalePreview(preview: Preview | null) {
   return preview && { ...preview, stale: true };
 }
 
-function generationGoal(session: AdaptiveCreationSession) {
+function generationGoal(
+  session: AdaptiveCreationSession,
+  scope?: CreationScope,
+) {
+  if (scope?.educational_goal) return scope.educational_goal;
+  if (
+    scopeDimensions.some((dimension) =>
+      session.educationWithdrawn?.includes(dimension),
+    )
+  ) {
+    return '为老师创建一个教学 Skill。';
+  }
   const opening = session.evidence.find(({ kind }) => kind === 'teacher');
   const unadoptedQuotes = session.candidates
     .filter(
@@ -416,6 +555,33 @@ function generationGoal(session: AdaptiveCreationSession) {
   return /[\p{L}\p{N}]/u.test(goal)
     ? goal.trim()
     : '为老师创建一个教学 Skill。';
+}
+
+function generationScope(
+  session: AdaptiveCreationSession,
+): CreationScope | undefined {
+  const unadopted = session.candidates
+    .filter(({ status }) => status !== 'accepted')
+    .map(({ quote }) => normalizeEducationEvidence(quote))
+    .filter(Boolean);
+  const scope: CreationScope = {};
+  for (const dimension of scopeDimensions) {
+    const section = session.educationDraft?.[dimension];
+    if (!section) continue;
+    const quotes = section.evidence.flatMap(({ source, quote }) => {
+      if (source !== 'user_explicit' || !quote) return [];
+      const normalized = normalizeEducationEvidence(quote);
+      return normalized &&
+        !unadopted.some(
+          (pending) =>
+            normalized.includes(pending) || pending.includes(normalized),
+        )
+        ? [quote]
+        : [];
+    });
+    if (quotes.length) scope[dimension] = [...new Set(quotes)].join('\n');
+  }
+  return Object.keys(scope).length ? scope : undefined;
 }
 
 export function createAdaptiveCreationService(
@@ -474,8 +640,14 @@ export function createAdaptiveCreationService(
     if (existing) return existing;
     const work = (async () => {
       let proposed;
+      const teacherTurns = pendingTeacherTurns(draft);
       try {
-        proposed = await harness.analyse(draft.evidence);
+        proposed = await harness.analyse(draft.evidence, undefined, {
+          teacherTurns,
+          educationDraft: draft.educationDraft,
+          hasBase: Boolean(draft.adaptation),
+          question: draft.creationQuestion,
+        });
       } catch (error) {
         return writeSession({ query }, userId, draft, {
           analysisError:
@@ -485,6 +657,8 @@ export function createAdaptiveCreationService(
         });
       }
       return writeSession({ query }, userId, draft, {
+        ...(proposed.cognition &&
+          applyAdaptiveCognition(draft, teacherTurns, proposed.cognition)),
         goal:
           draft.goal ||
           proposed.objective.trim() ||
@@ -749,7 +923,11 @@ export function createAdaptiveCreationService(
     }
     const rules = acceptedRules(current);
     if (current.preview && current.mergeBase?.retainManuscript) {
-      const skillMd = mergeManuscript(current, current.preview, rules);
+      const { skillMd, managedRules } = mergeManuscript(
+        current,
+        current.preview,
+        rules,
+      );
       const preview = current.adaptation
         ? editAdaptationPreview(current.adaptation, current.preview, skillMd)
         : preparePreview({ name: current.preview.name, skillMd });
@@ -759,7 +937,7 @@ export function createAdaptiveCreationService(
         { ...request, previewHash: preview.hash },
         {
           preview,
-          mergeBase: { ...current.mergeBase, rules },
+          mergeBase: { ...current.mergeBase, rules, managedRules },
         },
       );
       return recorded.session;
@@ -778,8 +956,10 @@ export function createAdaptiveCreationService(
         claimed.revision
       )
         conflict();
-      const input = { goal: generationGoal(current), rules };
+      const scope = generationScope(current);
+      const input = { goal: generationGoal(current, scope), rules, scope };
       let preview: Preview;
+      let managedRules: ManagedRule[] | undefined;
       if (current.adaptation) {
         if (!harness.adapt)
           throw new Error('Adaptive creation model adapter unavailable');
@@ -790,9 +970,17 @@ export function createAdaptiveCreationService(
         );
         preview = prepareAdaptationPreview(current.adaptation, changes);
       } else {
-        preview = preparePreview(
-          await harness.compose(input, controller.signal),
-        );
+        const manuscript = await harness.compose(input, controller.signal);
+        const seen = new Set<string>();
+        managedRules = current.candidates.flatMap(({ id, rule, status }) => {
+          if (status !== 'accepted' || seen.has(rule)) return [];
+          seen.add(rule);
+          return [{ id, rule }];
+        });
+        preview = preparePreview({
+          ...manuscript,
+          skillMd: appendManagedRules(manuscript.skillMd, managedRules),
+        });
       }
       return await writeSession({ query }, userId, claimed, {
         preview,
@@ -802,7 +990,7 @@ export function createAdaptiveCreationService(
             : item,
         ),
         authority: 'checklist',
-        mergeBase: { rules, retainManuscript: false },
+        mergeBase: { rules, retainManuscript: false, managedRules },
         generating: false,
       });
     } catch (error) {
@@ -998,6 +1186,9 @@ export function createAdaptiveCreationService(
         return writeInputs(userId, current, {
           ...archiveManuscript(current),
           adaptation: { base, paths: ['SKILL.md'], target: 'new-package' },
+          ...(current.creationQuestion?.impact === 'base_version' && {
+            creationQuestion: null,
+          }),
           authority: 'checklist',
           mergeBase: undefined,
           preview: null,
@@ -1060,10 +1251,29 @@ export function createAdaptiveCreationService(
               name: previous.name,
               skillMd: command.skillMd,
             });
+        const rules = acceptedRules(current);
+        const managedRules = current.mergeBase?.managedRules?.flatMap(
+          (entry) => {
+            const active = current.candidates.find(
+              (item) => item.id === entry.id && item.status === 'accepted',
+            );
+            if (!active) return [];
+            if (!previous.stale) return [entry];
+            const eol = preview.skillMd.includes('\r\n') ? '\r\n' : '\n';
+            const updated = { id: active.id, rule: active.rule };
+            return managedRulePosition(
+              preview.skillMd,
+              updated.id,
+              ruleBlock(updated, eol),
+            ) >= 0
+              ? [updated]
+              : [];
+          },
+        );
         return writeInputs(userId, current, {
           preview,
           authority: 'raw_draft',
-          mergeBase: { rules: acceptedRules(current), retainManuscript: true },
+          mergeBase: { rules, retainManuscript: true, managedRules },
         });
       }
     }

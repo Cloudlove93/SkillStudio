@@ -42,6 +42,13 @@ let packageCount: () => Promise<number>;
 let start: (actor?: string) => Promise<string>;
 let lastComposedRules: string[];
 let lastComposedGoal: string;
+let lastComposedScope:
+  | {
+      educational_goal?: string;
+      audience_context?: string;
+      completion_evidence?: string;
+    }
+  | undefined;
 let delayCompose: Promise<void> | undefined;
 let composeStarted: (() => void) | undefined;
 let failAnalysis = false;
@@ -60,6 +67,119 @@ describe.skipIf(!url)(
       service = createAdaptiveCreationService({
         analyse: async (evidence) => {
           if (failAnalysis) throw new Error('transient test provider error');
+          const mixed = evidence.find(
+            (item) => item.content === '面向高二！解释给 2 分。',
+          );
+          if (mixed) {
+            const removal = evidence.find(
+              (item) => item.content === '请撤回对象与情境。',
+            );
+            return {
+              objective: '高二作业复核',
+              candidates: [
+                {
+                  rule: '解释给 2 分',
+                  sourceId: mixed.id,
+                  quote: '解释给 2 分',
+                },
+              ],
+              cognition: {
+                observations: [
+                  {
+                    dimension: 'audience_context' as const,
+                    op: removal ? ('remove' as const) : ('set' as const),
+                    sourceId: (removal ?? mixed).id,
+                    quote: removal?.content ?? '面向高二!解释给2分。',
+                  },
+                ],
+              },
+            };
+          }
+          const calibration = evidence.find(
+            (item) => item.content === '目标是复核高中数学作业。',
+          );
+          if (calibration) {
+            const answer = evidence.find(
+              (item) => item.content === '面向高二学生。',
+            );
+            const acknowledgement = evidence.find(
+              (item) => item.content === '对，没错。',
+            );
+            if (acknowledgement && !answer) {
+              return {
+                objective: '复核高中数学作业',
+                candidates: [],
+                cognition: {
+                  observations: [
+                    {
+                      dimension: 'audience_context' as const,
+                      op: 'set' as const,
+                      sourceId: acknowledgement.id,
+                      quote: acknowledgement.content,
+                    },
+                  ],
+                },
+              };
+            }
+            const deliverable = evidence.find(
+              ({ content }) => content === '交付一页错因概述。',
+            );
+            const undecided = evidence.find(
+              ({ content }) => content === '交付格式还没决定。',
+            );
+            return {
+              objective: '复核高中数学作业',
+              candidates: [],
+              cognition: {
+                observations: [
+                  {
+                    dimension: 'educational_goal' as const,
+                    op: 'set' as const,
+                    sourceId: calibration.id,
+                    quote: calibration.content,
+                  },
+                  {
+                    dimension: 'audience_context' as const,
+                    op: answer ? ('replace' as const) : ('set' as const),
+                    sourceId: (answer ?? calibration).id,
+                    quote: (answer ?? calibration).content,
+                  },
+                  ...(deliverable
+                    ? [
+                        {
+                          dimension: 'completion_evidence' as const,
+                          op: 'set' as const,
+                          sourceId: deliverable.id,
+                          quote: deliverable.content,
+                        },
+                      ]
+                    : undecided
+                      ? [
+                          {
+                            dimension: 'completion_evidence' as const,
+                            op: 'set' as const,
+                            sourceId: undecided.id,
+                            quote: undecided.content,
+                          },
+                        ]
+                      : []),
+                ],
+                question: answer
+                  ? undecided && !deliverable
+                    ? {
+                        dimension: 'completion_evidence' as const,
+                        impact: 'deliverable' as const,
+                        text: '要逐题表格还是概述？',
+                      }
+                    : undefined
+                  : {
+                      dimension: 'audience_context' as const,
+                      impact: 'execution_rule' as const,
+                      text: '这次按哪个年级的课程要求复核？',
+                    },
+              },
+            };
+          }
           const primary = evidence.find(
             (item) => item.content === '正文：解释给 2 分。',
           );
@@ -102,9 +222,10 @@ describe.skipIf(!url)(
             ],
           };
         },
-        compose: async ({ goal, rules }) => {
+        compose: async ({ goal, rules, scope }) => {
           lastComposedGoal = goal;
           lastComposedRules = rules;
+          lastComposedScope = scope;
           composeStarted?.();
           await delayCompose;
           return { name: '课堂反馈', skillMd: manuscript };
@@ -124,6 +245,96 @@ describe.skipIf(!url)(
 
     afterAll(async () => {
       await closeDb?.();
+    });
+
+    it('excludes a pending rule from scope even if its punctuation changes and drops withdrawn context', async () => {
+      const id = await start();
+      const mixed = await service.change(owner, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '面向高二！解释给 2 分。',
+        materials: [],
+      });
+      const preview = await service.change(owner, id, {
+        type: 'preview',
+        revision: mixed.revision,
+        allowPending: true,
+      });
+      expect(lastComposedScope?.audience_context).toBeUndefined();
+      expect(lastComposedRules).toEqual([]);
+      const removed = await service.change(owner, id, {
+        type: 'turn',
+        revision: preview.revision,
+        instruction: '请撤回对象与情境。',
+        materials: [],
+      });
+      expect(removed.educationDraft?.audience_context).toBeUndefined();
+      await service.change(owner, id, {
+        type: 'preview',
+        revision: removed.revision,
+        allowPending: true,
+      });
+      expect(lastComposedGoal).not.toContain('高二');
+    });
+
+    it('retains verified V3 dimensions, asks one consequential question and absorbs the next answer', async () => {
+      const id = await start();
+      const first = await service.change(owner, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '目标是复核高中数学作业。',
+        materials: [],
+      });
+      expect(first.educationDraft?.educational_goal?.content).toBe(
+        '目标是复核高中数学作业。',
+      );
+      expect(first.creationQuestion?.text).toBe(
+        '这次按哪个年级的课程要求复核？',
+      );
+      const acknowledgement = await service.change(owner, id, {
+        type: 'turn',
+        revision: first.revision,
+        instruction: '对，没错。',
+        materials: [],
+      });
+      expect(acknowledgement.educationDraft?.audience_context).toEqual(
+        first.educationDraft?.audience_context,
+      );
+      expect(acknowledgement.creationQuestion).toEqual(first.creationQuestion);
+      const second = await service.change(owner, id, {
+        type: 'turn',
+        revision: acknowledgement.revision,
+        instruction: '面向高二学生。',
+        materials: [],
+      });
+      expect(second.educationDraft).toMatchObject({
+        educational_goal: { content: '目标是复核高中数学作业。' },
+        audience_context: { content: '面向高二学生。' },
+      });
+      expect(second.creationQuestion).toBeNull();
+      expect(second).toEqual(await service.get(owner, id));
+      const third = await service.change(owner, id, {
+        type: 'turn',
+        revision: second.revision,
+        instruction: '交付格式还没决定。',
+        materials: [],
+      });
+      expect(third.creationQuestion?.impact).toBe('deliverable');
+      const completed = await service.change(owner, id, {
+        type: 'turn',
+        revision: third.revision,
+        instruction: '交付一页错因概述。',
+        materials: [],
+      });
+      expect(completed.educationDraft?.completion_evidence?.content).toBe(
+        '交付一页错因概述。',
+      );
+      await service.change(owner, id, {
+        type: 'preview',
+        revision: completed.revision,
+        allowPending: true,
+      });
+      expect(lastComposedScope?.completion_evidence).toBe('交付一页错因概述。');
     });
 
     it('requires explicit replacement for a linked competing rule and keeps source when a teacher edits the rule', async () => {
@@ -288,6 +499,45 @@ describe.skipIf(!url)(
         revision: merged.revision,
         candidateId: candidate.id,
       });
+      const withdrawn = await service.change(owner, id, {
+        type: 'preview',
+        revision: deferred.revision,
+        allowPending: true,
+      });
+      expect(withdrawn.preview?.skillMd).toBe(raw.preview?.skillMd);
+    });
+
+    it('preserves teacher wording and asks for review when a withdrawn rule overlaps it', async () => {
+      const id = await start();
+      const raw = await service.change(owner, id, {
+        type: 'author',
+        revision: 0,
+        name: '教师手稿',
+        skillMd: manuscript,
+      });
+      const accepted = await service.change(owner, id, {
+        type: 'addRule',
+        revision: raw.revision,
+        rule: '追加作业',
+      });
+      const merged = await service.change(owner, id, {
+        type: 'preview',
+        revision: accepted.revision,
+        allowPending: true,
+      });
+      const edited = await service.change(owner, id, {
+        type: 'edit',
+        revision: merged.revision,
+        skillMd: merged.preview!.skillMd.replace(
+          '追加作业',
+          '老师口头确认以后才追加作业',
+        ),
+      });
+      const deferred = await service.change(owner, id, {
+        type: 'defer',
+        revision: edited.revision,
+        candidateId: accepted.candidates[0].id,
+      });
       await expect(
         service.change(owner, id, {
           type: 'preview',
@@ -295,7 +545,97 @@ describe.skipIf(!url)(
           allowPending: true,
         }),
       ).rejects.toMatchObject({ code: 'ADAPTIVE_RECONCILIATION_REQUIRED' });
-      expect((await service.get(owner, id)).preview?.stale).toBe(true);
+      expect((await service.get(owner, id)).preview?.skillMd).toContain(
+        '老师口头确认以后才追加作业',
+      );
+    });
+
+    it('rebases a manually resolved overlap and can merge the next rule', async () => {
+      const id = await start();
+      const raw = await service.change(owner, id, {
+        type: 'author',
+        revision: 0,
+        name: '教师手稿',
+        skillMd: manuscript,
+      });
+      const first = await service.change(owner, id, {
+        type: 'addRule',
+        revision: raw.revision,
+        rule: '追加作业',
+      });
+      const merged = await service.change(owner, id, {
+        type: 'preview',
+        revision: first.revision,
+        allowPending: true,
+      });
+      const handwritten = await service.change(owner, id, {
+        type: 'edit',
+        revision: merged.revision,
+        skillMd: merged.preview!.skillMd.replace('追加作业', '手稿中的例外'),
+      });
+      const checklist = await service.change(owner, id, {
+        type: 'editRule',
+        revision: handwritten.revision,
+        candidateId: first.candidates[0].id,
+        rule: '确认后追加作业',
+      });
+      const resolved = await service.change(owner, id, {
+        type: 'edit',
+        revision: checklist.revision,
+        checkedHash: handwritten.preview!.hash,
+        skillMd: handwritten.preview!.skillMd.replace(
+          '手稿中的例外',
+          '确认后追加作业',
+        ),
+      });
+      const next = await service.change(owner, id, {
+        type: 'addRule',
+        revision: resolved.revision,
+        rule: '记录每次反馈',
+      });
+      const regenerated = await service.change(owner, id, {
+        type: 'preview',
+        revision: next.revision,
+        allowPending: true,
+      });
+      expect(regenerated.preview?.skillMd).toContain('确认后追加作业');
+      expect(regenerated.preview?.skillMd).toContain('记录每次反馈');
+    });
+
+    it('retains an independently accepted rule when identical wording is withdrawn elsewhere', async () => {
+      const id = await start();
+      const raw = await service.change(owner, id, {
+        type: 'author',
+        revision: 0,
+        name: '教师手稿',
+        skillMd: manuscript,
+      });
+      const first = await service.change(owner, id, {
+        type: 'addRule',
+        revision: raw.revision,
+        rule: '追加作业',
+      });
+      const merged = await service.change(owner, id, {
+        type: 'preview',
+        revision: first.revision,
+        allowPending: true,
+      });
+      const second = await service.change(owner, id, {
+        type: 'addRule',
+        revision: merged.revision,
+        rule: '追加作业',
+      });
+      const deferred = await service.change(owner, id, {
+        type: 'defer',
+        revision: second.revision,
+        candidateId: first.candidates[0].id,
+      });
+      const regenerated = await service.change(owner, id, {
+        type: 'preview',
+        revision: deferred.revision,
+        allowPending: true,
+      });
+      expect(regenerated.preview?.skillMd.match(/追加作业/g)).toHaveLength(1);
     });
 
     it('starts from a material without requiring a separate teacher instruction', async () => {
@@ -313,6 +653,32 @@ describe.skipIf(!url)(
       expect(draft.candidates).toMatchObject([
         { rule: '先提醒学生补写单位', status: 'pending' },
       ]);
+    });
+
+    it('preserves an adopted exact scoring rule when the model omits it from the manuscript', async () => {
+      const id = await start();
+      const draft = await service.change(owner, id, {
+        type: 'turn',
+        revision: 0,
+        instruction: '为物理测量复核作业。',
+        materials: [],
+      });
+      const rule = '测量值能解释有效数字时，本项计 0.75 分。';
+      const adopted = await service.change(owner, id, {
+        type: 'addRule',
+        revision: draft.revision,
+        rule,
+      });
+      const preview = await service.change(owner, id, {
+        type: 'preview',
+        revision: adopted.revision,
+        allowPending: true,
+      });
+      expect(lastComposedRules).toContain(rule);
+      expect(preview.preview?.skillMd).toContain(rule);
+      expect(
+        preview.mergeBase?.managedRules?.some((entry) => entry.rule === rule),
+      ).toBe(true);
     });
 
     it('preserves a submitted turn when the provider fails and retries it without duplicating evidence', async () => {

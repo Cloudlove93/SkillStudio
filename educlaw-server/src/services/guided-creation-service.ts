@@ -54,6 +54,7 @@ import {
   GUIDED_CREATION_STEPS,
   GUIDED_EDUCATION_DIMENSIONS,
   GUIDED_EDUCATION_LABELS,
+  isClearStageConfirmation,
   sanitizeEducationOperations,
   type EducationDraftOperation,
 } from './guided-education-policy.js';
@@ -439,13 +440,6 @@ function parseStagePhrasing(
           ? (FALLBACK_OPTIONS[field] ?? []).slice(0, 4)
           : STAGE_CONFIRMATION_OPTIONS,
   };
-}
-
-function isClearStageConfirmation(value: string): boolean {
-  const normalized = value.normalize('NFKC').replace(/\s+/g, '');
-  return /^(?:嗯+[，,]?)?(?:准确|正确|是的|对(?:的)?|没错|没问题|可以(?:的)?|好的|确认|就是这样|就这样|就按这个来|按这个来|好[的呀]?|行|可以[了]?|继续|下一步|好了|可以了|就这样吧|结束吧|没有了|没了|差不多了|够了|就这样|先这样|就这些|就到这里|就按这个|按这个来|按这样|知道了|明白了|了解了|懂了|清楚了|收到|没问题了|没问题|听你的|按你说的(?:来|办|就行)?|就按你说的(?:来|办)?|继续吧|好呀|行吧|明白|ok)(?:[，,。.!！]*(?:继续|下一步|吧|了|结束|啦|呗|哈|呀|哦|喔))*[。.!！]?$/.test(
-    normalized,
-  );
 }
 
 // Education V3 accepts natural combinations such as “准确，不需要补充”

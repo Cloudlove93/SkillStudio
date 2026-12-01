@@ -1,0 +1,109 @@
+import type {
+  AdaptiveCreationQuestion,
+  AdaptiveCreationSession,
+  AdaptiveEvidence,
+  GuidedEducationDimension,
+  GuidedEducationDraftOp,
+} from '@educlaw/shared';
+import {
+  applyEducationOperations,
+  isClearStageConfirmation,
+  sanitizeEducationOperations,
+} from './guided-education-policy.js';
+
+export interface AdaptiveCognitionProposal {
+  observations: {
+    dimension: GuidedEducationDimension;
+    op: GuidedEducationDraftOp;
+    sourceId: string;
+    quote: string;
+  }[];
+  question?: AdaptiveCreationQuestion | null;
+}
+
+function isAcknowledgement(text: string) {
+  const normalized = text.normalize('NFKC').toLowerCase();
+  if (isClearStageConfirmation(normalized)) return true;
+  const words = normalized.split(/[\p{P}\s]+/u).filter(Boolean);
+  return (
+    words.length > 0 &&
+    words.every(
+      (word) => /^(?:是|嗯+)$/u.test(word) || isClearStageConfirmation(word),
+    )
+  );
+}
+
+export function pendingTeacherTurns(session: AdaptiveCreationSession) {
+  const cursor = session.evidence.findIndex(
+    ({ id }) => id === session.educationThrough,
+  );
+  return session.evidence
+    .slice(cursor + 1)
+    .filter(({ kind }) => kind === 'teacher');
+}
+
+export function applyAdaptiveCognition(
+  session: AdaptiveCreationSession,
+  turns: readonly AdaptiveEvidence[],
+  proposal: AdaptiveCognitionProposal,
+): Pick<
+  AdaptiveCreationSession,
+  | 'educationDraft'
+  | 'educationThrough'
+  | 'educationWithdrawn'
+  | 'creationQuestion'
+> {
+  let educationDraft = session.educationDraft ?? {};
+  const withdrawn = new Set(session.educationWithdrawn);
+  const lastTurn = turns.at(-1);
+  const confirmsDeliverable =
+    session.creationQuestion?.impact === 'deliverable' &&
+    proposal.question?.impact !== 'deliverable';
+  for (const turn of turns) {
+    // A bare acknowledgement cannot authorize model-authored facts.
+    if (isAcknowledgement(turn.content)) continue;
+    const operations = proposal.observations
+      .filter(({ sourceId }) => sourceId === turn.id)
+      .map(({ dimension, op, quote }) => ({
+        dimension,
+        op:
+          confirmsDeliverable &&
+          dimension === 'completion_evidence' &&
+          turn.id === lastTurn?.id &&
+          op === 'set'
+            ? ('replace' as const)
+            : op,
+        quote,
+        content: quote,
+        source: 'user_explicit' as const,
+      }));
+    const verified = sanitizeEducationOperations(
+      educationDraft,
+      operations,
+      turn.content,
+    ).filter(({ source }) => source === 'user_explicit');
+    for (const { dimension, op } of verified) {
+      if (op === 'remove') withdrawn.add(dimension);
+      else withdrawn.delete(dimension);
+    }
+    educationDraft = applyEducationOperations(educationDraft, verified);
+  }
+  const lastInput = session.evidence.at(-1);
+  const question =
+    lastTurn?.id === lastInput?.id &&
+    lastTurn &&
+    isAcknowledgement(lastTurn.content)
+      ? session.creationQuestion
+      : proposal.question;
+  const creationQuestion =
+    question?.text.trim() &&
+    !(question.impact === 'base_version' && session.adaptation)
+      ? { ...question, text: question.text.trim() }
+      : null;
+  return {
+    educationDraft,
+    educationThrough: lastTurn?.id ?? session.educationThrough,
+    educationWithdrawn: [...withdrawn],
+    creationQuestion,
+  };
+}

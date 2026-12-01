@@ -1,3 +1,4 @@
+import { GUIDED_EDUCATION_LABELS } from '@educlaw/shared';
 import type {
   GuidedConfirmationCard,
   GuidedCreationStep,
@@ -7,15 +8,10 @@ import type {
   GuidedEducationEvidenceSource,
 } from '@educlaw/shared';
 
-export const GUIDED_EDUCATION_DIMENSIONS = [
-  'educational_goal',
-  'audience_context',
-  'input_evidence',
-  'teaching_strategy',
-  'action_adaptation',
-  'boundaries_responsibility',
-  'completion_evidence',
-] as const satisfies readonly GuidedEducationDimension[];
+export const GUIDED_EDUCATION_DIMENSIONS = Object.keys(
+  GUIDED_EDUCATION_LABELS,
+) as GuidedEducationDimension[];
+export { GUIDED_EDUCATION_LABELS };
 
 export const GUIDED_CREATION_STEPS = [
   'intent_context',
@@ -24,16 +20,6 @@ export const GUIDED_CREATION_STEPS = [
   'action_adjustment',
   'evidence_review',
 ] as const satisfies readonly GuidedCreationStep[];
-
-export const GUIDED_EDUCATION_LABELS: Record<GuidedEducationDimension, string> = {
-  educational_goal: '教育目标',
-  audience_context: '对象与情境',
-  input_evidence: '输入与依据',
-  teaching_strategy: '教育策略',
-  action_adaptation: '行动与调整',
-  boundaries_responsibility: '边界与责任',
-  completion_evidence: '完成与证据',
-};
 
 const DIMENSION_SET = new Set<string>(GUIDED_EDUCATION_DIMENSIONS);
 const USER_OWNED_SOURCES = new Set<GuidedEducationEvidenceSource>([
@@ -82,7 +68,7 @@ export interface GuidedEducationEvaluation {
 // to `inferred` and made the interview re-ask the same dimension forever.
 const EVIDENCE_NOISE = /[\s\u3000，。！？、；：,!?;:"'“”‘’]/g;
 
-function normalizeEvidence(value: string): string {
+export function normalizeEducationEvidence(value: string): string {
   return value
     .normalize('NFKC')
     .toLocaleLowerCase()
@@ -94,12 +80,12 @@ function isQuotedByUser(
   quote: string | undefined,
 ): boolean {
   if (!quote?.trim()) return false;
-  const evidence = normalizeEvidence(quote);
+  const evidence = normalizeEducationEvidence(quote);
   if (!evidence) return false;
   // Require a complete source sentence/line. A substring can drop a negation,
   // subject or numeric qualifier; fuzzy character overlap proves no provenance.
   return [userMessage, ...userMessage.split(/[。！？!?；;\n]+/u)].some(
-    (sentence) => normalizeEvidence(sentence) === evidence,
+    (sentence) => normalizeEducationEvidence(sentence) === evidence,
   );
 }
 
@@ -392,4 +378,11 @@ export function educationDraftToGenerationBrief(
     `边界、责任与教师确认节点：${value('boundaries_responsibility')}`,
     `完成标准与教育有效性证据：${value('completion_evidence')}`,
   ].join('\n');
+}
+
+export function isClearStageConfirmation(value: string): boolean {
+  const normalized = value.normalize('NFKC').replace(/\s+/g, '');
+  return /^(?:嗯+[，,]?)?(?:准确|正确|是的|对(?:的)?|没错|没问题|可以(?:的)?|好的|确认|就是这样|就这样|就按这个来|按这个来|好[的呀]?|行|可以[了]?|继续|下一步|好了|可以了|就这样吧|结束吧|没有了|没了|差不多了|够了|就这样|先这样|就这些|就到这里|就按这个|按这个来|按这样|知道了|明白了|了解了|懂了|清楚了|收到|没问题了|没问题|听你的|按你说的(?:来|办|就行)?|就按你说的(?:来|办)?|继续吧|好呀|行吧|明白|ok)(?:[，,。.!！]*(?:继续|下一步|吧|了|结束|啦|呗|哈|呀|哦|喔))*[。.!！]?$/.test(
+    normalized,
+  );
 }

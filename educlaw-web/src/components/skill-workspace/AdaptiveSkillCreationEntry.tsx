@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { GUIDED_EDUCATION_LABELS } from '@educlaw/shared';
 import type {
   AdaptiveArtifactList,
   AdaptiveBaseSelection,
   AdaptiveCreationChange,
   AdaptiveCreationSession,
+  GuidedEducationDimension,
 } from '@educlaw/shared';
 import { liteApi } from '../../api/lite-api';
 import { readAdaptiveMaterial } from './adaptive-materials';
@@ -357,6 +359,9 @@ export function AdaptiveSkillCreationEntry({
     session?.candidates.filter(({ status }) => status === 'pending').length ??
     0;
   const needsReview = pending > 0 || Boolean(session?.analysisPending);
+  const creationQuestion = session?.analysisPending
+    ? null
+    : session?.creationQuestion;
   const preview = session?.preview;
   const generating = Boolean(session?.generating || busy === 'preview');
   const locked = Boolean(busy || generating || cancelling);
@@ -558,8 +563,20 @@ export function AdaptiveSkillCreationEntry({
                 ? '补充说明或纠正做法'
                 : '描述你想创建的教学 Skill'}
             </label>
+            {creationQuestion && (
+              <p
+                id="adaptive-creation-question"
+                className="adaptive-creation-note"
+                role="status"
+              >
+                {creationQuestion.text}
+              </p>
+            )}
             <textarea
               id="adaptive-instruction"
+              aria-describedby={
+                creationQuestion ? 'adaptive-creation-question' : undefined
+              }
               rows={4}
               value={instruction}
               disabled={inputsLocked}
@@ -570,6 +587,28 @@ export function AdaptiveSkillCreationEntry({
               }
               onChange={(event) => setInstruction(event.target.value)}
             />
+            {session?.educationDraft &&
+              Object.keys(session.educationDraft).length > 0 && (
+                <details>
+                  <summary>已记录的教学要求</summary>
+                  <dl>
+                    {(
+                      Object.entries(GUIDED_EDUCATION_LABELS) as [
+                        GuidedEducationDimension,
+                        string,
+                      ][]
+                    ).map(([dimension, label]) => (
+                      <div key={dimension}>
+                        <dt>{label}</dt>
+                        <dd>
+                          {session.educationDraft?.[dimension]?.content ??
+                            '未提及'}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              )}
             <label className="adaptive-creation-file">
               添加文字材料（PDF、Word、TXT、Markdown、CSV）
               <input

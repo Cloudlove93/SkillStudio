@@ -1,6 +1,22 @@
-import type { PackageSkill, SkillFileChange, SkillFileDiff } from '../index.js';
+import type {
+  GuidedEducationDimension,
+  GuidedEducationDraft,
+  PackageSkill,
+  SkillFileChange,
+  SkillFileDiff,
+} from '../index.js';
 
 export const ADAPTIVE_CREATION_ACTION = 'creation.adaptive';
+
+export const GUIDED_EDUCATION_LABELS = {
+  educational_goal: '教育目标',
+  audience_context: '对象与情境',
+  input_evidence: '输入与依据',
+  teaching_strategy: '教育策略',
+  action_adaptation: '行动与调整',
+  boundaries_responsibility: '边界与责任',
+  completion_evidence: '完成与证据',
+} satisfies Record<GuidedEducationDimension, string>;
 
 export interface AdaptiveMaterial {
   name: string;
@@ -23,6 +39,12 @@ export interface AdaptiveCandidate {
   conflictsWith?: string[];
 }
 
+export interface AdaptiveCreationQuestion {
+  dimension: GuidedEducationDimension;
+  impact: 'deliverable' | 'base_version' | 'execution_rule';
+  text: string;
+}
+
 export interface AdaptiveCreationSession {
   id: string;
   workspaceId?: string;
@@ -31,6 +53,10 @@ export interface AdaptiveCreationSession {
   goal: string;
   evidence: AdaptiveEvidence[];
   candidates: AdaptiveCandidate[];
+  educationDraft?: GuidedEducationDraft;
+  educationThrough?: string;
+  educationWithdrawn?: GuidedEducationDimension[];
+  creationQuestion?: AdaptiveCreationQuestion | null;
   analysisPending?: boolean;
   analysisError?: string | null;
   generating: boolean;
@@ -47,7 +73,11 @@ export interface AdaptiveCreationSession {
     hash: string;
     fileDiffs?: SkillFileDiff[];
   }[];
-  mergeBase?: { rules: string[]; retainManuscript: boolean };
+  mergeBase?: {
+    rules: string[];
+    retainManuscript: boolean;
+    managedRules?: { id: string; rule: string }[];
+  };
   adaptation?: {
     base: AdaptiveBaseSelection & {
       skillId: string;
