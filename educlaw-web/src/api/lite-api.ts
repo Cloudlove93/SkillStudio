@@ -1,4 +1,6 @@
 import type {
+  AdaptiveCreationChange,
+  AdaptiveCreationSession,
   AgentPackageDetail,
   AgentPackageSnapshot,
   AgentPackageSummary,
@@ -43,7 +45,7 @@ import type {
   SkillVersionListResult,
   UserSummary,
 } from '@educlaw/shared';
-import { ARENA_ROUTES, PACKAGE_ROUTES } from '@educlaw/shared';
+import { ADAPTIVE_CREATION_ACTION, ARENA_ROUTES, PACKAGE_ROUTES } from '@educlaw/shared';
 import { apiFetch } from './client';
 
 export interface DiagnosisIssue {
@@ -639,6 +641,7 @@ async function guidedActionRequest<T>(
   token: string,
   action:
     | GuidedCreationAction
+    | typeof ADAPTIVE_CREATION_ACTION
     | 'skill.media.session.detail'
     | 'skill.media.progress',
   payload: Record<string, unknown> = {},
@@ -799,6 +802,14 @@ function saveBlob(blob: Blob, fileName: string) {
 }
 
 export const liteApi = {
+  adaptiveCreationCapability: (token: string) =>
+    guidedActionRequest<{ enabled: boolean }>(token, ADAPTIVE_CREATION_ACTION, { type: 'capability' }),
+  startAdaptiveCreation: (token: string) =>
+    guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'start' }),
+  adaptiveCreationSession: (token: string, sessionId: string) =>
+    guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'get', sessionId }),
+  changeAdaptiveCreation: (token: string, sessionId: string, change: AdaptiveCreationChange) =>
+    guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'change', sessionId, change }),
   startArenaRun: (
     token: string,
     threadId: string,

@@ -91,6 +91,11 @@ const MultimodalSkillCreationPanel = lazy(() =>
     (module) => ({ default: module.MultimodalSkillCreationPanel }),
   ),
 );
+const AdaptiveSkillCreationEntry = lazy(() =>
+  import('../components/skill-workspace/AdaptiveSkillCreationEntry').then(
+    (module) => ({ default: module.AdaptiveSkillCreationEntry }),
+  ),
+);
 const GuidedSkillCreationPanel = lazy(() =>
   import('../components/skill-workspace/GuidedSkillCreationPanel').then(
     (module) => ({ default: module.GuidedSkillCreationPanel }),
@@ -2197,6 +2202,42 @@ function SkillFirstWorkspaceContent() {
     });
   };
 
+  const legacyCreationEntry = (
+    <SkillCreationHome
+      documents={documents}
+      busy={busy}
+      onSend={send}
+      onFiles={addCreationHomeFiles}
+      onRemoveDocument={removeCreationHomeDocument}
+      onOpenMultimodal={() => newSkill('multimodal')}
+      onOpenManual={() => newSkill('manual')}
+      onOpenDocument={(instruction) =>
+        newSkill('document', {
+          preserveDocuments: true,
+          documentInstruction: instruction,
+        })
+      }
+      onOpenImport={() => newSkill('import')}
+      onOpenRepository={openRepository}
+      selectedMethodIndex={creationMethodIndex}
+      onSelectedMethodChange={setCreationMethodIndex}
+    />
+  );
+  const creationEntry = user ? (
+    <AdaptiveSkillCreationEntry
+      key={user.id}
+      token={token}
+      userId={user.id}
+      legacy={legacyCreationEntry}
+      onOpenRepository={() => {
+        openRepository();
+        void refreshRepository().catch((error) => {
+          toast.error(error instanceof Error ? error.message : 'Skill 仓库同步失败');
+        });
+      }}
+    />
+  ) : legacyCreationEntry;
+
   return (
     <div
       className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${isCreationHome ? 'is-create-home' : ''} ${isSkillHomeView ? 'is-skill-home' : ''}`}
@@ -2286,25 +2327,7 @@ function SkillFirstWorkspaceContent() {
               fallback={<SkillWorkspaceLoadingState label="正在打开工作区" />}
             >
               {workspaceState.activeView === 'home' ? (
-                <SkillCreationHome
-                  documents={documents}
-                  busy={busy}
-                  onSend={send}
-                  onFiles={addCreationHomeFiles}
-                  onRemoveDocument={removeCreationHomeDocument}
-                  onOpenMultimodal={() => newSkill('multimodal')}
-                  onOpenManual={() => newSkill('manual')}
-                  onOpenDocument={(instruction) =>
-                    newSkill('document', {
-                      preserveDocuments: true,
-                      documentInstruction: instruction,
-                    })
-                  }
-                  onOpenImport={() => newSkill('import')}
-                  onOpenRepository={openRepository}
-                  selectedMethodIndex={creationMethodIndex}
-                  onSelectedMethodChange={setCreationMethodIndex}
-                />
+                creationEntry
               ) : isRepositoryView ? (
                 <SkillRepositoryWorkspace
                   skills={repositorySkills}
@@ -2519,25 +2542,7 @@ function SkillFirstWorkspaceContent() {
                   }
                 />
               ) : (
-                <SkillCreationHome
-                  documents={documents}
-                  busy={busy}
-                  onSend={send}
-                  onFiles={addCreationHomeFiles}
-                  onRemoveDocument={removeCreationHomeDocument}
-                  onOpenMultimodal={() => newSkill('multimodal')}
-                  onOpenManual={() => newSkill('manual')}
-                  onOpenDocument={(instruction) =>
-                    newSkill('document', {
-                      preserveDocuments: true,
-                      documentInstruction: instruction,
-                    })
-                  }
-                  onOpenImport={() => newSkill('import')}
-                  onOpenRepository={openRepository}
-                  selectedMethodIndex={creationMethodIndex}
-                  onSelectedMethodChange={setCreationMethodIndex}
-                />
+                creationEntry
               )}
             </Suspense>
           </div>

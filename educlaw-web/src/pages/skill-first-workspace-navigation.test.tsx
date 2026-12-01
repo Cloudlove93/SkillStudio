@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({
+  adaptiveCreationCapability: vi.fn(async () => ({ enabled: false })),
   listRepositorySkills: vi.fn(),
   listGuidedCreations: vi.fn(),
   getGuidedCreationDetail: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock('../stores/auth', () => ({
   useAuthStore: (select: (state: object) => unknown) =>
     select({
       token: 'test-token',
-      user: { username: 'owner' },
+      user: { id: 'owner', username: 'owner' },
       logout: () => {},
     }),
 }));

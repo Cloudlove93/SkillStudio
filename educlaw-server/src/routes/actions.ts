@@ -1,4 +1,7 @@
 import { createTrackedRouter } from '../services/http-drain.js';
+import { ADAPTIVE_CREATION_ACTION } from '@educlaw/shared';
+import { handleAdaptiveCreationAction } from './adaptive-creation-action.js';
+import { AdaptiveCreationError } from '../services/adaptive-creation-service.js';
 import { Router } from 'express';
 import type { AuthedRequest } from '../types.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -511,6 +514,14 @@ router.post(
         res.json({ success: true, data });
         return;
       }
+      if (body.action === ADAPTIVE_CREATION_ACTION) {
+        const data = await handleAdaptiveCreationAction(
+          (req as AuthedRequest).userId || '',
+          body.payload,
+        );
+        res.json({ success: true, data });
+        return;
+      }
       if (isGuidedCreationAction(body.action)) {
         const request = parseGuidedCreationRequest(body);
         const authUserId = (req as AuthedRequest).userId || '';
@@ -542,6 +553,10 @@ router.post(
       });
       res.json({ success: true, data });
     } catch (error) {
+      if (error instanceof AdaptiveCreationError) {
+        res.status(error.statusCode).json({ code: error.code, message: error.message });
+        return;
+      }
       if (error instanceof GuidedCreationError) {
         res.status(error.statusCode).json({
           code: error.code,

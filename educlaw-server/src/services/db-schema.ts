@@ -701,6 +701,14 @@ export const multimodalSchemaStatements = [
 
 export const schemaStatements = historicalSchemaStatements.concat(
   multimodalSchemaStatements,
+  `
+    create table if not exists skill_adaptive_creation_sessions (
+      id uuid primary key,
+      user_id text not null,
+      revision integer not null default 0 check (revision >= 0),
+      draft jsonb not null check (jsonb_typeof(draft) = 'object')
+    )
+  `,
 );
 
 /**
