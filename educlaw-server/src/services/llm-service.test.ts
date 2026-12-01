@@ -21,7 +21,7 @@ it('bounds package chat output and hides file contents from logs without changin
   expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).not.toHaveProperty('max_tokens');
 });
 
-it('disables Qwen 3.5 reasoning on the verified SII chat template for text and image JSON', async () => {
+it('ignores a legacy Qwen deployment setting for text and image requests', async () => {
   const fetchMock = vi
     .fn()
     .mockImplementation(async () => mockChatResponse('{"ok":true}'));
@@ -34,9 +34,7 @@ it('disables Qwen 3.5 reasoning on the verified SII chat template for text and i
     images: [{ imageUrl: 'data:image/png;base64,YQ==' }],
   });
   for (const call of fetchMock.mock.calls)
-    expect(JSON.parse(call[1].body).chat_template_kwargs).toEqual({
-      enable_thinking: false,
-    });
+    expect(JSON.parse(call[1].body).chat_template_kwargs).toBeUndefined();
 });
 
 it('streamTextParts combines explicit cancellation with its timeout signal', async () => {
@@ -64,6 +62,14 @@ it('streamTextParts combines explicit cancellation with its timeout signal', asy
 
 async function loadService(configOverrides: Partial<typeof baseConfig> = {}) {
   vi.resetModules();
+  vi.doMock("./personal-key.js", () => ({
+    providerBaseUrl: "https://api.deepseek.com",
+    providerModel: "deepseek-flash",
+    requirePersonalKey: async () => {
+      if (configOverrides.llmApiKey === "") throw new Error("请先在个人设置中配置 API Key");
+      return "test-api-key";
+    },
+  }));
   vi.doMock("../config.js", () => ({
     config: {
       ...baseConfig,
@@ -82,6 +88,14 @@ async function loadServiceWithLogger(
     error: vi.fn(),
   };
   vi.resetModules();
+  vi.doMock("./personal-key.js", () => ({
+    providerBaseUrl: "https://api.deepseek.com",
+    providerModel: "deepseek-flash",
+    requirePersonalKey: async () => {
+      if (configOverrides.llmApiKey === "") throw new Error("请先在个人设置中配置 API Key");
+      return "test-api-key";
+    },
+  }));
   vi.doMock("../config.js", () => ({
     config: {
       ...baseConfig,
@@ -168,6 +182,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.resetModules();
+  vi.doUnmock("./personal-key.js");
   vi.doUnmock('../config.js');
   vi.doUnmock('../lib/request-context.js');
 });
@@ -218,13 +233,13 @@ describe('llm-service', () => {
     }
   });
 
-  it('uses the verified SII DeepSeek V4.1 template toggle for text and image JSON only on that model', async () => {
+  it('ignores legacy SII template settings', async () => {
     const fetchMock = vi.fn().mockImplementation(async () => mockChatResponse('{"ok":true}'));
     vi.stubGlobal('fetch', fetchMock);
     const service = await loadService({llmModel:'DeepSeek-V4.1-Flash-1017'});
     await service.generateJson({systemPrompt:'JSON',userPrompt:'test'});
     await service.generateMultimodalJson({systemPrompt:'JSON',userPrompt:'test',images:[{imageUrl:'data:image/png;base64,YQ=='}]});
-    for (const call of fetchMock.mock.calls) expect(JSON.parse(call[1].body).chat_template_kwargs).toEqual({thinking:false});
+    for (const call of fetchMock.mock.calls) expect(JSON.parse(call[1].body).chat_template_kwargs).toBeUndefined();
     await service.generateText({systemPrompt:'text',userPrompt:'test',model:'other-deepseek'});
     expect(JSON.parse(fetchMock.mock.calls[2]![1].body).chat_template_kwargs).toBeUndefined();
   });
@@ -262,7 +277,7 @@ describe('llm-service', () => {
     expect(result).toBe('Hello EduClaw');
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://llm.example.test/v1/chat/completions',
+      'https://api.deepseek.com/chat/completions',
       expect.objectContaining({
         method: 'POST',
         headers: {
@@ -274,7 +289,7 @@ describe('llm-service', () => {
 
     const body = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
     expect(body).toMatchObject({
-      model: 'custom-model',
+      model: 'deepseek-flash',
       stream: false,
       temperature: 0.7,
       max_tokens: 123,
@@ -542,9 +557,8 @@ describe('llm-service', () => {
 
     const body = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
     expect(body).toMatchObject({
-      model: 'kimi-k2.5',
+      model: 'deepseek-flash',
       stream: false,
-      thinking: { type: 'disabled' },
       max_tokens: 512,
     });
     expect(body.messages[1].content).toEqual([
@@ -599,7 +613,7 @@ describe('llm-service', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it('throws before fetch when LLM_API_KEY is missing', async () => {
+  it('throws before fetch when the personal key is missing', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const { generateText } = await loadService({ llmApiKey: "" });
@@ -609,7 +623,7 @@ describe('llm-service', () => {
         systemPrompt: 'System',
         userPrompt: 'User',
       }),
-    ).rejects.toThrow('LLM_API_KEY is not configured');
+    ).rejects.toThrow('请先在个人设置中配置 API Key');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -640,89 +654,9 @@ describe('llm-service', () => {
     expect((error as Error).message).not.toContain(secret);
   });
 
-  it('resolveBaselineModel prefers explicit model, then baseline model, then default model', async () => {
-    const { resolveBaselineModel } = await loadService();
-    expect(resolveBaselineModel('chosen-model')).toBe('chosen-model');
-    expect(resolveBaselineModel()).toBe('baseline-model');
-
-    const fallbackService = await loadService({ llmBaselineModel: "" });
-    expect(fallbackService.resolveBaselineModel()).toBe('test-model');
-  });
-
-  it('uses special request body fields for Kimi models', async () => {
-    const fetchMock = vi.fn().mockImplementation(() => mockChatResponse("ok"));
-    vi.stubGlobal('fetch', fetchMock);
-    const { generateText } = await loadService();
-
-    await generateText({
-      systemPrompt: 'System',
-      userPrompt: 'User',
-      model: 'kimi-k2.6',
-      temperature: 0.9,
-    });
-    let body = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
-    expect(body.temperature).toBeUndefined();
-    expect(body.thinking).toEqual({ type: 'disabled' });
-
-    await generateText({
-      systemPrompt: 'System',
-      userPrompt: 'User',
-      model: 'kimi-k2.5',
-      temperature: 0.2,
-    });
-    body = JSON.parse(fetchMock.mock.calls[1]![1].body as string);
-    expect(body.temperature).toBeUndefined();
-    expect(body.thinking).toEqual({ type: 'disabled' });
-  });
-
-  it('enables explicit thinking only for supported Kimi models', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockImplementation(() => Promise.resolve(mockStreamResponse([
-        'data: {"choices":[{"delta":{"content":"完成"}}]}\n\n',
-        "data: [DONE]\n\n",
-      ])));
-    vi.stubGlobal('fetch', fetchMock);
-    const { streamTextParts, supportsExplicitThinking } = await loadService();
-
-    for await (const part of streamTextParts({
-      systemPrompt: 'System',
-      userPrompt: 'User',
-      model: 'kimi-k2.5',
-      thinkingMode: 'enabled',
-    })) {
-      void part;
-    }
-    for await (const part of streamTextParts({
-      systemPrompt: 'System',
-      userPrompt: 'User',
-      model: 'kimi-k2.6',
-    })) {
-      void part;
-    }
-    for await (const part of streamTextParts({
-      systemPrompt: 'System',
-      userPrompt: 'User',
-      model: 'gpt-compatible',
-      thinkingMode: 'enabled',
-    })) {
-      void part;
-    }
-
-    const enabledKimiBody = JSON.parse(
-      fetchMock.mock.calls[0]![1].body as string,
-    );
-    const defaultKimiBody = JSON.parse(
-      fetchMock.mock.calls[1]![1].body as string,
-    );
-    const otherModelBody = JSON.parse(
-      fetchMock.mock.calls[2]![1].body as string,
-    );
-    expect(enabledKimiBody.thinking).toEqual({ type: 'enabled' });
-    expect(defaultKimiBody.thinking).toEqual({ type: 'disabled' });
-    expect(otherModelBody.thinking).toBeUndefined();
-    expect(supportsExplicitThinking('kimi-k2.5')).toBe(true);
-    expect(supportsExplicitThinking('kimi-k2.6')).toBe(true);
-    expect(supportsExplicitThinking('gpt-compatible')).toBe(false);
+  it('pins the baseline and enhanced models even when callers request another model', async () => {
+    const service = await loadService();
+    expect(service.resolveBaselineModel('chosen-model')).toBe('deepseek-flash');
+    expect(service.resolveEnhancedModel('another-model')).toBe('deepseek-flash');
   });
 });

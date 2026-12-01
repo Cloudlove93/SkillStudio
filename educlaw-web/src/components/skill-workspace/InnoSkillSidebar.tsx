@@ -17,6 +17,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { PRODUCT_NAME } from '../../lib/brand';
+import { PersonalKeyDialog } from '../settings/PersonalKeyDialog';
 import { ThemeToggle } from '../theme-toggle';
 import { SkillConversationList } from './SkillConversationList';
 import { SkillContextMenu } from './SkillContextMenu';
@@ -88,6 +89,7 @@ function draftMeta(session: GuidedCreationSession) {
 }
 
 export function InnoSkillSidebar(props: Props) {
+  const [keySettingsOpen, setKeySettingsOpen] = useState(false);
   const [draftDialog, setDraftDialog] = useState<{
     mode: 'rename' | 'delete';
     session: GuidedCreationSession;
@@ -406,6 +408,12 @@ export function InnoSkillSidebar(props: Props) {
               <span>外观</span>
               <ThemeToggle />
             </div>
+            <button type="button" onClick={(event) => {
+              event.currentTarget.closest("details")?.removeAttribute("open");
+              setKeySettingsOpen(true);
+            }}>
+              <Settings size={14} />个人设置
+            </button>
             <button type="button" onClick={props.onLogout}>
               <LogOut size={14} />
               退出登录
@@ -414,6 +422,7 @@ export function InnoSkillSidebar(props: Props) {
         </details>
       </div>
 
+      {keySettingsOpen && <PersonalKeyDialog onClose={() => setKeySettingsOpen(false)} />}
       {draftDialog ? (
         <div
           className="skill-session-dialog-backdrop"

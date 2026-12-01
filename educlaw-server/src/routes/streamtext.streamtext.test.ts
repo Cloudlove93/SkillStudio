@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const testConfig = {
   llmTimeoutMs: 1_000,
-  llmBaseUrl: "https://api.innospark.cn/v1",
+  llmBaseUrl: "https://api.deepseek.com",
   llmApiKey: "test-api-key",
   llmModel: "test-model",
   llmNetworkRetries: 0,
@@ -14,6 +14,7 @@ async function loadService() {
   vi.doMock("../config.js", () => ({
     config: testConfig,
   }));
+  vi.doMock("../services/personal-key.js", () => ({ providerBaseUrl: testConfig.llmBaseUrl, providerModel: "deepseek-flash", requirePersonalKey: async () => testConfig.llmApiKey }));
   return import("../services/llm-service.js");
 }
 
@@ -78,7 +79,7 @@ describe("streamText", () => {
 
     const body = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
     expect(body).toMatchObject({
-      model: "custom-model",
+      model: "deepseek-flash",
       stream: true,
       temperature: 0.5,
       max_tokens: 128,

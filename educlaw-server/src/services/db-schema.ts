@@ -1,6 +1,7 @@
 import { checkDbConnection, query } from './db.js';
 
 const historicalSchemaStatements = [
+  `create table if not exists personal_deepseek_keys (user_id text primary key, sealed bytea not null)`,
   `
     create table if not exists agent_packages (
       id bigserial primary key,

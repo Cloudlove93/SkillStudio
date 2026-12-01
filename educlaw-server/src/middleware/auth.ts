@@ -1,3 +1,4 @@
+import { withModelOwner } from "../services/personal-key.js";
 import type { NextFunction, Response } from "express";
 import { getRequestId } from "../lib/request-context.js";
 import type { AuthedRequest } from "../types.js";
@@ -41,5 +42,5 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
   gatewayReq.userId = userId;
   gatewayReq.username = firstHeaderValue(req.headers["x-user-username"]) || userId;
   gatewayReq.email = firstHeaderValue(req.headers["x-user-email"]);
-  next();
+  withModelOwner(userId, next);
 }

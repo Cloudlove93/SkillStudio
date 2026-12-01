@@ -78,10 +78,7 @@ function createModel(
 
 export function createPiProviderRuntime(
   request: HarnessModelRequest,
-  settings: PiProviderSettings = {
-    apiKey: config.llmApiKey,
-    baseUrl: config.llmBaseUrl,
-  },
+  settings: PiProviderSettings,
 ): PiProviderRuntime {
   if (!settings.apiKey) {
     throw new PiProviderConfigurationError("LLM_API_KEY is not configured");

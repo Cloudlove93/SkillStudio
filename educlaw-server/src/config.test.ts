@@ -101,9 +101,9 @@ describe("config", () => {
     expect(config.appOrigin).toBe("http://localhost:4173");
     expect(config.appOrigins).toEqual(["http://localhost:4173"]);
     expect(config.uploadLimitBytes).toBe(25 * 1024 * 1024);
-    expect(config.llmBaseUrl).toBe("https://api.openai.com/v1");
+    expect(config.llmBaseUrl).toBe("https://api.deepseek.com");
     expect(config.llmApiKey).toBe("");
-    expect(config.llmModel).toBe("gpt-4.1-mini");
+    expect(config.llmModel).toBe("deepseek-flash");
     expect(config.llmNetworkRetries).toBe(2);
     expect(config.piHarnessRunTimeoutMs).toBe(300_000);
     expect(config.llmBaselineModel).toBe("");
@@ -156,7 +156,7 @@ describe("config", () => {
     expect(config.llmTimeoutMs).toBe(1500);
     expect(config.appOrigins).toEqual(["http://localhost:5173", "https://example.test"]);
     expect(config.uploadLimitBytes).toBe(3 * 1024 * 1024);
-    expect(config.llmBaseUrl).toBe("https://llm.example.test/v1");
+    expect(config.llmBaseUrl).toBe("https://api.deepseek.com");
     expect(config.llmNetworkRetries).toBe(5);
     expect(config.piHarnessRunTimeoutMs).toBe(600_000);
     expect(config.multimodalAdlerModel).toBe("adler-model");
@@ -235,17 +235,19 @@ describe("config", () => {
       ].join("\n"),
     });
 
-    expect(config.llmModel).toBe("from-dot-env-local");
+    expect(config.llmModel).toBe("deepseek-flash");
     expect(config.databaseUrl).toBe("postgres://from-dot-env-local");
   });
 
-  it("requires an LLM API key in production", async () => {
+  it("starts without a shared LLM key in production", async () => {
     await expect(loadConfig({
       env: {
         NODE_ENV: "production",
         DATABASE_URL: "postgres://prod-user:prod-secret-password@db.example.com:5432/educlaw",
+        MEDIA_UPLOAD_TOKEN_SECRET: "media-upload-secret-that-is-long-enough",
+        INTERNAL_WORKER_TOKENS: "worker-secret-that-is-long-enough-for-tests",
       },
-    })).rejects.toThrow("LLM_API_KEY must be set before starting production");
+    })).resolves.toBeDefined();
   });
 
   it("rejects placeholder database urls in production", async () => {

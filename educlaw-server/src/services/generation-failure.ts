@@ -55,7 +55,7 @@ export function classifyGenerationFailure(
   if (
     status === 401 ||
     status === 403 ||
-    /API_KEY is not configured/.test(text)
+    /API_KEY is not configured|请先在个人设置中配置 API Key/.test(text)
   ) {
     reason = 'authentication';
     retryable = false;
