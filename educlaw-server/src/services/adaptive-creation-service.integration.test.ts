@@ -230,6 +230,25 @@ describe.skipIf(!url)(
           await delayCompose;
           return { name: '课堂反馈', skillMd: manuscript };
         },
+        adapt: async ({ skill, rules }) => {
+          const original = skill.bundle?.files[0];
+          if (!original) return [];
+          let content = original.content;
+          if (rules.includes('更新第一条'))
+            content = content.replace(/^甲项$/m, '清单甲项');
+          if (rules.includes('更新第三条'))
+            content = content.replace(/^丙项$/m, '清单丙项');
+          return content === original.content
+            ? []
+            : [
+                {
+                  path: original.path,
+                  operation: 'update',
+                  content,
+                  reason: '按清单修订评分表',
+                },
+              ];
+        },
       });
       packageCount = async () =>
         Number(
@@ -245,6 +264,147 @@ describe.skipIf(!url)(
 
     afterAll(async () => {
       await closeDb?.();
+    });
+
+    it('merges an authorized supporting file and saves only after the teacher resolves overlap', async () => {
+      const actor = `${owner}-bundle`;
+      const { withTransaction } = await import('./db.js');
+      const { createPackageWithSnapshotTx } =
+        await import('./package-service.js');
+      const created = await withTransaction((db) =>
+        createPackageWithSnapshotTx(
+          db,
+          actor,
+          {
+            name: '原评分包',
+            description: '教师的原始评分材料',
+            versionLabel: 'v1',
+            agentMd: '',
+            rubricMd: '',
+            skills: [
+              {
+                id: 'adaptive-feedback',
+                dirName: 'adaptive-feedback',
+                name: '课堂反馈',
+                description: '用于老师复核学生课堂反馈的任务。',
+                skillMd: manuscript,
+                bundle: {
+                  formatVersion: 1,
+                  files: [
+                    {
+                      path: 'references/rubric.md',
+                      purpose: '评分口径',
+                      content: '甲项\n乙项\n丙项\n',
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+          'generated',
+        ),
+      );
+      const session = await service.start(actor);
+      const fixed = await service.change(actor, session.id, {
+        type: 'selectBase',
+        revision: session.revision,
+        selection: {
+          packageId: String(created.packageId),
+          skillVersionId: created.skillVersionIds['adaptive-feedback'],
+        },
+      });
+      const path = 'references/rubric.md';
+      const scoped = await service.change(actor, session.id, {
+        type: 'adaptationScope',
+        revision: fixed.revision,
+        paths: ['SKILL.md', path],
+        target: 'original-package',
+      });
+      const initial = await service.change(actor, session.id, {
+        type: 'preview',
+        revision: scoped.revision,
+        allowPending: true,
+      });
+      await expect(
+        service.change(actor, session.id, {
+          type: 'save',
+          revision: initial.revision,
+          previewHash: initial.preview!.hash,
+        }),
+      ).rejects.toMatchObject({ code: 'ADAPTIVE_NO_FILE_CHANGES' });
+      await expect(
+        service.change(actor, session.id, {
+          type: 'edit',
+          revision: initial.revision,
+          checkedHash: initial.preview!.hash,
+          skillMd: initial.preview!.skillMd,
+          files: [{ path: 'references/outside.md', content: '不可越权' }],
+        }),
+      ).rejects.toMatchObject({ code: 'ADAPTIVE_INVALID_FILE_SCOPE' });
+      const edited = await service.change(actor, session.id, {
+        type: 'edit',
+        revision: initial.revision,
+        checkedHash: initial.preview!.hash,
+        skillMd: initial.preview!.skillMd,
+        files: [{ path, content: '甲项\n乙项\n老师例外\n' }],
+      });
+      const firstRule = await service.change(actor, session.id, {
+        type: 'addRule',
+        revision: edited.revision,
+        rule: '更新第一条',
+      });
+      const merged = await service.change(actor, session.id, {
+        type: 'preview',
+        revision: firstRule.revision,
+        allowPending: true,
+      });
+      expect(
+        merged.preview?.fileDiffs?.find((file) => file.path === path)?.after,
+      ).toBe('清单甲项\n乙项\n老师例外\n');
+      const secondRule = await service.change(actor, session.id, {
+        type: 'addRule',
+        revision: merged.revision,
+        rule: '更新第三条',
+      });
+      const overlap = await service.change(actor, session.id, {
+        type: 'preview',
+        revision: secondRule.revision,
+        allowPending: true,
+      });
+      expect(overlap.bundleMerge?.conflicts.map((file) => file.path)).toEqual([
+        path,
+      ]);
+      await expect(
+        service.change(actor, session.id, {
+          type: 'resolveBundleMerge',
+          revision: overlap.revision,
+          previewHash: fixed.id,
+          files: [{ path, content: '旧版确认' }],
+        }),
+      ).rejects.toMatchObject({ statusCode: 409 });
+      await expect(
+        service.change(actor, session.id, {
+          type: 'save',
+          revision: overlap.revision,
+          previewHash: overlap.preview!.hash,
+        }),
+      ).rejects.toMatchObject({ statusCode: 409 });
+      const resolved = await service.change(actor, session.id, {
+        type: 'resolveBundleMerge',
+        revision: overlap.revision,
+        previewHash: overlap.preview!.hash,
+        files: [{ path, content: '清单甲项\n乙项\n老师核对的例外\n' }],
+      });
+      expect(resolved.bundleMerge).toBeUndefined();
+      expect(
+        resolved.preview?.fileDiffs?.find((file) => file.path === path)?.after,
+      ).toBe('清单甲项\n乙项\n老师核对的例外\n');
+      const saved = await service.change(actor, session.id, {
+        type: 'save',
+        revision: resolved.revision,
+        previewHash: resolved.preview!.hash,
+      });
+      expect(saved.saved?.packageId).toBe(String(created.packageId));
     });
 
     it('excludes a pending rule from scope even if its punctuation changes and drops withdrawn context', async () => {

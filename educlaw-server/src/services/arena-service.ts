@@ -15,6 +15,7 @@ import type {
 } from "@educlaw/shared";
 import { query, type Queryable, withTransaction } from "./db.js";
 import { isSkillRunTestThread, reserveArenaThread } from "./arena-thread-lifecycle.js";
+import { matchAdaptiveSkillScope } from "./skill-auto-selection.js";
 import {
   generateJson,
   generateText,
@@ -721,6 +722,10 @@ export function selectRelevantSkills(
   const tokens = tokenize(prompt);
   return snapshot.skills
     .map((skill) => {
+      const scopeMatch = matchAdaptiveSkillScope(skill.skillMd, prompt);
+      if (scopeMatch !== undefined) {
+        return { skill, score: scopeMatch ? tokens.length + 1 : 0 };
+      }
       const haystack = `${skill.name} ${skill.description} ${skill.skillMd}`.toLowerCase();
       const score = tokens.reduce((sum, token) => sum + (haystack.includes(token) ? 1 : 0), 0);
       return { skill, score };

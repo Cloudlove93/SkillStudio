@@ -50,6 +50,10 @@ export function AdaptiveSkillCreationEntry({
     Awaited<ReturnType<typeof readAdaptiveMaterial>>[]
   >([]);
   const [edit, setEdit] = useState<string | null>(null);
+  const [fileDraft, setFileDraft] = useState<{
+    key: string;
+    values: Record<string, string>;
+  }>();
   const [ruleEdit, setRuleEdit] = useState<{ id: string; text: string } | null>(
     null,
   );
@@ -363,11 +367,39 @@ export function AdaptiveSkillCreationEntry({
     ? null
     : session?.creationQuestion;
   const preview = session?.preview;
+  const pendingBundle = session?.bundleMerge;
+  const unchangedBundle = Boolean(
+    session?.adaptation && preview && !preview.fileChanges?.length,
+  );
+  const fileDraftKey = `${session?.id}:${preview?.hash}:${pendingBundle ? session?.revision : ''}`;
+  const fileValues = fileDraft?.key === fileDraftKey ? fileDraft.values : {};
+  const fileEdits = Object.entries(fileValues)
+    .map(([path, content]) => ({
+      path,
+      content,
+    }))
+    .filter(({ path }) =>
+      pendingBundle
+        ? pendingBundle.conflicts.some((file) => file.path === path)
+        : session?.adaptation?.paths.includes(path),
+    );
+  const hasEdits = edit !== null || fileEdits.length > 0;
   const generating = Boolean(session?.generating || busy === 'preview');
   const locked = Boolean(busy || generating || cancelling);
   const inputsLocked = Boolean(busy || cancelling);
   const canSend = Boolean(instruction.trim() || materials.length);
   const saved = session?.saved;
+
+  function editFile(path: string, content: string, original?: string) {
+    setFileDraft((current) => {
+      const values = {
+        ...(current?.key === fileDraftKey ? current.values : {}),
+      };
+      if (content === original) delete values[path];
+      else values[path] = content;
+      return { key: fileDraftKey, values };
+    });
+  }
 
   function previewDraft() {
     if (!session) return;
@@ -430,7 +462,7 @@ export function AdaptiveSkillCreationEntry({
             readingFiles ||
             ruleEdit ||
             newRule.trim() ||
-            edit !== null ||
+            hasEdits ||
             instruction.trim() ||
             materials.length ||
             authorMarkdown.trim(),
@@ -493,7 +525,7 @@ export function AdaptiveSkillCreationEntry({
             key={session?.id ?? 'new'}
             token={token}
             skills={repositorySkills}
-            disabled={locked || edit !== null || Boolean(authorMarkdown.trim())}
+            disabled={locked || hasEdits || Boolean(authorMarkdown.trim())}
             adaptation={session?.adaptation}
             onSelect={selectBase}
             onScope={(paths, target) => {
@@ -869,7 +901,7 @@ export function AdaptiveSkillCreationEntry({
                 <button
                   type="button"
                   className="adaptive-creation-primary"
-                  disabled={locked || edit !== null}
+                  disabled={locked || hasEdits || Boolean(pendingBundle)}
                   onClick={previewDraft}
                 >
                   {generating
@@ -909,6 +941,11 @@ export function AdaptiveSkillCreationEntry({
                   创建依据已更新。可保留这份手稿并重新核对，也可重新生成预览。
                 </p>
               )}
+              {unchangedBundle && !pendingBundle && (
+                <p className="adaptive-creation-note">
+                  预览与底稿相同。修改文件后可保存为新版本。
+                </p>
+              )}
               {preview.fileDiffs?.map((diff) => (
                 <details key={diff.path}>
                   <summary>
@@ -926,6 +963,108 @@ export function AdaptiveSkillCreationEntry({
                   <pre>{diff.after}</pre>
                 </details>
               ))}
+              {pendingBundle ? (
+                <section aria-label="核对重叠的文件改动">
+                  <h3>核对重叠的文件改动</h3>
+                  {pendingBundle.conflicts.map((file) => (
+                    <fieldset key={file.path}>
+                      <legend>{file.path}</legend>
+                      <details>
+                        <summary>共同底稿</summary>
+                        <pre>{file.base}</pre>
+                      </details>
+                      <details>
+                        <summary>老师手稿</summary>
+                        <pre>{file.teacher}</pre>
+                      </details>
+                      <details>
+                        <summary>清单建议</summary>
+                        <pre>{file.proposed}</pre>
+                      </details>
+                      <div className="adaptive-creation-actions">
+                        <button
+                          type="button"
+                          disabled={locked || !file.teacher}
+                          onClick={() => editFile(file.path, file.teacher)}
+                        >
+                          采用老师手稿
+                        </button>
+                        <button
+                          type="button"
+                          disabled={locked || !file.proposed}
+                          onClick={() => editFile(file.path, file.proposed)}
+                        >
+                          采用清单建议
+                        </button>
+                      </div>
+                      <label>
+                        最终采用内容
+                        <textarea
+                          className="adaptive-creation-manuscript"
+                          rows={8}
+                          disabled={locked}
+                          value={fileValues[file.path] ?? ''}
+                          onChange={(event) =>
+                            editFile(file.path, event.target.value)
+                          }
+                        />
+                      </label>
+                    </fieldset>
+                  ))}
+                  <button
+                    type="button"
+                    className="adaptive-creation-primary"
+                    disabled={
+                      locked ||
+                      pendingBundle.conflicts.some(
+                        ({ path }) => !fileValues[path]?.trim(),
+                      )
+                    }
+                    onClick={() =>
+                      change(
+                        {
+                          type: 'resolveBundleMerge',
+                          revision: session.revision,
+                          previewHash: pendingBundle.previewHash,
+                          files: fileEdits,
+                        },
+                        () => setFileDraft(undefined),
+                      )
+                    }
+                  >
+                    确认文件合并
+                  </button>
+                </section>
+              ) : (
+                session.adaptation?.paths
+                  .filter((path) => path !== 'SKILL.md')
+                  .map((path) => {
+                    const original =
+                      preview.fileDiffs?.find((diff) => diff.path === path)
+                        ?.after ??
+                      session.adaptation?.base.skill.bundle?.files.find(
+                        (file) => file.path === path,
+                      )?.content ??
+                      '';
+                    return (
+                      <details key={path}>
+                        <summary>编辑 {path}</summary>
+                        <label>
+                          {path}
+                          <textarea
+                            className="adaptive-creation-manuscript"
+                            rows={8}
+                            disabled={locked}
+                            value={fileValues[path] ?? original}
+                            onChange={(event) =>
+                              editFile(path, event.target.value, original)
+                            }
+                          />
+                        </label>
+                      </details>
+                    );
+                  })
+              )}
               {session.adaptation && (
                 <p>
                   保存目标：
@@ -943,6 +1082,7 @@ export function AdaptiveSkillCreationEntry({
                 value={edit ?? preview.skillMd}
                 disabled={
                   locked ||
+                  Boolean(pendingBundle) ||
                   Boolean(
                     session.adaptation &&
                     !session.adaptation.paths.includes('SKILL.md'),
@@ -959,16 +1099,24 @@ export function AdaptiveSkillCreationEntry({
               <div className="adaptive-creation-actions">
                 <button
                   type="button"
-                  disabled={locked || (!preview.stale && edit === null)}
+                  disabled={
+                    locked ||
+                    Boolean(pendingBundle) ||
+                    (!preview.stale && !hasEdits)
+                  }
                   onClick={() => {
                     change(
                       {
                         type: 'edit',
                         revision: session.revision,
                         skillMd: edit ?? preview.skillMd,
+                        files: fileEdits,
                         checkedHash: preview.hash,
                       },
-                      () => setEdit(null),
+                      () => {
+                        setEdit(null);
+                        setFileDraft(undefined);
+                      },
                     );
                   }}
                 >
@@ -977,7 +1125,7 @@ export function AdaptiveSkillCreationEntry({
                 {session.authority === 'raw_draft' &&
                   session.mergeBase?.retainManuscript &&
                   !preview.stale &&
-                  edit === null && (
+                  !hasEdits && (
                     <button
                       type="button"
                       disabled={locked}
@@ -995,7 +1143,13 @@ export function AdaptiveSkillCreationEntry({
                 <button
                   type="button"
                   className="adaptive-creation-primary"
-                  disabled={locked || preview.stale || edit !== null}
+                  disabled={
+                    locked ||
+                    preview.stale ||
+                    hasEdits ||
+                    unchangedBundle ||
+                    Boolean(pendingBundle)
+                  }
                   onClick={() =>
                     change({
                       type: 'save',

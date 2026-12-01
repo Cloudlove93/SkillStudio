@@ -5,11 +5,18 @@ import type {
   AdaptiveCreationChange,
   AdaptiveCreationSession,
   AdaptiveEvidence,
+  AdaptiveFileEdit,
   AdaptiveShareMaterials,
   AgentPackageSnapshot,
   PackageSkill,
+  SkillFileChange,
 } from '@educlaw/shared';
 import { query, withTransaction, type Queryable } from './db.js';
+import {
+  adaptiveBundleFiles,
+  adaptiveFileChange,
+  mergeAdaptiveBundle,
+} from './adaptive-bundle-merge.js';
 import {
   applyAdaptiveCreationBaseChanges,
   resolveAdaptiveCreationBase,
@@ -22,6 +29,7 @@ import {
   type AdaptiveCognitionProposal,
 } from './adaptive-creation-cognition.js';
 import { createPackageWithSnapshotTx } from './package-service.js';
+import { attachAdaptiveSkillMatchingScope } from './skill-auto-selection.js';
 import { normalizeEducationEvidence } from './guided-education-policy.js';
 import { missingSkillBundleLinks } from './skill-bundle.js';
 import {
@@ -33,7 +41,7 @@ export type AdaptiveProposal = Pick<
   AdaptiveCandidate,
   'rule' | 'sourceId' | 'quote'
 > & { conflictsWith?: { sourceId: string; quote: string }[] };
-type Manuscript = { name: string; skillMd: string };
+type Manuscript = { name: string; skillMd: string; matchingScope?: string[][] };
 type Preview = NonNullable<AdaptiveCreationSession['preview']>;
 type Adaptation = NonNullable<AdaptiveCreationSession['adaptation']>;
 type PreviewRequest = NonNullable<
@@ -67,6 +75,7 @@ export interface AdaptiveCreationHarness {
     input: CreationInput & {
       skill: PackageSkill;
       paths: string[];
+      previousRules?: string[];
     },
     signal: AbortSignal,
   ): Promise<unknown>;
@@ -203,6 +212,7 @@ function prepareAdaptationPreview(
     base,
     paths,
     changes,
+    true,
   );
   const hash = createHash('sha256')
     .update(
@@ -599,6 +609,7 @@ export function createAdaptiveCreationService(
     changes: Partial<AdaptiveCreationSession>,
   ) {
     const next = await writeSession({ query }, userId, current, {
+      bundleMerge: undefined,
       ...changes,
       generating: false,
     });
@@ -822,6 +833,7 @@ export function createAdaptiveCreationService(
               ...additions.map((entry) => ({ ...entry, id: randomUUID() })),
             ],
             preview: stalePreview(draft.preview),
+            bundleMerge: undefined,
             analysisPending: true,
             analysisError: null,
             generating: false,
@@ -853,9 +865,17 @@ export function createAdaptiveCreationService(
         return current;
       checkRevision(current, revision);
       const preview = requirePreview(current);
-      if (preview.stale || preview.hash !== hash) conflict();
+      if (preview.stale || preview.hash !== hash || current.bundleMerge)
+        conflict();
       if (current.adaptation) {
         if (!preview.fileChanges) conflict();
+        if (!preview.fileChanges.length) {
+          throw new AdaptiveCreationError(
+            'ADAPTIVE_NO_FILE_CHANGES',
+            '预览与底稿相同。修改文件后可保存为新版本。',
+            422,
+          );
+        }
         const { base, paths, target } = current.adaptation;
         if (
           prepareAdaptationPreview(current.adaptation, preview.fileChanges)
@@ -922,15 +942,36 @@ export function createAdaptiveCreationService(
       );
     }
     const rules = acceptedRules(current);
-    if (current.preview && current.mergeBase?.retainManuscript) {
+    if (
+      current.adaptation &&
+      current.mergeBase?.retainManuscript &&
+      !current.mergeBase.generatedFiles &&
+      current.mergeBase.rules.some((rule) => !rules.includes(rule))
+    ) {
+      throw new AdaptiveCreationError(
+        'ADAPTIVE_RECONCILIATION_REQUIRED',
+        '旧手稿没有可比较的共同稿。请核对涉及撤回做法的文件并确认当前预览。',
+        409,
+      );
+    }
+    if (current.bundleMerge) {
+      throw new AdaptiveCreationError(
+        'ADAPTIVE_RECONCILIATION_REQUIRED',
+        '请先核对手稿与清单重叠修改的文件。',
+        409,
+      );
+    }
+    if (
+      !current.adaptation &&
+      current.preview &&
+      current.mergeBase?.retainManuscript
+    ) {
       const { skillMd, managedRules } = mergeManuscript(
         current,
         current.preview,
         rules,
       );
-      const preview = current.adaptation
-        ? editAdaptationPreview(current.adaptation, current.preview, skillMd)
-        : preparePreview({ name: current.preview.name, skillMd });
+      const preview = preparePreview({ name: current.preview.name, skillMd });
       const recorded = await recordPreviewRequest(
         userId,
         current,
@@ -960,15 +1001,79 @@ export function createAdaptiveCreationService(
       const input = { goal: generationGoal(current, scope), rules, scope };
       let preview: Preview;
       let managedRules: ManagedRule[] | undefined;
+      let generatedFiles: SkillFileChange[] | undefined;
+      const retainManuscript = Boolean(
+        current.adaptation &&
+        current.preview &&
+        current.mergeBase?.retainManuscript,
+      );
       if (current.adaptation) {
         if (!harness.adapt)
           throw new Error('Adaptive creation model adapter unavailable');
         const { base, paths } = current.adaptation;
+        const comparison = retainManuscript
+          ? applyAdaptiveCreationBaseChanges(
+              base,
+              paths,
+              current.mergeBase?.generatedFiles ?? [],
+              true,
+            ).skill
+          : base.skill;
         const changes = await harness.adapt(
-          { ...input, skill: base.skill, paths },
+          {
+            ...input,
+            skill: comparison,
+            paths,
+            ...(retainManuscript && {
+              previousRules: current.mergeBase?.rules,
+            }),
+          },
           controller.signal,
         );
-        preview = prepareAdaptationPreview(current.adaptation, changes);
+        if (retainManuscript && current.preview) {
+          const teacher = applyAdaptiveCreationBaseChanges(
+            base,
+            paths,
+            current.preview.fileChanges ?? [],
+            true,
+          ).skill;
+          const suggested = applyAdaptiveCreationBaseChanges(
+            { ...base, skill: comparison },
+            paths,
+            changes,
+            true,
+          ).skill;
+          generatedFiles = mergeAdaptiveBundle(
+            base.skill,
+            base.skill,
+            base.skill,
+            suggested,
+          ).changes;
+          const merged = mergeAdaptiveBundle(
+            base.skill,
+            comparison,
+            teacher,
+            suggested,
+          );
+          if (merged.conflicts.length) {
+            return await writeSession({ query }, userId, claimed, {
+              preview: stalePreview(current.preview),
+              bundleMerge: {
+                previewHash: current.preview.hash,
+                ...merged,
+                generatedFiles,
+              },
+              generating: false,
+            });
+          }
+          preview = prepareAdaptationPreview(
+            current.adaptation,
+            merged.changes,
+          );
+        } else {
+          preview = prepareAdaptationPreview(current.adaptation, changes);
+          generatedFiles = preview.fileChanges;
+        }
       } else {
         const manuscript = await harness.compose(input, controller.signal);
         const seen = new Set<string>();
@@ -979,7 +1084,13 @@ export function createAdaptiveCreationService(
         });
         preview = preparePreview({
           ...manuscript,
-          skillMd: appendManagedRules(manuscript.skillMd, managedRules),
+          skillMd: appendManagedRules(
+            attachAdaptiveSkillMatchingScope(
+              manuscript.skillMd,
+              manuscript.matchingScope,
+            ),
+            managedRules,
+          ),
         });
       }
       return await writeSession({ query }, userId, claimed, {
@@ -989,8 +1100,8 @@ export function createAdaptiveCreationService(
             ? { ...item, previewHash: preview.hash }
             : item,
         ),
-        authority: 'checklist',
-        mergeBase: { rules, retainManuscript: false, managedRules },
+        authority: retainManuscript ? current.authority : 'checklist',
+        mergeBase: { rules, retainManuscript, managedRules, generatedFiles },
         generating: false,
       });
     } catch (error) {
@@ -1205,16 +1316,22 @@ export function createAdaptiveCreationService(
         const previousChanges = current.preview?.fileChanges ?? [];
         const kept = previousChanges.filter(({ path }) => paths.includes(path));
         const removedChanges = kept.length < previousChanges.length;
+        const mergeBase = current.mergeBase && {
+          ...current.mergeBase,
+          generatedFiles: current.mergeBase.generatedFiles?.filter(({ path }) =>
+            paths.includes(path),
+          ),
+        };
         return writeInputs(userId, current, {
           adaptation,
+          mergeBase: removedChanges && !kept.length ? undefined : mergeBase,
           ...(removedChanges
             ? {
                 ...archiveManuscript(current),
                 preview: kept.length
                   ? stalePreview(prepareAdaptationPreview(adaptation, kept))
                   : null,
-                authority: 'checklist',
-                mergeBase: undefined,
+                authority: kept.length ? current.authority : 'checklist',
               }
             : { preview: stalePreview(current.preview) }),
         });
@@ -1241,17 +1358,78 @@ export function createAdaptiveCreationService(
           authority: 'checklist',
         });
       }
+      case 'resolveBundleMerge': {
+        const merge = current.bundleMerge;
+        if (
+          !current.adaptation ||
+          !merge ||
+          !current.preview ||
+          current.preview.hash !== command.previewHash ||
+          merge.previewHash !== command.previewHash
+        )
+          conflict();
+        const resolutions = new Map(
+          command.files.map((file) => [file.path, file.content]),
+        );
+        if (
+          command.files.length !== merge.conflicts.length ||
+          resolutions.size !== merge.conflicts.length ||
+          merge.conflicts.some(({ path }) => !resolutions.has(path))
+        )
+          conflict();
+        const edits = merge.conflicts.map(({ path, purpose }) => ({
+          path,
+          purpose,
+          content: resolutions.get(path)!,
+        }));
+        const preview = applyAdaptationEdits(
+          current.adaptation,
+          merge.changes,
+          edits,
+        );
+        return writeInputs(userId, current, {
+          preview,
+          authority: 'raw_draft',
+          mergeBase: {
+            rules: acceptedRules(current),
+            retainManuscript: true,
+            generatedFiles: merge.generatedFiles,
+          },
+        });
+      }
       case 'edit': {
         const previous = current.preview;
-        if (!previous) conflict();
-        if (previous.stale && command.checkedHash !== previous.hash) conflict();
+        if (!previous || current.bundleMerge) conflict();
+        if (
+          command.files?.some(({ path }) => path === 'SKILL.md') ||
+          (command.files?.length && !current.adaptation)
+        )
+          conflict();
+        if (
+          (previous.stale || command.checkedHash !== undefined) &&
+          command.checkedHash !== previous.hash
+        )
+          conflict();
         const preview = current.adaptation
-          ? editAdaptationPreview(current.adaptation, previous, command.skillMd)
+          ? applyAdaptationEdits(
+              current.adaptation,
+              previous.fileChanges ?? [],
+              [
+                ...(command.skillMd === previous.skillMd
+                  ? []
+                  : [{ path: 'SKILL.md', content: command.skillMd }]),
+                ...(command.files ?? []),
+              ],
+            )
           : preparePreview({
               name: previous.name,
               skillMd: command.skillMd,
             });
-        const rules = acceptedRules(current);
+        const rules =
+          current.adaptation &&
+          !(previous.stale && !current.mergeBase?.generatedFiles)
+            ? (current.mergeBase?.rules ?? [])
+            : acceptedRules(current);
         const managedRules = current.mergeBase?.managedRules?.flatMap(
           (entry) => {
             const active = current.candidates.find(
@@ -1273,7 +1451,12 @@ export function createAdaptiveCreationService(
         return writeInputs(userId, current, {
           preview,
           authority: 'raw_draft',
-          mergeBase: { rules, retainManuscript: true, managedRules },
+          mergeBase: {
+            ...current.mergeBase,
+            rules,
+            retainManuscript: true,
+            managedRules,
+          },
         });
       }
     }
@@ -1289,33 +1472,36 @@ export function createAdaptiveCreationService(
   };
 }
 
-function editAdaptationPreview(
+function applyAdaptationEdits(
   adaptation: Adaptation,
-  previous: Preview,
-  skillMd: string,
+  previous: SkillFileChange[],
+  edits: (AdaptiveFileEdit & { purpose?: string })[],
 ) {
-  if (!previous.fileChanges) conflict();
-  if (skillMd === previous.skillMd)
-    return prepareAdaptationPreview(adaptation, previous.fileChanges);
-  if (!adaptation.paths.includes('SKILL.md')) {
-    throw new AdaptiveCreationError(
-      'ADAPTIVE_INVALID_FILE_SCOPE',
-      'SKILL.md 不在你确认的修改范围内。',
-      422,
+  const fixed = adaptiveBundleFiles(adaptation.base.skill);
+  const changes = new Map(previous.map((change) => [change.path, change]));
+  const seen = new Set<string>();
+  for (const { path, content, purpose } of edits) {
+    if (!adaptation.paths.includes(path) || seen.has(path)) {
+      throw new AdaptiveCreationError(
+        'ADAPTIVE_INVALID_FILE_SCOPE',
+        `${path} 不在确认的范围内，或重复提交了同一文件。`,
+        422,
+      );
+    }
+    seen.add(path);
+    const previous = changes.get(path);
+    if (previous?.content === content) continue;
+    const [next] = adaptiveFileChange(
+      fixed,
+      path,
+      content,
+      '老师核对并编辑手稿',
+      purpose ?? previous?.purpose,
     );
+    if (next) changes.set(path, next);
+    else changes.delete(path);
   }
-  const changes = previous.fileChanges.filter(
-    ({ path }) => path !== 'SKILL.md',
-  );
-  if (skillMd.trim() !== adaptation.base.skill.skillMd.trim()) {
-    changes.push({
-      path: 'SKILL.md',
-      operation: 'update',
-      reason: '老师核对并编辑手稿',
-      content: skillMd,
-    });
-  }
-  return prepareAdaptationPreview(adaptation, changes);
+  return prepareAdaptationPreview(adaptation, [...changes.values()]);
 }
 
 export type AdaptiveCreationService = ReturnType<

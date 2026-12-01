@@ -45,6 +45,18 @@ export interface AdaptiveCreationQuestion {
   text: string;
 }
 
+export interface AdaptiveFileEdit {
+  path: string;
+  content: string;
+}
+export interface AdaptiveFileConflict {
+  path: string;
+  base: string;
+  teacher: string;
+  proposed: string;
+  purpose?: string;
+}
+
 export interface AdaptiveCreationSession {
   id: string;
   workspaceId?: string;
@@ -77,6 +89,13 @@ export interface AdaptiveCreationSession {
     rules: string[];
     retainManuscript: boolean;
     managedRules?: { id: string; rule: string }[];
+    generatedFiles?: SkillFileChange[];
+  };
+  bundleMerge?: {
+    previewHash: string;
+    conflicts: AdaptiveFileConflict[];
+    changes: SkillFileChange[];
+    generatedFiles: SkillFileChange[];
   };
   adaptation?: {
     base: AdaptiveBaseSelection & {
@@ -139,7 +158,19 @@ export type AdaptiveCreationChange =
       requestId?: string;
     }
   | { type: 'cancelPreview'; revision: number }
-  | { type: 'edit'; revision: number; skillMd: string; checkedHash?: string }
+  | {
+      type: 'edit';
+      revision: number;
+      skillMd: string;
+      files?: AdaptiveFileEdit[];
+      checkedHash?: string;
+    }
+  | {
+      type: 'resolveBundleMerge';
+      revision: number;
+      previewHash: string;
+      files: AdaptiveFileEdit[];
+    }
   | { type: 'author'; revision: number; name: string; skillMd: string }
   | { type: 'chooseChecklist'; revision: number; previewHash: string }
   | { type: 'selectBase'; revision: number; selection: AdaptiveBaseSelection }

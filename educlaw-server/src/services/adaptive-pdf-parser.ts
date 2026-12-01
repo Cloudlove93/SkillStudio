@@ -89,6 +89,9 @@ const subprocessEnvAllowlist = [
   'TMP',
   'TMPDIR',
   'LOCALAPPDATA',
+  'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
 ];
 
 function positiveInteger(

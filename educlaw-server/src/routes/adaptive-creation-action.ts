@@ -43,6 +43,14 @@ function strings(value: unknown) {
   return value.map((item) => text(item));
 }
 
+function fileEdits(value: unknown) {
+  if (!Array.isArray(value)) invalid();
+  return value.map((item) => {
+    const file = object(item);
+    return { path: text(file.path), content: text(file.content) };
+  });
+}
+
 function hash(value: unknown) {
   const content = text(value);
   if (!/^[a-f0-9]{64}$/.test(content)) invalid();
@@ -114,9 +122,17 @@ function parseChange(input: unknown): AdaptiveCreationChange {
         type: 'edit',
         revision,
         skillMd: text(body.skillMd),
+        ...(body.files === undefined ? {} : { files: fileEdits(body.files) }),
         ...(body.checkedHash === undefined
           ? {}
           : { checkedHash: hash(body.checkedHash) }),
+      };
+    case 'resolveBundleMerge':
+      return {
+        type: body.type,
+        revision,
+        previewHash: hash(body.previewHash),
+        files: fileEdits(body.files),
       };
     case 'author':
       return {

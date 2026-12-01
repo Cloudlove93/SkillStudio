@@ -172,8 +172,12 @@ export function applyAdaptiveCreationBaseChanges(
   base: AdaptiveCreationBase,
   allowedPaths: readonly string[],
   value: unknown,
+  allowUnchangedPreview = false,
 ) {
   const allowed = new Set(validateAdaptiveCreationAllowedPaths(allowedPaths));
+  if (allowUnchangedPreview && Array.isArray(value) && value.length === 0) {
+    return { skill: base.skill, fileChanges: [], fileDiffs: [] };
+  }
   let fileChanges: SkillFileChange[];
   try {
     fileChanges = parseSkillFileChanges(value).map(({ purpose, ...change }) => {
