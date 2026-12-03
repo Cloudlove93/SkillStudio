@@ -18,6 +18,7 @@ import type {
 } from "./contracts.js";
 import {
   createPiCoreAdapter,
+  buildPiSystemPrompt,
   DEFAULT_PI_RUN_TIMEOUT_MS,
   type PiAgentHandle,
   type PiCoreAdapterDependencies,
@@ -240,6 +241,14 @@ function testAdapter(
 }
 
 describe("Pi Core adapter", () => {
+  it("keeps pinned Skill content while applying dialogue templates only at the appropriate stage", () => {
+    const skillMd = '## Output Format\n场景判断、处理方案、可用话术、风险提示、后续评估';
+    const prompt = buildPiSystemPrompt(request({ selectedSkill: { versionId: 1, skillMd } }));
+    expect(prompt).toContain(skillMd);
+    expect(prompt).toContain('直接对学生说话，每轮聚焦一个问题');
+    expect(prompt).toContain('不应套在中间的每一轮问答上');
+    expect(prompt).toContain('如果用户明确要求诊断报告');
+  });
   it("forwards body deltas before prompt settles and does not repeat the final text", async () => {
     let releasePrompt: (() => void) | undefined;
     const promptGate = new Promise<void>((resolve) => {

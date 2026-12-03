@@ -418,8 +418,14 @@
 }
 .skill-assistant-message.is-thinking {
   display: flex;
+  align-items: center;
   gap: 4px;
   padding-left: 39px;
+}
+.skill-assistant-message.is-thinking small {
+  margin-left: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
 }
 .skill-assistant-message.is-thinking span {
   width: 5px;

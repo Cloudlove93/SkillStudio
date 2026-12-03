@@ -1959,7 +1959,8 @@ function getCompactSkillTemplatePrompt(): string {
     '- frontmatter name 必须等于 dirName',
     '- When to use 只写该 skill 自己负责的触发场景',
     '- When not to use 写清楚应交给其他 skill、普通问答、或安全转介的场景',
-    '- Output Format 必须给出固定模板字段，例如：场景判断、处理方案、可用话术、风险提示、后续评估',
+    '- Output Format 必须匹配实际使用对象和任务阶段；对学生的辅导、提问或逐步引导应直接自然对话，每轮聚焦一个问题，不要套用内部诊断或报告栏目。',
+    '- 仅为最终成果或用户明确要求的报告定义固定模板；信息未齐备时先提问，不要在每轮对话输出“场景判断、处理方案、可用话术、风险提示、后续评估”等内部栏目。',
     '- 只返回 SKILL.md 文件内容本身，不要解释',
   ].join('\n');
 }

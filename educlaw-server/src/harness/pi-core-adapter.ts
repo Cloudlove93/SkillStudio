@@ -8,6 +8,7 @@ import type { AssistantMessage, Message, Usage } from "@earendil-works/pi-ai";
 import type { Logger } from "pino";
 import { getLogger } from "../lib/request-context.js";
 import { supportsModelExplicitThinking } from "../lib/llm-model-capabilities.js";
+import { CONVERSATION_DELIVERY_GUIDANCE } from "../prompts/conversation-delivery.js";
 import type {
   HarnessErrorCode,
   HarnessEvent,
@@ -186,6 +187,8 @@ export function buildPiSystemPrompt(request: HarnessRunRequest): string {
     request.selectedSkill.skillMd.trim(),
     ...(request.additionalSkills ?? []).flatMap(skill => ["", `# Fixed Skill Version ${skill.versionId}`, skill.skillMd.trim()]),
     "</skill-md>",
+    "",
+    CONVERSATION_DELIVERY_GUIDANCE,
   ].join("\n");
 }
 

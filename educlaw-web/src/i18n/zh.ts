@@ -540,8 +540,8 @@
     '## 角色定位\\n\\n作为高中数学辅导专家，以耐心引导的方式帮助学生...',
 
   // ─── Auth ───
-  'auth.loginSubtitle': '登录到 EduClaw',
-  'auth.registerSubtitle': '创建 EduClaw 账号',
+  'auth.loginSubtitle': '登录到 SkillStudio',
+  'auth.registerSubtitle': '创建 SkillStudio 账号',
   'auth.pageDescription': '用于管理智能体、会话和学习资料的工作台',
   'auth.loginHint': '登录后继续使用你的工作区。',
   'auth.registerHint': '注册后将直接进入工作区。',
