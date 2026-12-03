@@ -63,6 +63,7 @@ services:
 
   postgres:
     container_name: educlaw-auth-postgres
+    restart: unless-stopped
     image: m.daocloud.io/docker.io/library/postgres:17
     environment:
       POSTGRES_DB: zitadel

@@ -351,6 +351,7 @@ export function GuidedSkillCreationPanel(props: Props) {
                   <MessageBubble
                     key={message.id}
                     message={message}
+                    showOptions={message.id === latestMessage?.id && !props.busy && !showPendingMessage}
                     turnId={
                       message.role === 'user'
                         ? `guided-turn-${message.id}`
@@ -378,10 +379,11 @@ export function GuidedSkillCreationPanel(props: Props) {
               </>
             )}
             {props.busy && !isFinalizing && (
-              <div className="skill-assistant-message is-thinking">
+              <div className="skill-assistant-message is-thinking" role="status" aria-label="正在整理教学需求">
                 <span />
                 <span />
                 <span />
+                <small>正在整理教学需求，请稍候…</small>
               </div>
             )}
           </div>
@@ -540,10 +542,12 @@ export function GuidedSkillCreationPanel(props: Props) {
 function MessageBubble({
   message,
   turnId,
+  showOptions,
   onOption,
 }: {
   message: GuidedCreationSessionDetail['messages'][number];
   turnId?: string;
+  showOptions: boolean;
   onOption: (option: string) => void;
 }) {
   const options = useMemo(() => {
@@ -568,7 +572,7 @@ function MessageBubble({
         <div className="skill-assistant-message">
           <MarkdownContent content={message.content} />
         </div>
-        {options.length > 0 && (
+        {showOptions && options.length > 0 && (
           <div className="skill-option-row">
             {options.map((option) => (
               <button key={option} onClick={() => onOption(option)}>

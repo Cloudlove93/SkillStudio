@@ -165,13 +165,6 @@ function cleanAcknowledgement(value: string): string {
   return cleaned.slice(0, 200) || '明白了。';
 }
 
-function normalizeQuestion(value: string): string {
-  return value
-    .normalize('NFKC')
-    .replace(/\s+/g, '')
-    .replace(/[，。！？、；：,.!?;:]/g, '');
-}
-
 export function parseExtractionResult(value: unknown): GuidedExtractionResult {
   if (!isRecord(value) || !Array.isArray(value.operations)) {
     throw new Error('INVALID_MODEL_EXTRACTION');
@@ -318,7 +311,9 @@ function parsePhrasing(
       ? candidate.replace(/\?$/, '？')
       : fallbackQuestion;
 
-  const candidateOptions = normalizeSuggestedOptions(phrasing?.suggested_options);
+  const candidateOptions = normalizeSuggestedOptions(
+    phrasing?.suggested_options,
+  );
   const suggested_options =
     candidateOptions.length >= 2
       ? candidateOptions
@@ -420,7 +415,9 @@ function parseStagePhrasing(
   const question = candidateIsUsable
     ? firstQuestion.replace(/\?$/, '？')
     : fallbackQuestion;
-  const candidateOptions = normalizeSuggestedOptions(phrasing?.suggested_options);
+  const candidateOptions = normalizeSuggestedOptions(
+    phrasing?.suggested_options,
+  );
   return {
     question,
     suggested_options:
@@ -458,20 +455,33 @@ function isEducationStepConfirmation(value: string): boolean {
     );
   if (asksForChange) return false;
 
-  const hasNoAddition =
-    /(?:不需要|无需|不用)(?:再|继续|额外)?补充|(?:没有|没)(?:什么|任何|更多|其他|额外)?(?:内容|经验|材料|做法|信息|地方|东西)?(?:需要|要|可以)?补充(?:的)?(?:内容|经验|材料|做法|信息|地方|东西)?(?:了)?|无(?:需|要)?(?:再|继续|额外)?补充/.test(
-      normalized,
+  // Consume the entire message as confirmation phrases. A substring such as
+  // “行” in “行动与调整” or “确认” in “需要教师确认” is a new fact, not consent.
+  const remainder = normalized
+    .replace(
+      /(?:不需要|无需|不用)(?:再|继续|额外)?补充|(?:没有|没)(?:什么|任何|更多|其他|额外)?(?:内容|经验|材料|做法|信息|地方|东西)?(?:需要|要|可以)?补充(?:的)?(?:内容|经验|材料|做法|信息|地方|东西)?(?:了)?|无(?:需|要)?(?:再|继续|额外)?补充/g,
+      '',
+    )
+    .replace(
+      /(?:准确|正确|确认|确定|没有问题|没问题|没错|可以|好的|好|行|继续|下一步|就是这样|就这样|按这个来|按你说的来|ok)/g,
+      '',
     );
-  const hasAffirmation =
-    /(?:准确|正确|确认|确定|没问题|没有问题|没错|可以|好的|好|行|继续|下一步|就是这样|就这样|按这个来|按你说的来|ok)/.test(
-      normalized,
-    );
-  return hasNoAddition || hasAffirmation;
+  return remainder === '';
 }
 
 function isDelegatedStageAnswer(value: string): boolean {
   const normalized = value.normalize('NFKC').replace(/\s+/g, '');
   return /^(?:你决定|你来决定|都可以|都行|随便|随你|你看着办|无所谓|不知道|不清楚|不确定|暂时不知道|按默认)(?:就行|即可|吧)?[。.!！]?$/.test(
+    normalized,
+  );
+}
+
+function isSimpleEducationConfirmation(value: string): boolean {
+  const normalized = value
+    .normalize('NFKC')
+    .toLocaleLowerCase()
+    .replace(/[\s，,。.!！、；;：:]+/g, '');
+  return /^(?:准确|正确|确认|没问题|没有问题|没错|可以|好的|好|行|继续|下一步|就是这样|就这样|按这个来|按你说的来|不需要补充|无需补充|没有补充|不用补充|ok)+$/.test(
     normalized,
   );
 }
@@ -662,6 +672,42 @@ const STEP_CONFIRMATION_QUESTIONS: Record<GuidedCreationStep, string> = {
     '我先确认一下：这些表现可以作为有效完成的依据吗？需要补充的地方可以直接告诉我。',
 };
 
+const STEP_LABELS: Record<GuidedCreationStep, string> = {
+  intent_context: '目标与对象',
+  teacher_experience: '经验与依据',
+  strategy_co_creation: '教学策略',
+  action_adjustment: '行动与边界',
+  evidence_review: '效果与证据',
+};
+
+const DIMENSION_QUESTIONS: Record<GuidedEducationDimension, string> = {
+  educational_goal:
+    '你希望这位 Agent 具体帮助学生完成什么，或解决教学中的什么困难？',
+  audience_context:
+    '这位 Agent 主要给哪个学段、年级的人使用，会用在什么教学情境中？',
+  input_evidence:
+    '你平时会参考哪些教材、任务要求或学生表现，有没有希望保留的有效做法？',
+  teaching_strategy:
+    '你希望 Agent 按什么步骤引导学生思考，而不是直接给出答案？',
+  action_adaptation:
+    '如果学生卡住、回答过于简单或偏离目标，你希望 Agent 怎样调整引导？',
+  boundaries_responsibility:
+    '有哪些事情 Agent 不能代做，哪些节点需要交给教师确认？',
+  completion_evidence:
+    '看到学生怎样的表现或作品，你会认为这次帮助达到了教学目标？',
+};
+
+function describesOnlyAgentRequest(content: string): boolean {
+  return (
+    /(?:做|开发|创建|建|制作|设计)(?:一)?(?:个|款|种|位)?\s*(?:AI\s*)?(?:agent|智能体|skill|技能)/i.test(
+      content,
+    ) &&
+    !/(?:帮助|辅助|支持|引导|指导|提高|提升|学会|掌握|理解|完成|生成|评估|评价|批改|诊断|改进|优化|练习|构思|分析|整理|反馈|讲解|检查|答疑|推荐|规划|备课|出题|设计教学)/.test(
+      content,
+    )
+  );
+}
+
 function hasUserOwnedEvidence(
   draft: GuidedEducationDraft,
   dimension: GuidedEducationDimension,
@@ -699,11 +745,19 @@ function parseEducationPhrasing(
   const candidate = phrasing?.question?.replace(/\s+/g, ' ').trim() ?? '';
   const firstQuestion = candidate.match(/^.*?[？?]/)?.[0]?.trim() ?? '';
   const usesExpectedStep = !phrasing?.step || phrasing.step === step;
+  const intentContent = [
+    ...new Set(
+      [
+        draft.educational_goal?.content?.trim(),
+        draft.audience_context?.content?.trim(),
+      ].filter((value): value is string => Boolean(value)),
+    ),
+  ];
   const intentFallback =
     step === 'intent_context' &&
     draft.educational_goal?.content &&
     draft.audience_context?.content
-      ? `我理解你希望“${draft.educational_goal.content.slice(0, 48)}”，主要用于“${draft.audience_context.content.slice(0, 48)}”。这个方向准确吗？`
+      ? `我先整理一下：${intentContent.map((content) => content.replace(/[。；;]+$/, '')).join('；')}。这个方向准确吗？`
       : STEP_FALLBACK_QUESTIONS[step];
   const stepHasContent = STEP_DIMENSIONS[step].every((dimension) =>
     Boolean(draft[dimension]?.content?.trim()),
@@ -711,22 +765,25 @@ function parseEducationPhrasing(
   const question = stepHasContent
     ? step === 'intent_context'
       ? `${intentFallback}需要补充的地方可以直接告诉我。`
-      : STEP_CONFIRMATION_QUESTIONS[step]
+      : `${[...new Set(STEP_DIMENSIONS[step].map((dimension) => draft[dimension]?.content?.trim()).filter(Boolean))].join('；')}\n\n${STEP_CONFIRMATION_QUESTIONS[step]}`
     : usesExpectedStep &&
         firstQuestion.length > 0 &&
         firstQuestion.length <= 180
       ? firstQuestion.replace(/\?$/, '？')
-      : intentFallback;
+      : blockedDimension
+        ? DIMENSION_QUESTIONS[blockedDimension]
+        : intentFallback;
 
-  const candidateOptions = normalizeSuggestedOptions(phrasing?.suggested_options);
+  const candidateOptions = normalizeSuggestedOptions(
+    phrasing?.suggested_options,
+  );
   return {
     question,
-    suggested_options:
-      candidateOptions.length >= 2
+    suggested_options: stepHasContent
+      ? EDUCATION_CONFIRMATION_OPTIONS
+      : candidateOptions.length >= 2
         ? candidateOptions
-        : stepHasContent
-          ? EDUCATION_CONFIRMATION_OPTIONS
-          : STEP_FALLBACK_OPTIONS[step],
+        : STEP_FALLBACK_OPTIONS[step],
   };
 }
 
@@ -757,9 +814,15 @@ export function buildGuidedAssistantTurnV3(input: {
   extraction: GuidedEducationExtractionResult;
   phrasing: GuidedQuestionPhrasing | null;
 }): GuidedAssistantTurn {
+  const initialOperations =
+    !input.current_step && describesOnlyAgentRequest(input.user_message)
+      ? input.extraction.operations.filter(
+          (operation) => operation.dimension !== 'educational_goal',
+        )
+      : input.extraction.operations;
   const operations = sanitizeEducationOperations(
     input.current_draft,
-    input.extraction.operations,
+    initialOperations,
     input.user_message,
   );
   let draft = applyEducationOperations(input.current_draft, operations);
@@ -816,9 +879,15 @@ export function buildGuidedAssistantTurnV3(input: {
   }
 
   const evaluation = evaluateEducationFlow(draft, completedSteps);
-  const acknowledgement = cleanAcknowledgement(
-    input.extraction.acknowledgement,
-  );
+  // The model extracts facts; only the server can describe interview progress.
+  const advanced =
+    input.current_step &&
+    evaluation.completed_steps.includes(input.current_step);
+  const acknowledgement = !input.current_step
+    ? '收到，我们先明确这位 Agent 的教学目标和使用对象。'
+    : advanced
+      ? `已确认「${STEP_LABELS[input.current_step!]}」。`
+      : `已记下你的补充，我们继续完善「${STEP_LABELS[evaluation.current_step ?? input.current_step]}」。`;
   const legacyStates = Object.fromEntries(
     GUIDED_DRAFT_FIELDS.map((field) => [field, 'missing']),
   ) as Record<GuidedDraftField, GuidedFieldState>;
@@ -849,7 +918,8 @@ export function buildGuidedAssistantTurnV3(input: {
       ...evaluation.missing_dimensions,
       ...evaluation.missing_user_decisions,
       ...evaluation.conflicted_dimensions,
-    ][0] ?? null;
+    ].find((dimension) => STEP_DIMENSIONS[focusStep].includes(dimension)) ??
+    null;
   const { question, suggested_options } = parseEducationPhrasing(
     input.phrasing,
     focusStep,
@@ -1303,9 +1373,9 @@ function extractionPromptV3(input: {
 
   return {
     systemPrompt:
-      '你负责通过自然对话帮助教师把真实教育经验提炼为可执行的 Skill。只返回 JSON。一次回答可以更新多个教育维度，但不得把 AI 推测冒充成用户意见。source=user_explicit 或 user_adopted 时，quote 必须逐字复制本轮用户消息的完整句子或整行（保留字段标签、否定词、数字、主体，不可只截取其中短语）；用户没有表达或采纳的候选经验只能帮助你提出更好的问题，绝不能写入 operations。不要重复询问草案中已经明确的内容。五个共创步骤必须逐个处理：先整理当前步骤，再明确询问“这样准确吗？需要补充吗？”，只有用户明确确认、表示准确或表示不需要补充后，才能进入下一步骤；如果用户刚补充了信息但没有确认，继续围绕当前步骤请求确认。信息含糊或冲突时才针对当前步骤补问一次。每轮只提出一个最有价值的问题，question 只能有一个问号，suggested_options 提供 2 到 4 个贴合当前情境的方向并允许用户自由表达。step_complete 只是辅助判断，后端会依据用户确认独立决定是否推进。\noperations 每项可带 op 字段：补充新信息用 set（默认，追加合并）；用户明确纠正或否定先前说法时用 replace（覆盖该维度 content 与证据，必须配 source=user_explicit/user_adopted）；用户明确撤回某个维度内容时用 remove（不需要 content/source，但 quote 必须完整引用含该维度名称与撤回意图的原句）。不要用 replace 覆盖你推测出来的内容。\n当本轮用户说法与草案已有内容明显冲突（例如对象从「小学生」改成「中学生」）且用户未明确表示纠正时，用 source=conflicted 标记该维度，content 留空，并在 question 中向用户确认真实意图；不要直接合并矛盾内容。',
-    userPrompt: `七个维度：${GUIDED_EDUCATION_DIMENSIONS.map((dimension) => `${dimension}（${GUIDED_EDUCATION_LABELS[dimension]}）`).join('，')}\n当前共创步骤：${input.currentStep ?? '尚未开始；先吸收初始需求，再从教育意图开始'}\n当前草案：${JSON.stringify(input.draft)}\n对话：\n${history}\n本轮用户消息：${input.content}\n参考材料：\n${documentSummary || '无'}\n最多两条内部候选经验（只用于启发追问）：${JSON.stringify(candidateContext)}\nSkill 转化提醒：${GUIDED_SKILL_CONVERSION_RULES.join('；')}\n返回：{"operations":[{"dimension":"educational_goal","op":"set","content":"提炼后的结论","source":"user_explicit","quote":"本轮用户原话"}],"step_complete":false,"acknowledgement":"一句具体承接，不要重复用户整句话","question":"下一步唯一的问题？","suggested_options":["方向1","方向2"]}`,
-    maxTokens: 4_096,
+      '你只负责从教师本轮原话中提取教育需求，不负责推进流程、提问或宣布生成完成。只返回 JSON。一次回答可以更新多个教育维度，但不得把 AI 推测冒充成用户意见。仅说“做一个 Agent/Skill”不是具体教育目标，不能作为 educational_goal；目标需要说明实际要解决的困难或希望达成的表现。source=user_explicit 时，quote 必须逐字复制本轮用户消息的完整句子或整行，保留否定词、数字和主体；用户没有表达或采纳的候选经验绝不能写入 operations。确认、继续、补充按钮本身不包含新的教学事实，不要从中编造需求。\noperations 每项可带 op 字段：补充用 set；用户明确纠正时用 replace（必须引用纠正原句）；明确撤回维度内容时用 remove（quote 必须含维度名称与撤回意图）。当前说法与已有内容冲突但未明确纠正时，用 source=conflicted、content 为空标记冲突。',
+    userPrompt: `七个维度：${GUIDED_EDUCATION_DIMENSIONS.map((dimension) => `${dimension}（${GUIDED_EDUCATION_LABELS[dimension]}）`).join('，')}\n当前共创步骤：${input.currentStep ?? '尚未开始；先吸收初始需求，再从教育意图开始'}\n当前草案：${JSON.stringify(input.draft)}\n对话：\n${history}\n本轮用户消息：${input.content}\n参考材料：\n${documentSummary || '无'}\n最多两条内部候选经验（只用于启发追问）：${JSON.stringify(candidateContext)}\nSkill 转化提醒：${GUIDED_SKILL_CONVERSION_RULES.join('；')}\n返回：{"operations":[{"dimension":"educational_goal","op":"set","content":"提炼后的结论","source":"user_explicit","quote":"本轮用户原话"}],"step_complete":false,"acknowledgement":""}`,
+    maxTokens: 2_048,
   };
 }
 
@@ -1387,10 +1457,31 @@ function currentFocusStep(
 function fallbackEducationExtraction(input: {
   content: string;
   currentStep: GuidedCreationStep | null;
+  draft?: GuidedEducationDraft;
 }): GuidedEducationExtractionResult {
   const quote = input.content.slice(0, 500);
   const operations: EducationDraftOperation[] = [];
-  if (!isDelegatedStageAnswer(input.content)) {
+  // Preserve separately labelled user facts if the provider is unavailable.
+  // Each complete source line remains subject to the normal evidence checks.
+  for (const line of input.content.split('\n').map((value) => value.trim())) {
+    const dimension = GUIDED_EDUCATION_DIMENSIONS.find((key) =>
+      new RegExp(`^${GUIDED_EDUCATION_LABELS[key]}[：:]`).test(line),
+    );
+    if (dimension && line.replace(/^[^：:]+[：:]/, '').trim()) {
+      operations.push({
+        dimension,
+        content: line,
+        source: 'user_explicit',
+        quote: line,
+      });
+    }
+  }
+  if (operations.length)
+    return { operations, step_complete: false, acknowledgement: '' };
+  if (
+    !isDelegatedStageAnswer(input.content) &&
+    !isSimpleEducationConfirmation(input.content)
+  ) {
     if (!input.currentStep || input.currentStep === 'intent_context') {
       operations.push({
         dimension: 'educational_goal',
@@ -1410,15 +1501,12 @@ function fallbackEducationExtraction(input: {
         });
       }
     } else {
-      const dimension: Record<GuidedCreationStep, GuidedEducationDimension> = {
-        intent_context: 'educational_goal',
-        teacher_experience: 'input_evidence',
-        strategy_co_creation: 'teaching_strategy',
-        action_adjustment: 'action_adaptation',
-        evidence_review: 'completion_evidence',
-      };
+      const dimensions = STEP_DIMENSIONS[input.currentStep];
+      const dimension =
+        dimensions.find((key) => !input.draft?.[key]?.content?.trim()) ??
+        dimensions[0];
       operations.push({
-        dimension: dimension[input.currentStep],
+        dimension,
         content: input.content,
         source: 'user_explicit',
         quote,
@@ -1458,6 +1546,44 @@ async function generateAssistantTurn(input: {
   if (input.session.flow_version >= 3) {
     const currentStep = currentFocusStep(input.session);
     if (
+      currentStep &&
+      /^(?:我想补充|需要调整)[。！!\s]*$/.test(input.content)
+    ) {
+      const turn = buildGuidedAssistantTurnV3({
+        current_draft: input.session.education_draft ?? {},
+        completed_steps: input.session.completed_steps ?? [],
+        current_step: currentStep,
+        user_message: input.content,
+        extraction: {
+          operations: [],
+          step_complete: false,
+          acknowledgement: '',
+        },
+        phrasing: null,
+      });
+      return {
+        ...turn,
+        content: `请直接告诉我你想补充或调整的内容，我会更新「${STEP_LABELS[currentStep]}」。`,
+        suggested_options: [],
+      };
+    }
+    // A confirmation introduces no new facts and must not wait on the model or
+    // let a second extraction rewrite the step that the user just confirmed.
+    if (currentStep && isSimpleEducationConfirmation(input.content)) {
+      return buildGuidedAssistantTurnV3({
+        current_draft: input.session.education_draft ?? {},
+        completed_steps: input.session.completed_steps ?? [],
+        current_step: currentStep,
+        user_message: input.content,
+        extraction: {
+          operations: [],
+          step_complete: false,
+          acknowledgement: '',
+        },
+        phrasing: null,
+      });
+    }
+    if (
       !input.session.messages.some((message) => message.role === 'assistant') &&
       Object.keys(input.session.education_draft ?? {}).length > 0
     ) {
@@ -1478,15 +1604,16 @@ async function generateAssistantTurn(input: {
     let extraction: GuidedEducationExtractionResult;
     try {
       extraction = parseEducationExtractionResult(
-        await generateJson<unknown>(
-          extractionPromptV3({
+        await generateJson<unknown>({
+          ...extractionPromptV3({
             draft: input.session.education_draft ?? {},
             messages: input.session.messages,
             content: input.content,
             documents: input.session.documents,
             currentStep,
           }),
-        ),
+          signal: AbortSignal.timeout(45_000),
+        }),
       );
       if (!currentStep) {
         extraction = enrichInitialEducationExtraction(
@@ -1502,6 +1629,7 @@ async function generateAssistantTurn(input: {
       extraction = fallbackEducationExtraction({
         content: input.content,
         currentStep,
+        draft: input.session.education_draft ?? {},
       });
     }
     const effectiveDraft = input.session.education_draft ?? {};
@@ -1541,35 +1669,9 @@ async function generateAssistantTurn(input: {
       phrasing: null,
     });
     if (preview.status === 'ready_for_confirmation') return preview;
-    // Drop a question the interview already asked, so the flow falls back to the
-    // deterministic step/confirmation phrasing instead of repeating itself.
-    const recentAssistantContents = input.session.messages
-      .filter((message) => message.role === 'assistant')
-      .slice(-4)
-      .map((message) => normalizeQuestion(message.content));
-    const normalizedQuestion = extraction.question
-      ? normalizeQuestion(extraction.question)
-      : '';
-    const repeatsRecentQuestion =
-      normalizedQuestion.length >= 6 &&
-      recentAssistantContents.some((content) =>
-        content.includes(normalizedQuestion),
-      );
-    const usableQuestion =
-      extraction.question && !repeatsRecentQuestion
-        ? extraction.question
-        : undefined;
-    return buildGuidedAssistantTurnV3({
-      ...baseInput,
-      phrasing:
-        currentStep && usableQuestion && extraction.suggested_options
-          ? {
-              step: preview.current_step ?? undefined,
-              question: usableQuestion,
-              suggested_options: extraction.suggested_options,
-            }
-          : null,
-    });
+    // The extraction is about the incoming step. Re-labelling its question as
+    // the next step lets model prose drift ahead of the persisted progress.
+    return preview;
   }
 
   const usesStageFlow = input.session.flow_version === 2;

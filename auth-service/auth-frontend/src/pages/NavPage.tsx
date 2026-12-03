@@ -8,7 +8,7 @@ import carouselUrl from '@/assets/carousel.png'
 
 const services = [
   {
-    name: 'EduClaw',
+    name: 'SkillStudio',
     descriptionKey: 'nav.service.educlaw',
     isLive: true,
     requiredRole: 'EduClaw',
