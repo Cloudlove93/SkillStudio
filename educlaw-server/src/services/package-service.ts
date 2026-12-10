@@ -2341,7 +2341,7 @@ export async function createPackageVersionWithSnapshotTx(
   const fixedSnapshot = ensureSkillIds({
     ...input.snapshot,
     name: input.snapshot.name || pkg.name,
-    description: input.snapshot.description || pkg.description,
+    description: input.snapshot.description ?? pkg.description,
     versionLabel: `v${nextVersionNumber}`,
   });
   const versionResult = await client.query<{ id: number }>(
@@ -2961,28 +2961,31 @@ export async function exportPackageZip(userId: string, packageId: string) {
 }
 
 export async function deletePackage(userId: string, packageId: string) {
-  const pkg = await query<DbRowPackage>(
-    'select * from agent_packages where id = $1 and user_id = $2',
-    [packageId, userId],
-  );
-  if (!pkg.rows[0])
-    throw new Error('\u667a\u80fd\u4f53\u5305\u4e0d\u5b58\u5728');
+  await withTransaction(async client => {
+    const pkg = await client.query<DbRowPackage>(
+      'select * from agent_packages where id = $1 and user_id = $2 for update',
+      [packageId, userId],
+    );
+    if (!pkg.rows[0])
+      throw new Error('\u667a\u80fd\u4f53\u5305\u4e0d\u5b58\u5728');
 
-  await query(
-    'delete from arena_messages where thread_id in (select id from arena_threads where package_id = $1 and user_id = $2)',
-    [packageId, userId],
-  );
-  await query(
-    'delete from arena_threads where package_id = $1 and user_id = $2',
-    [packageId, userId],
-  );
-  await query('delete from agent_package_versions where package_id = $1', [
-    packageId,
-  ]);
-  await query('delete from agent_packages where id = $1 and user_id = $2', [
-    packageId,
-    userId,
-  ]);
+    await client.query(
+      'delete from arena_messages where thread_id in (select id from arena_threads where package_id = $1 and user_id = $2)',
+      [packageId, userId],
+    );
+    await client.query(
+      'delete from arena_threads where package_id = $1 and user_id = $2',
+      [packageId, userId],
+    );
+    await client.query("delete from arena_runs where package_id = $1 and target_kind = 'workflow'", [packageId]);
+    await client.query('delete from agent_package_versions where package_id = $1', [
+      packageId,
+    ]);
+    await client.query('delete from agent_packages where id = $1 and user_id = $2', [
+      packageId,
+      userId,
+    ]);
+  });
 }
 
 export async function applyOptimizedSnapshot(

@@ -8,9 +8,11 @@ import {
   MessageCircle,
   PencilLine,
   Plus,
+  Sparkles,
   Video,
   X,
 } from 'lucide-react';
+import { CHAT_INPUT_MAX_LENGTH } from './input-safety-check';
 
 type SkillCreationHomeProps = {
   documents: GuidedCreationDocument[];
@@ -22,6 +24,21 @@ type SkillCreationHomeProps = {
   onOpenManual: () => void;
   onOpenWorkflow: () => void;
 };
+
+const HOME_EXAMPLE_PROMPTS = [
+  {
+    label: '初二物理“浮力”探究课助手',
+    prompt: '帮我把初二物理“浮力”探究课沉淀为可复用的教学设计助手',
+  },
+  {
+    label: '语文作文按细则批改 Skill',
+    prompt: '把语文作文批改经验做成能按评分细则给修改建议的评阅 Skill',
+  },
+  {
+    label: '小学数学分层作业出题助手',
+    prompt: '根据我的小学数学分层作业要求，生成自动出题与讲评助手',
+  },
+];
 
 export function SkillCreationHome({
   documents,
@@ -100,13 +117,18 @@ export function SkillCreationHome({
             <textarea
               rows={1}
               value={input}
+              maxLength={CHAT_INPUT_MAX_LENGTH}
               name="skill-creation-home-message"
               aria-label="描述你的教学需求"
               autoComplete="off"
               placeholder="描述你的教学需求，或直接拖入教案、课例文档……"
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey) {
+                if (
+                  event.key === 'Enter' &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
                   event.preventDefault();
                   send();
                 }
@@ -149,6 +171,27 @@ export function SkillCreationHome({
             </span>
             <small>一个对话入口，系统自动匹配提炼路径</small>
           </div>
+
+          <div className="skill-home-examples" aria-label="试试这些教学示例">
+            <span className="skill-home-examples-label">试试示例：</span>
+            {HOME_EXAMPLE_PROMPTS.map((example) => (
+              <button
+                key={example.label}
+                type="button"
+                className="skill-home-example-chip"
+                disabled={busy}
+                title={example.prompt}
+                onClick={() => setInput(example.prompt)}
+              >
+                <Sparkles size={12} aria-hidden="true" />
+                <span>{example.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <p className="skill-home-disclaimer">
+            AI 生成内容仅供参考 · 输入仅用于教学辅助，手机号/身份证号/邮箱将自动脱敏保护
+          </p>
         </div>
 
         <section className="skill-home-ways" aria-label="更多触发方式">

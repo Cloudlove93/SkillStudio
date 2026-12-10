@@ -1414,6 +1414,30 @@
   }
 }
 
+@media (max-width: 767px) {
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-sidebar-section-label,
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-nav-button b,
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-nav-button em,
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-sidebar-create > button span,
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-sidebar-create > details,
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-sidebar-draft,
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-sidebar-skill,
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-sidebar-current-skill {
+    display: revert;
+  }
+
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-nav-button,
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-sidebar-create > button {
+    justify-content: flex-start;
+    gap: 10px;
+    padding-inline: 10px;
+  }
+
+  .skill-workspace-root.is-mobile-nav-open .isk-sidebar .isk-sidebar-create {
+    display: flex;
+  }
+}
+
 @media (max-width: 820px) {
   .isk-portal-page {
     padding: 24px 20px 48px;

@@ -10,7 +10,6 @@ import { useAuthStore } from './stores/auth'
 
 const AdminPage = lazy(() => import('./pages/AdminPage'))
 const LoginPage = lazy(() => import('./pages/LoginPage'))
-const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'))
 const SkillFirstWorkspace = lazy(() => import('./pages/SkillFirstWorkspace'))
 const WorkflowDemo = lazy(() => import('./pages/WorkflowDemo'))
 
@@ -72,7 +71,7 @@ function AppRoutes() {
             <div className="text-[12px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
               {PRODUCT_WORKSPACE_NAME}
             </div>
-            <div className="mt-1 text-base font-semibold text-foreground">Loading your workspace...</div>
+            <div className="mt-1 text-base font-semibold text-foreground">正在加载工作区…</div>
           </div>
         </div>
       </div>
@@ -84,10 +83,10 @@ function AppRoutes() {
       <Routes>
         <Route path="/login" element={isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />} />
         <Route path="/" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
-        <Route path="/agents" element={<RequireAuth><AgentWorkspacePage /></RequireAuth>} />
+        <Route path="/agents" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
         <Route path="/skills" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
         <Route path="/legacy" element={<Navigate to="/" replace />} />
-        <Route path="/workflow" element={<WorkflowDemo />} />
+        <Route path="/workflow" element={<RequireAuth><WorkflowDemo /></RequireAuth>} />
         <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

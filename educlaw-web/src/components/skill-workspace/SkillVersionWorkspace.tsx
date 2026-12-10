@@ -411,13 +411,21 @@ export function SkillVersionWorkspace(props: Props) {
         />
       )}
       {pending && (
-        <div className="skill-version-confirm" role="dialog" aria-modal="true">
+        <div
+          className="skill-version-confirm"
+          role="dialog"
+          aria-modal="true"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !mutating) setPending(null);
+          }}
+        >
           <div>
             <History size={20} />
             <h3>{actionTitle(pending)}</h3>
             <p>{actionDescription(pending)}</p>
             <footer>
               <button
+                type="button"
                 className="skill-secondary-button"
                 onClick={() => setPending(null)}
                 disabled={mutating}
@@ -425,7 +433,12 @@ export function SkillVersionWorkspace(props: Props) {
                 取消
               </button>
               <button
-                className="skill-primary-button"
+                type="button"
+                className={
+                  pending.kind === 'discard'
+                    ? 'is-destructive'
+                    : 'skill-primary-button'
+                }
                 onClick={() => void mutate()}
                 disabled={mutating}
               >

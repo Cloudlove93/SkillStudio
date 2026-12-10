@@ -1,19 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import express from 'express';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import type { WorkflowDefinition, WorkflowNode } from '@educlaw/shared';
 
 const mocks = vi.hoisted(() => ({
-  query: vi.fn(),
+  query: vi.fn(), getSkillVersionDetail: vi.fn(), getPackage: vi.fn(), deletePackage: vi.fn(),
   getVersion: vi.fn(),
   generateText: vi.fn(),
 }));
 vi.mock('./db.js', () => ({ query: mocks.query, withTransaction: vi.fn() }));
 vi.mock('./package-service.js', () => ({
   getVersion: mocks.getVersion,
-  getPackage: vi.fn(),
+  getPackage: mocks.getPackage, deletePackage: mocks.deletePackage,
   createPackageWithSnapshotTx: vi.fn(),
   createPackageVersionWithSnapshotTx: vi.fn(),
 }));
 vi.mock('./llm-service.js', () => ({ generateText: mocks.generateText }));
+vi.mock('./skill-version-service.js', () => ({ getSkillVersionDetail: mocks.getSkillVersionDetail, listSkillVersions: vi.fn() }));
+vi.mock('../middleware/auth.js', () => ({ requireAuth: (req: any, _res: unknown, next: () => void) => { req.userId = 'owner'; next(); } }));
+import router from '../routes/workflow.js';
 import { runWorkflow } from './workflow-service.js';
 
 const node = (
@@ -148,7 +154,7 @@ describe('workflow execution regression', () => {
         node('yes', 'llm', { promptTemplate: '真分支' }),
         node('no', 'llm', { promptTemplate: '假分支' }),
       );
-      definition.nodes.at(-1)!.params.outputTemplate = '{{ $input }}';
+      definition.nodes.at(-1)!.params.outputTemplate = '{{ $node.check.output.passed }}';
       definition.edges = [
         { id: 'a', from: 'start', to: 'check' },
         { id: 'b', from: 'check', to: 'yes', condition: 'true' },
@@ -159,6 +165,7 @@ describe('workflow execution regression', () => {
       useWorkflow(definition);
       const report = await runWorkflow('owner', 'pkg', request);
       expect(report.status).toBe('succeeded');
+      expect(report.output).toBe(String(operator === 'equals'));
       expect(mocks.generateText).toHaveBeenCalledTimes(1);
       expect(mocks.generateText.mock.calls[0][0].userPrompt).toBe(
         operator === 'equals' ? '真分支' : '假分支',
@@ -193,4 +200,59 @@ describe('workflow execution regression', () => {
     expect(mocks.getVersion).not.toHaveBeenCalled();
     expect(mocks.generateText).not.toHaveBeenCalled();
   });
+});
+
+it('executes a pinned external version only after checking its owner', async () => {
+  useWorkflow(workflow([node('s','skill',{packageId:'9',skillVersionId:'77',skillId:'8',inputTemplate:'任务'})]));
+  mocks.getSkillVersionDetail.mockResolvedValue({status:'active',skillId:'8',skill:{name:'外部',skillMd:'固定版本内容'}});
+  expect((await runWorkflow('owner','pkg',request)).status).toBe('succeeded');
+  expect(mocks.getSkillVersionDetail).toHaveBeenCalledWith({authUserId:'owner',packageId:'9',versionId:'77'});
+  expect(mocks.generateText.mock.calls[0][0].systemPrompt).toContain('固定版本内容');
+  mocks.getSkillVersionDetail.mockRejectedValue(new Error('denied'));
+  await expect(runWorkflow('other','pkg',request)).rejects.toMatchObject({validationErrors:[expect.objectContaining({nodeId:'s'})]});
+  expect(mocks.generateText).toHaveBeenCalledTimes(1);
+});
+
+it('retries a transient failure and caps retryCount at three', async () => {
+  useWorkflow(workflow([node('a','llm',{promptTemplate:'任务',retryCount:99})]));
+  mocks.generateText.mockRejectedValueOnce(new Error());
+  expect((await runWorkflow('owner','pkg',request)).status).toBe('succeeded');
+  expect(mocks.generateText).toHaveBeenCalledTimes(2);
+  mocks.generateText.mockClear().mockRejectedValue(new Error());
+  expect((await runWorkflow('owner','pkg',request)).status).toBe('failed');
+  expect(mocks.generateText).toHaveBeenCalledTimes(4);
+});
+
+it('continues independent work and skips a step requiring the failed output', async () => {
+  useWorkflow(workflow([node('a','llm',{promptTemplate:'任务',errorMode:'continue'}),
+    node('b','llm',{promptTemplate:'{{ $node.a.output.text }}'}),node('c','llm',{promptTemplate:'{{ $input }}'})]));
+  mocks.generateText.mockRejectedValueOnce(new Error());
+  const report = await runWorkflow('owner','pkg',request);
+  expect(report.status).toBe('failed');
+  expect(report.output).toBe('模型输出');
+  expect(report.traces.map(t=>t.status)).toEqual(['succeeded','failed','skipped','succeeded','succeeded']);
+});
+
+it('deletes only an owned workflow through DELETE /api/workflows/:packageId', async () => {
+  const app = express();
+  app.use('/api', router);
+  const server = app.listen(0,'127.0.0.1');
+  try {
+    await once(server,'listening');
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/workflows/4`;
+    mocks.getPackage.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({snapshot:{}}).mockResolvedValueOnce({snapshot:{workflow:workflow()}});
+    for (const status of [400,404,200]) expect((await fetch(url,{method:'DELETE'})).status).toBe(status);
+    expect(mocks.getPackage).toHaveBeenCalledWith('owner','4');
+    expect(mocks.deletePackage).toHaveBeenCalledExactlyOnceWith('owner','4');
+  } finally { server.close(); }
+});
+
+it('records cancellation and avoids further retries', async () => {
+  const controller = new AbortController();
+  useWorkflow(workflow([node('a','llm',{promptTemplate:'测试',retryCount:3,errorMode:'continue'})]));
+  mocks.generateText.mockImplementationOnce(async ({signal}) => { controller.abort(); signal.throwIfAborted(); });
+  const report = await runWorkflow('owner','pkg',request,controller.signal);
+  expect(report.error?.code).toBe('WORKFLOW_ABORTED');
+  expect(report.traces.map(t => t.status)).toEqual(['succeeded','failed','skipped']);
+  expect(mocks.generateText).toHaveBeenCalledTimes(1);
 });

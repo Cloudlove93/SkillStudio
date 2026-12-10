@@ -590,6 +590,7 @@ async function request<T>(
       body.error || `HTTP ${response.status}`,
       body.code,
       response.status,
+      body && typeof body === 'object' ? body : undefined,
     );
   }
   return response.json() as Promise<T>;
@@ -1311,19 +1312,21 @@ export const liteApi = {
       {},
       token,
     ),
-  createWorkflow: (token: string, definition: WorkflowDefinition) =>
-    request<AgentPackageDetail>(
+  deleteWorkflow: (token: string, packageId: string) => request<{ deleted: boolean }>(`/workflows/${packageId}`, { method: "DELETE" }, token),
+  listWorkflowRuns: (token: string, packageId: string) => request<Pick<WorkflowRunReport, "runId" | "status" | "startedAt">[]>(`/packages/${packageId}/workflow/runs`, {}, token),
+  createWorkflow: (token: string, definition: WorkflowDefinition, meta?: { name: string; description: string }) =>
+    request<AgentPackageDetail & { savedVersionId: string }>(
       '/workflows',
-      { method: 'POST', body: JSON.stringify({ definition }) },
+      { method: 'POST', body: JSON.stringify({ definition, ...meta }) },
       token,
     ),
   validateWorkflow: (
     token: string,
-    packageId: string,
+    packageId: string | null,
     definition: WorkflowDefinition,
   ) =>
     request<{ valid: true; definition: WorkflowDefinition }>(
-      `/packages/${packageId}/workflow/validate`,
+      packageId ? `/packages/${packageId}/workflow/validate` : "/workflows/validate",
       { method: 'POST', body: JSON.stringify({ definition }) },
       token,
     ),
@@ -1333,10 +1336,12 @@ export const liteApi = {
     payload: {
       expectedPackageVersionId: string;
       definition: WorkflowDefinition;
+      name?: string;
+      description?: string;
       note?: string;
     },
   ) =>
-    request<AgentPackageDetail>(
+    request<AgentPackageDetail & { savedVersionId: string }>(
       `/packages/${packageId}/workflow`,
       { method: 'PUT', body: JSON.stringify(payload) },
       token,
@@ -1350,10 +1355,11 @@ export const liteApi = {
       content: string;
       model?: string;
     },
+    signal?: AbortSignal,
   ) =>
     request<WorkflowRunReport>(
       `/packages/${packageId}/workflow/runs`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', signal, body: JSON.stringify(payload) },
       token,
     ),
   getWorkflowRun: (token: string, packageId: string, runId: string) =>

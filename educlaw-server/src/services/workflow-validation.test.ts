@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { validateWorkflowDefinition, type AgentPackageDetail, type WorkflowDefinition } from '@educlaw/shared';
-import { WorkflowServiceError, validateWorkflowForSnapshot } from './workflow-service.js';
+import { WorkflowServiceError, validateWorkflowForPackage, validateWorkflowForSnapshot } from './workflow-service.js';
 
 function definition(): WorkflowDefinition {
   return {
@@ -51,4 +51,18 @@ describe('workflow definition validation', () => {
     expect(() => validateWorkflowForSnapshot(workflow, snapshot, { requireSkillBindings: true }))
       .toThrow(WorkflowServiceError);
   });
+});
+
+it('rejects an unavailable pinned version even when a legacy directory matches', async () => {
+  const module = await import('./skill-version-service.js');
+  const lookup = vi.spyOn(module, 'getSkillVersionDetail').mockRejectedValue(new Error('missing'));
+  try {
+    const graph = definition();
+    graph.nodes[1] = { ...graph.nodes[1], type: 'skill', params: { skillVersionId:'4',packageId:'2',skillDirName:'x' } };
+    graph.edges = [graph.edges[0], {id:'b',from:'check',to:'end'}];
+    await expect(validateWorkflowForPackage('owner', graph, { name:'',description:'',agentMd:'',rubricMd:'',versionLabel:'',skills:[
+      {id:'legacy',dirName:'x',name:'X',description:'',skillMd:'old'}
+    ] }, true)).rejects.toMatchObject({code:'WORKFLOW_SKILL_UNAVAILABLE'});
+    expect(lookup).toHaveBeenCalledWith({authUserId:'owner',packageId:'2',versionId:'4'});
+  } finally { lookup.mockRestore(); }
 });

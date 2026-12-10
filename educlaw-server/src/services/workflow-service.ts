@@ -3,6 +3,8 @@ import {
   validateWorkflowDefinition,
   type AgentPackageDetail,
   type WorkflowDefinition,
+  type PackageSkill,
+  type WorkflowSkillNodeParams,
   type WorkflowNode,
   type WorkflowNodeTrace,
   type WorkflowRunReport,
@@ -14,6 +16,7 @@ import {
   getPackage,
   getVersion,
 } from './package-service.js';
+import { getSkillVersionDetail, listSkillVersions } from './skill-version-service.js';
 import { generateText } from './llm-service.js';
 
 const MAX_CAPTURED_TEXT = 32 * 1024;
@@ -50,10 +53,13 @@ function renderTemplate(template: unknown, input: string, results: Map<string, u
   if (typeof template !== 'string') {
     throw new WorkflowServiceError('节点模板必须是文本。', 'WORKFLOW_INVALID');
   }
-  return template.replace(/{{\s*\$(input|node\.([A-Za-z0-9_-]+)\.output(?:\.text)?)\s*}}/g, (_all, value: string, nodeId?: string) => {
+  return template.replace(/{{\s*\$(input|node\.([A-Za-z0-9_-]+)\.output(?:\.(text|passed))?)\s*}}/g, (_all, value: string, nodeId?: string, field?: string) => {
     if (value === 'input') return input;
     const output = nodeId ? results.get(nodeId) : undefined;
-    const text = output && typeof output === 'object' && 'text' in output
+    if (field === 'passed' && output && typeof output === 'object' && 'passed' in output && typeof output.passed === 'boolean') {
+      return String(output.passed);
+    }
+    const text = field !== 'passed' && output && typeof output === 'object' && 'text' in output
       ? (output as { text?: unknown }).text
       : undefined;
     if (typeof text !== 'string') {
@@ -97,24 +103,19 @@ export function validateWorkflowForSnapshot(
 ) {
   const parsed = asDefinition(definition);
   const errors = [];
-  const skills = new Set(snapshot.skills.map(skill => skill.id));
   for (const node of parsed.nodes) {
     if (node.type !== 'skill') continue;
-    const skillId = typeof node.params.skillId === 'string'
-      ? node.params.skillId.trim()
-      : '';
-    // A workflow can be saved as a draft before a Skill is chosen.  A non-empty
-    // reference must always be valid; an empty reference only blocks execution.
-    if (!skillId && !options.requireSkillBindings) continue;
-    if (!skillId || !skills.has(skillId)) {
-      errors.push({
+    const { skillVersionId, packageId, skillId, skillDirName } = node.params;
+    if (skillVersionId || packageId || (skillId && !skillDirName && !snapshot.skills.some(s => s.id === skillId))) continue;
+    if (snapshot.skills.some(s => (skillId && s.id === skillId) || (skillDirName && s.dirName === skillDirName))) continue;
+    if (!skillId && !skillDirName && !options.requireSkillBindings) continue;
+    errors.push({
         code: 'WORKFLOW_SKILL_UNAVAILABLE',
         nodeId: node.id,
         message: !skillId
           ? '请先为这个 Skill 节点选择一个 Skill，再试跑工作流。'
           : 'Skill 节点引用的 Skill 不在当前 Agent 版本中。',
       });
-    }
   }
   if (errors.length) {
     const error = new WorkflowServiceError('工作流引用了不可用的 Skill。', 'WORKFLOW_SKILL_UNAVAILABLE');
@@ -124,22 +125,62 @@ export function validateWorkflowForSnapshot(
   return parsed;
 }
 
+// Resolve external references before inserting a run or invoking a model.
+export async function validateWorkflowForPackage(userId: string, definition: unknown, snapshot: AgentPackageDetail['snapshot'], requireSkillBindings = false) {
+  const parsed = validateWorkflowForSnapshot(definition, snapshot, { requireSkillBindings });
+  const bindings = new Map<string, PackageSkill>();
+  for (const node of parsed.nodes.filter(n => n.type === 'skill')) {
+    const { packageId, skillVersionId, skillId, skillDirName } = node.params as WorkflowSkillNodeParams;
+    if (!skillVersionId && !packageId && (!skillId || skillDirName || snapshot.skills.some(s => s.id === skillId))) continue;
+    try {
+      let ownerPackage = packageId;
+      if (!ownerPackage) {
+        const table = skillVersionId ? 'agent_skill_versions' : 'agent_package_skills';
+        const result = await query<{ package_id: string }>(
+          `select s.package_id from ${table} s join agent_packages p on p.id=s.package_id where s.id=$1 and p.user_id=$2`,
+          [skillVersionId || skillId, userId]);
+        ownerPackage = result.rows[0]?.package_id;
+      }
+      if (!ownerPackage) throw new Error();
+      let versionId = skillVersionId;
+      if (!versionId && skillId) {
+        versionId = (await listSkillVersions({ authUserId: userId, packageId: ownerPackage, skillId, limit: 1 })).currentVersionId || undefined;
+      }
+      if (!versionId) throw new Error();
+      const version = await getSkillVersionDetail({ authUserId: userId, packageId: String(ownerPackage), versionId });
+      if (version.status !== 'active' || (skillId && version.skillId !== skillId)) throw new Error();
+      bindings.set(node.id, version.skill);
+    } catch {
+      const error = new WorkflowServiceError('绑定的 Skill 版本不可用。', 'WORKFLOW_SKILL_UNAVAILABLE');
+      throw Object.assign(error, { validationErrors: [{ code: error.code, message: error.message, nodeId: node.id }] });
+    }
+  }
+  return { definition: parsed, bindings };
+}
+
+type Metadata = { name?: string; description?: string };
+function metadata(input: Metadata) {
+  if (input.name !== undefined && (typeof input.name !== 'string' || !input.name.trim())) throw new WorkflowServiceError('工作流名称不能为空。','WORKFLOW_INVALID');
+  if (input.description !== undefined && typeof input.description !== 'string') throw new WorkflowServiceError('描述必须是文本。','WORKFLOW_INVALID');
+  return { ...(input.name !== undefined && { name: input.name.trim() }), ...(input.description !== undefined && { description: input.description }) };
+}
+
 export async function saveWorkflow(
   userId: string,
   packageId: string,
-  input: { expectedPackageVersionId: string; definition: unknown; note?: string },
+  input: { expectedPackageVersionId: string; definition: unknown; note?: string } & Metadata,
 ) {
   const pkg = await getPackage(userId, packageId);
-  const definition = validateWorkflowForSnapshot(input.definition, pkg.snapshot);
-  await withTransaction(client => createPackageVersionWithSnapshotTx(client, {
+  const { definition } = await validateWorkflowForPackage(userId, input.definition, pkg.snapshot);
+  const saved = await withTransaction(client => createPackageVersionWithSnapshotTx(client, {
     userId,
     packageId,
     expectedPackageVersionId: input.expectedPackageVersionId,
     source: 'manual',
     note: input.note || '保存工作流',
-    snapshot: { ...pkg.snapshot, workflow: definition },
+    snapshot: { ...pkg.snapshot, name: pkg.name, description: pkg.description, ...metadata(input), workflow: definition },
   }));
-  return getPackage(userId, packageId);
+  return { ...await getPackage(userId, packageId), savedVersionId: String(saved.packageVersionId) };
 }
 
 /**
@@ -149,6 +190,7 @@ export async function saveWorkflow(
 export async function createWorkflow(
   userId: string,
   definition: unknown,
+  meta: Metadata = {},
 ) {
   const snapshot = {
     name: '未命名工作流',
@@ -157,20 +199,24 @@ export async function createWorkflow(
     agentMd: '按照工作流节点完成用户请求。',
     rubricMd: '',
     skills: [],
+    ...metadata(meta),
   } satisfies AgentPackageDetail['snapshot'];
-  const parsed = validateWorkflowForSnapshot(definition, snapshot);
+  const { definition: parsed } = await validateWorkflowForPackage(userId, definition, snapshot);
   const created = await withTransaction(client => createPackageWithSnapshotTx(
     client,
     userId,
     { ...snapshot, workflow: parsed },
     'manual',
   ));
-  return getPackage(userId, created.packageId);
+  return { ...await getPackage(userId, created.packageId), savedVersionId: String(created.packageVersionId) };
 }
 
 interface WorkflowExecutionContext {
   input: { content: string; model?: string };
   snapshot: AgentPackageDetail['snapshot'];
+  signal?: AbortSignal;
+  recordInput: (value: unknown) => void;
+  bindings: Map<string, PackageSkill>;
   results: Map<string, unknown>;
 }
 
@@ -178,6 +224,7 @@ async function executeLoopNode(node: WorkflowNode, context: WorkflowExecutionCon
   const { input, snapshot, results } = context;
   const iterations = Number(node.params.iterations);
   const instruction = renderTemplate(node.params.promptTemplate, input.content, results);
+  context.recordInput(instruction);
   let previous = '';
   for (let index = 0; index < iterations; index += 1) {
     previous = await generateText({
@@ -189,6 +236,7 @@ async function executeLoopNode(node: WorkflowNode, context: WorkflowExecutionCon
         previous ? `上一轮结果：${previous}` : '这是第一轮处理，请直接开始。',
         `当前为第 ${index + 1} / ${iterations} 轮，请输出可供下一轮继续使用的结果。`,
       ].join('\n\n'),
+      signal: context.signal,
       maxTokens: 2_000,
       hidePromptContentInLogs: true,
     });
@@ -206,9 +254,10 @@ async function executeWorkflowNode(node: WorkflowNode, context: WorkflowExecutio
   }
   const template = node.type === 'skill' ? node.params.inputTemplate : node.params.promptTemplate;
   const prompt = renderTemplate(template, input.content, results);
+  context.recordInput(prompt);
   let systemPrompt = snapshot.agentMd;
   if (node.type === 'skill') {
-    const skill = snapshot.skills.find(item => item.id === node.params.skillId);
+    const skill = context.bindings.get(node.id) || snapshot.skills.find(item => item.id === node.params.skillId || (node.params.skillDirName && item.dirName === node.params.skillDirName));
     if (!skill) {
       throw new WorkflowServiceError('试跑时找不到固定版本的 Skill。', 'WORKFLOW_SKILL_UNAVAILABLE');
     }
@@ -219,6 +268,7 @@ async function executeWorkflowNode(node: WorkflowNode, context: WorkflowExecutio
       model: typeof node.params.model === 'string' ? node.params.model : input.model,
       systemPrompt,
       userPrompt: prompt,
+      signal: context.signal,
       maxTokens: 2_000,
       hidePromptContentInLogs: true,
     }),
@@ -229,6 +279,7 @@ export async function runWorkflow(
   userId: string,
   packageId: string,
   input: { packageVersionId: string; requestId: string; content: string; model?: string },
+  signal?: AbortSignal,
 ): Promise<WorkflowRunReport> {
   if (!input.requestId.trim() || !input.content.trim()) {
     throw new WorkflowServiceError('requestId 和输入内容不能为空。', 'WORKFLOW_INVALID');
@@ -248,9 +299,7 @@ export async function runWorkflow(
   if (!version.snapshot.workflow) {
     throw new WorkflowServiceError('该 Agent 版本尚未配置工作流。', 'WORKFLOW_NOT_CONFIGURED');
   }
-  const definition = validateWorkflowForSnapshot(version.snapshot.workflow, version.snapshot, {
-    requireSkillBindings: true,
-  });
+  const { definition, bindings } = await validateWorkflowForPackage(userId, version.snapshot.workflow, version.snapshot, true);
   const now = new Date().toISOString();
   const report: WorkflowRunReport = {
     runId: randomUUID(),
@@ -259,7 +308,7 @@ export async function runWorkflow(
     requestId: input.requestId,
     status: 'running',
     input: input.content,
-    traces: definition.nodes.map(node => traceFor(node.id, 'queued')),
+    traces: definition.nodes.map(node => ({ ...traceFor(node.id, 'queued'), name: node.name, type: node.type })),
     startedAt: now,
   };
   const inserted = await query<{ id: number }>(
@@ -268,6 +317,7 @@ export async function runWorkflow(
     [sessionId, packageId, String(version.id), input.model || null, JSON.stringify(report), now],
   );
   const runRowId = inserted.rows[0]!.id;
+  const unavailable = new Set<string>();
   const nodeResults = new Map<string, unknown>();
   const trace = (nodeId: string) => report.traces.find(item => item.nodeId === nodeId)!;
   try {
@@ -276,13 +326,50 @@ export async function runWorkflow(
       const currentTrace = trace(current.id);
       currentTrace.status = 'running';
       currentTrace.startedAt = new Date().toISOString();
-      const output = await executeWorkflowNode(current, {
-        input, snapshot: version.snapshot, results: nodeResults,
-      });
-      nodeResults.set(current.id, output);
-      currentTrace.input = current.type === 'start' ? undefined : clip(current.params);
-      currentTrace.output = clip(output);
-      currentTrace.status = 'succeeded';
+      // Move visited nodes to execution order, keeping untaken branches at the end.
+      const index = report.traces.findIndex(t => t.status === 'queued');
+      if (index >= 0 && index < report.traces.indexOf(currentTrace)) {
+        report.traces.splice(report.traces.indexOf(currentTrace), 1);
+        report.traces.splice(index, 0, currentTrace);
+      }
+      currentTrace.input = current.type === 'start' ? clip(input.content) : clip(current.params);
+      const templates = current.type === 'condition' ? [current.params.left, current.params.right] :
+        [current.params.promptTemplate, current.params.inputTemplate, current.params.outputTemplate];
+      const blocked = templates.some(t => typeof t === 'string' && [...t.matchAll(/{{\s*\$node\.([A-Za-z0-9_-]+)\.output(?:\.(?:text|passed))?\s*}}/g)].some(m => unavailable.has(m[1])));
+      if (blocked) {
+        unavailable.add(current.id);
+        currentTrace.status = 'skipped';
+        currentTrace.endedAt = currentTrace.startedAt;
+        currentTrace.durationMs = 0;
+        // An unavailable predicate cannot choose either branch.
+        if (current.type === 'end' || current.type === 'condition') break;
+        const next = definition.edges.find(e => e.from === current.id)!;
+        current = definition.nodes.find(n => n.id === next.to)!;
+        continue;
+      }
+      const configurable = ['llm', 'skill', 'loop'].includes(current.type);
+      const retries = configurable ? Math.min(3, Math.max(0, Math.trunc(Number(current.params.retryCount) || 0))) : 0;
+      let output: unknown;
+      for (let attempt = 0; ; attempt++) {
+        if (signal?.aborted) throw new WorkflowServiceError('试跑已停止或超时。', 'WORKFLOW_ABORTED');
+        try {
+          output = await executeWorkflowNode(current, { input, snapshot: version.snapshot, results: nodeResults, bindings, signal, recordInput: value => { currentTrace.input = clip(value); } });
+          nodeResults.set(current.id, output);
+          currentTrace.output = clip(output);
+          currentTrace.status = 'succeeded';
+          break;
+        } catch (caught) {
+          if (signal?.aborted) throw new WorkflowServiceError('试跑已停止或超时。', 'WORKFLOW_ABORTED');
+          if (attempt < retries && !(caught instanceof WorkflowServiceError)) continue;
+          if (!configurable || current.params.errorMode !== 'continue') throw caught;
+          const error = caught instanceof WorkflowServiceError ? caught : new WorkflowServiceError('节点执行失败。', 'WORKFLOW_RUN_FAILED');
+          unavailable.add(current.id);
+          currentTrace.status = 'failed';
+          currentTrace.error = { code: error.code, message: error.message, retryable: !(caught instanceof WorkflowServiceError) };
+          report.error ??= { code: error.code, message: error.message };
+          break;
+        }
+      }
       currentTrace.endedAt = new Date().toISOString();
       currentTrace.durationMs = Date.parse(currentTrace.endedAt) - Date.parse(currentTrace.startedAt!);
       if (current.type === 'end') {
@@ -295,7 +382,7 @@ export async function runWorkflow(
       if (!next) throw new WorkflowServiceError('工作流找不到下一节点。', 'WORKFLOW_INVALID');
       current = definition.nodes.find(node => node.id === next.to)!;
     }
-    report.status = 'succeeded';
+    report.status = report.error ? 'failed' : 'succeeded';
     for (const item of report.traces) if (item.status === 'queued') item.status = 'skipped';
   } catch (caught) {
     const error = caught instanceof WorkflowServiceError
@@ -305,6 +392,7 @@ export async function runWorkflow(
     if (active) {
       active.status = 'failed';
       active.endedAt = new Date().toISOString();
+      active.durationMs = Date.parse(active.endedAt) - Date.parse(active.startedAt!);
       active.error = { code: error.code, message: error.message, retryable: error.code === 'WORKFLOW_RUN_FAILED' };
     }
     for (const item of report.traces) if (item.status === 'queued') item.status = 'skipped';
@@ -332,4 +420,12 @@ export async function getWorkflowRun(userId: string, packageId: string, runId: s
   const report = dbReport(result.rows[0]?.report_json);
   if (!report) throw new WorkflowServiceError('找不到工作流运行记录。', 'WORKFLOW_RUN_NOT_FOUND', 404);
   return report;
+}
+
+export async function listWorkflowRuns(userId: string, packageId: string) {
+  const result = await query<{ runId: string; status: WorkflowRunReport['status']; startedAt: string }>(
+    `select r.report_json->>'runId' as "runId", r.report_json->>'status' as status, r.report_json->>'startedAt' as "startedAt"
+       from arena_runs r join agent_packages p on p.id=r.package_id
+       where p.id=$1 and p.user_id=$2 and r.target_kind='workflow' order by r.id desc limit 20`, [packageId, userId]);
+  return result.rows;
 }
