@@ -157,7 +157,7 @@
   width: min(820px, 100%);
   flex-direction: column;
   align-items: center;
-  gap: 32px;
+  gap: 24px;
 }
 
 .skill-creation-home h1 {
@@ -314,6 +314,64 @@
   align-items: center;
   gap: 12px;
   padding: 12px 4px 0;
+}
+
+.skill-home-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px 0;
+}
+
+.skill-home-examples-label {
+  color: #777a86;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.skill-home-example-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border: 1px solid #e4e2f8;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  color: #3f3d56;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.skill-home-example-chip svg {
+  color: #584cff;
+  flex-shrink: 0;
+}
+
+.skill-home-example-chip:hover:not(:disabled) {
+  border-color: #584cff;
+  background: #f5f4ff;
+  color: #3b2fd6;
+  box-shadow: 0 2px 8px rgba(88, 76, 255, 0.12);
+}
+
+.skill-home-example-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.skill-home-disclaimer {
+  margin: 10px 4px 0;
+  color: #777a86;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
 }
 
 .skill-home-mode-chip {

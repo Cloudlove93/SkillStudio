@@ -8,6 +8,7 @@ import {
   MessageCircle,
   PencilLine,
   Plus,
+  Sparkles,
   Video,
   X,
 } from 'lucide-react';
@@ -25,9 +26,18 @@ type SkillCreationHomeProps = {
 };
 
 const HOME_EXAMPLE_PROMPTS = [
-  '帮我把初二物理“浮力”探究课沉淀为可复用的教学设计助手',
-  '把语文作文批改经验做成能按评分细则给修改建议的评阅 Skill',
-  '根据我的小学数学分层作业要求，生成自动出题与讲评助手',
+  {
+    label: '初二物理“浮力”探究课助手',
+    prompt: '帮我把初二物理“浮力”探究课沉淀为可复用的教学设计助手',
+  },
+  {
+    label: '语文作文按细则批改 Skill',
+    prompt: '把语文作文批改经验做成能按评分细则给修改建议的评阅 Skill',
+  },
+  {
+    label: '小学数学分层作业出题助手',
+    prompt: '根据我的小学数学分层作业要求，生成自动出题与讲评助手',
+  },
 ];
 
 export function SkillCreationHome({
@@ -162,22 +172,25 @@ export function SkillCreationHome({
             <small>一个对话入口，系统自动匹配提炼路径</small>
           </div>
 
-          <div className="skill-starter-chips" aria-label="试试这些教学示例">
+          <div className="skill-home-examples" aria-label="试试这些教学示例">
+            <span className="skill-home-examples-label">试试示例：</span>
             {HOME_EXAMPLE_PROMPTS.map((example) => (
               <button
-                key={example}
+                key={example.label}
                 type="button"
-                className="skill-starter-chip"
+                className="skill-home-example-chip"
                 disabled={busy}
-                onClick={() => setInput(example)}
+                title={example.prompt}
+                onClick={() => setInput(example.prompt)}
               >
-                {example}
+                <Sparkles size={12} aria-hidden="true" />
+                <span>{example.label}</span>
               </button>
             ))}
           </div>
 
-          <p className="skill-composer-disclaimer">
-            AI 生成内容仅供参考；输入仅用于教学 Skill 创建与对话辅助，手机号/身份证号/邮箱将自动脱敏保护。
+          <p className="skill-home-disclaimer">
+            AI 生成内容仅供参考 · 输入仅用于教学辅助，手机号/身份证号/邮箱将自动脱敏保护
           </p>
         </div>
 

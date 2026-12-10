@@ -1,7 +1,67 @@
+.agent-workspace-shell {
+  --workspace-canvas: #f6f6fb;
+  --workspace-surface: #ffffff;
+  --workspace-ink: #1b1b23;
+  --workspace-muted: #5f6368;
+  --workspace-primary: #584cff;
+  --workspace-focus: #584cff;
+  --workspace-evidence: #28766f;
+  --workspace-warning: #b7652e;
+  --workspace-danger: #c24141;
+  --workspace-border: #e6e6f2;
+  background: var(--workspace-canvas);
+  color: var(--workspace-ink);
+}
+
+.dark .agent-workspace-shell {
+  --workspace-canvas: #11142a;
+  --workspace-surface: #181c36;
+  --workspace-ink: #eef0fb;
+  --workspace-muted: #a6acc9;
+  --workspace-primary: #8b82ff;
+  --workspace-focus: #a69eff;
+  --workspace-evidence: #67bdb4;
+  --workspace-warning: #e2a070;
+  --workspace-danger: #f08181;
+  --workspace-border: #2a2f52;
+}
+
+.agent-page-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--workspace-border);
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(10px);
+}
+
+.dark .agent-page-topbar {
+  background: rgba(24, 28, 54, 0.88);
+}
+
+.agent-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  color: var(--workspace-ink);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.agent-back-link:hover {
+  background: color-mix(in srgb, var(--workspace-primary) 10%, transparent);
+  color: var(--workspace-primary);
+}
+
 .agent-workspace-panel {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  min-height: calc(100dvh - 60px);
+  grid-template-columns: 268px minmax(0, 1fr);
+  min-height: calc(100dvh - 58px);
   color: var(--workspace-ink);
   background: var(--workspace-canvas);
   font-size: 14px;
@@ -41,13 +101,14 @@
   outline-offset: 3px;
 }
 .agent-workspace-panel .agent-primary {
-  background: var(--workspace-primary);
-  color: var(--workspace-surface);
-  border-color: var(--workspace-primary);
+  background: linear-gradient(120deg, #584cff, #7d6dff);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 3px 10px rgba(88, 76, 255, 0.26);
 }
 .agent-workspace-panel .agent-primary:hover:enabled {
-  color: var(--workspace-surface);
-  filter: brightness(1.08);
+  color: #ffffff;
+  filter: brightness(1.06);
 }
 .agent-sidebar {
   background: var(--workspace-surface);
@@ -207,8 +268,9 @@
   margin: 0 auto;
   border: 1px solid var(--workspace-border);
   background: var(--workspace-surface);
-  border-radius: 12px;
-  padding: 24px;
+  border-radius: 16px;
+  padding: 28px;
+  box-shadow: 0 4px 20px rgba(88, 76, 255, 0.06);
 }
 .agent-editor fieldset {
   border: 0;
