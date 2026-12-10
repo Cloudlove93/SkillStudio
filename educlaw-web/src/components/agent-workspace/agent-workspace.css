@@ -58,6 +58,16 @@
   color: var(--workspace-primary);
 }
 
+.agent-workspace-embedded {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.agent-workspace-embedded .agent-workspace-panel {
+  min-height: 100%;
+}
+
 .agent-workspace-panel {
   display: grid;
   grid-template-columns: 268px minmax(0, 1fr);

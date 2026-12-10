@@ -30,7 +30,7 @@ import {
   type SkillMenuAction,
 } from './SkillWorkspaceSidebar';
 
-export type InnoSkillNavSection = 'home' | 'my-skills' | 'workflow-library' | 'create';
+export type InnoSkillNavSection = 'home' | 'agents' | 'my-skills' | 'workflow-library' | 'create';
 
 type Props = {
   sessions: GuidedCreationSession[];
@@ -146,7 +146,7 @@ export function InnoSkillSidebar(props: Props) {
         />
         {props.onAgents && (
           <NavButton
-            active={false}
+            active={props.activeSection === 'agents'}
             icon={<Bot />}
             label="我的 Agent"
             onClick={props.onAgents}
