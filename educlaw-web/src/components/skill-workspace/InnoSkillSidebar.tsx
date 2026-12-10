@@ -360,7 +360,11 @@ export function InnoSkillSidebar(props: Props) {
 
       <div className="skill-sidebar-footer">
         <details className="skill-user-menu">
-          <summary className="skill-user-row">
+          <summary
+            className="skill-user-row"
+            title="外观与账号设置"
+            aria-label="外观与账号设置"
+          >
             <div className="skill-user-avatar">
               {props.userName.slice(0, 1).toUpperCase()}
             </div>
@@ -392,6 +396,9 @@ export function InnoSkillSidebar(props: Props) {
             className="skill-session-dialog"
             role="dialog"
             aria-modal="true"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !busy) setDraftDialog(null);
+            }}
             onSubmit={async (event) => {
               event.preventDefault();
               if (busy) return;

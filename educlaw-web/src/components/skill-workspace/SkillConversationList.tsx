@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ArenaThread } from '@educlaw/shared';
-import { Loader2, MoreHorizontal, PencilLine, Plus, Trash2 } from 'lucide-react';
+import { Check, Loader2, MoreHorizontal, PencilLine, Plus, Trash2 } from 'lucide-react';
 import { getConversationSurface, getConversationTitle, getSurfaceLabel } from './skill-conversation-list';
 import { SkillContextMenu } from './SkillContextMenu';
 
@@ -34,6 +34,16 @@ export function SkillConversationList({
   const [menu, setMenu] = useState<{ thread: ArenaThread; x: number; y: number } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<ArenaThread | null>(null);
+
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPendingDelete(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingDelete]);
 
   const beginRename = (thread: ArenaThread) => {
     setMenu(null);
@@ -107,7 +117,7 @@ export function SkillConversationList({
                       </span>
                     ) : status === 'complete' ? (
                       <span className="skill-conversation-status-icon is-complete">
-                        <span aria-hidden="true" />
+                        <Check size={11} aria-hidden="true" />
                       </span>
                     ) : null}
                   </span>
@@ -146,9 +156,48 @@ export function SkillConversationList({
             const thread = menu.thread;
             setMenu(null);
             if (action === 'rename') beginRename(thread);
-            if (action === 'delete') void onDelete(thread);
+            if (action === 'delete') setPendingDelete(thread);
           }}
         />
+      ) : null}
+      {pendingDelete ? (
+        <div
+          className="skill-dialog-backdrop"
+          onClick={() => setPendingDelete(null)}
+        >
+          <div
+            className="skill-dialog-card"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-conversation-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="delete-conversation-title">删除这条对话？</h3>
+            <p>
+              删除“
+              {pendingDelete.title === 'New Arena Conversation'
+                ? '新建对话'
+                : pendingDelete.title}
+              ”后将无法恢复。
+            </p>
+            <div className="skill-dialog-actions">
+              <button type="button" onClick={() => setPendingDelete(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="is-destructive"
+                onClick={() => {
+                  const target = pendingDelete;
+                  setPendingDelete(null);
+                  void onDelete(target);
+                }}
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </section>
   );

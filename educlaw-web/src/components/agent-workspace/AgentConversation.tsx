@@ -102,7 +102,7 @@ export function AgentConversation({
 
   return (
     <div className="agent-conversation">
-      <details className="agent-bound-skills" open>
+      <details className="agent-bound-skills">
         <summary>
           本对话绑定 · {execution?.name ?? '历史 Skill 对话'} ·{' '}
           {execution?.skills.length ?? (anchor ? 1 : 0)} 个 Skills
@@ -120,7 +120,9 @@ export function AgentConversation({
               <summary>
                 {skill.name} · v{skill.versionNumber}
               </summary>
-              <p className="agent-muted">固定版本 ID：{skill.skillVersionId}</p>
+              <p className="agent-muted">
+                当前对话已锁定版本 v{skill.versionNumber}
+              </p>
               <pre className="agent-pinned-instructions">{skill.skillMd}</pre>
               {onOpenSkill ? (
                 <button
@@ -146,7 +148,7 @@ export function AgentConversation({
                 {anchor.skillName} · v{anchor.versionNumber}（历史固定版本）
               </summary>
               <p className="agent-muted">
-                固定版本 ID：{anchor.skillVersionId}
+                当前对话已锁定历史版本 v{anchor.versionNumber}
               </p>
               {version && (
                 <pre className="agent-pinned-instructions">

@@ -623,7 +623,7 @@ describe('resumable Skill run lifecycle', () => {
     await render();
     onCompleted.mockClear();
     await send('new-question');
-    expect(container.textContent).toContain('Failed to fetch');
+    expect(container.textContent).toContain('网络连接中断');
     expect(onCompleted).not.toHaveBeenCalled();
   });
   it('suppresses a synchronous double submission', async () => {

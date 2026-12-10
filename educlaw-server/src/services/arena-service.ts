@@ -44,6 +44,10 @@ import {
   PiRunCoordinator,
   type PiRunLease,
 } from "../harness/pi-run-coordinator.js";
+import {
+  buildSafetySystemPromptAddendum,
+  inspectUserInput,
+} from "./safety-guardrail.js";
 
 export type ArenaStreamSide = "baseline" | "enhanced";
 export type ArenaMode = "compare" | "agent" | "baseline";
@@ -797,6 +801,7 @@ export function buildEnhancedPrompt(
   return [
     "你是一个基于可复用 Markdown 智能体工作的增强助手。",
     "请严格遵循智能体中的设定，同时保持回答自然流畅。",
+    "如果用户的问题明显超出你的能力或设定范围，或缺少可靠依据，请如实说明限制，严禁编造事实、文献、政策文号或数据来源。",
     "",
     "[agent.md]",
     snapshot.agentMd,
@@ -984,6 +989,7 @@ function buildSkillArenaPrompt(snapshot: AgentPackageSnapshot) {
     "你是一个基于可复用 Markdown 技能工作的助手。",
     "请严格遵循下方技能（SKILL.md）中的设定进行回答，不要自行扩展技能未描述的内容。",
     "如果技能内容过于简短或缺少具体指令，请如实说明该技能当前无法支撑完整回复，而不是自行编造详细流程。",
+    "若问题缺少可靠依据或超出能力范围，请坦诚告知，严禁伪造文献、法规、数据或来源。",
     "",
     `[SKILL.md: ${skillName}]`,
     skillMd,
@@ -995,6 +1001,7 @@ function buildPiSkillArenaAgentInstructions(snapshot: AgentPackageSnapshot): str
     "你是一个基于可复用 Markdown 技能工作的助手。",
     "请严格遵循本轮固定 SkillVersion 中的 SKILL.md，不要自行扩展技能未描述的内容。",
     "如果技能内容不足以支撑完整回复，请明确说明限制，不要编造流程。",
+    "若问题缺少可靠依据或超出能力范围，请坦诚告知，严禁伪造文献、法规、数据或来源。",
     ...(snapshot.agentMd.trim() ? ["", "[agent.md]", snapshot.agentMd.trim()] : []),
   ].join("\n");
 }
@@ -1024,6 +1031,7 @@ const BASELINE_SYSTEM_PROMPT = [
   "你是一个有帮助的助手。",
   "除非用户明确要求使用其他语言，否则请用中文回答。",
   "回答要务实、清晰、简洁。",
+  "遇到超出能力范围或缺乏可靠依据的问题，请如实说明，不要编造事实或伪造引用来源。",
 ].join("\n");
 
 function positiveId(value: string | number, fieldName: string) {
@@ -2071,6 +2079,9 @@ export async function* streamMessage(
         ) {
           throw new Error("Pi Skill Run context is incomplete");
         }
+        const safetyAddendum = buildSafetySystemPromptAddendum(
+          inspectUserInput(promptContext.question.content),
+        );
         const harnessRequest: HarnessRunRequest = {
           runId: piHarnessRunId,
           selectedSkill: {
@@ -2078,9 +2089,10 @@ export async function* streamMessage(
             skillMd: skill.skillMd,
           },
           ...(agentExecution ? { additionalSkills: agentExecution.skills.slice(1).map(bound => ({ versionId: Number(bound.skillVersionId), skillMd: bound.skillMd })) } : {}),
-          agentInstructions: buildPiSkillArenaAgentInstructions(
-            runtime.enhancedSnapshot || runtime.packageSnapshot,
-          ),
+          agentInstructions:
+            buildPiSkillArenaAgentInstructions(
+              runtime.enhancedSnapshot || runtime.packageSnapshot,
+            ) + safetyAddendum,
           history: toPiHarnessHistory(promptContext),
           currentInput: promptContext.question.content,
           model: {
@@ -2124,9 +2136,14 @@ export async function* streamMessage(
         sideResponseModels[side] = result.responseModelId || result.requestedModelId;
         piSideCompleted = true;
       } else {
+        const safetyAddendum = buildSafetySystemPromptAddendum(
+          inspectUserInput(userPrompt),
+        );
         for await (const part of streamTextParts({
           model: sideModel,
-          systemPrompt,
+          systemPrompt: safetyAddendum
+            ? `${systemPrompt}${safetyAddendum}`
+            : systemPrompt,
           userPrompt,
           temperature: 0.3,
           thinkingMode:

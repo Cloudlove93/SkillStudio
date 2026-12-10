@@ -590,6 +590,7 @@ async function request<T>(
       body.error || `HTTP ${response.status}`,
       body.code,
       response.status,
+      body && typeof body === 'object' ? body : undefined,
     );
   }
   return response.json() as Promise<T>;

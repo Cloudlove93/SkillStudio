@@ -102,7 +102,7 @@
 }
 .agent-list button small {
   color: var(--workspace-evidence);
-  font-size: 11px;
+  font-size: 12px;
 }
 .agent-workspace-panel button[aria-current='true'] {
   border-color: var(--workspace-primary);
@@ -128,7 +128,7 @@
 }
 .agent-eyebrow {
   color: var(--workspace-evidence);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.14em;
   font-weight: 700;
   margin: 0 0 8px;
@@ -368,7 +368,7 @@
 }
 .agent-conversation-list small {
   color: var(--workspace-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .agent-conversation {
   display: flex;

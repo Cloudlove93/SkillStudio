@@ -1782,7 +1782,7 @@
 
 .skill-content-tree button { padding-left: 28px; cursor: pointer; }
 .skill-content-tree button.is-selected { background: color-mix(in srgb, var(--workspace-primary) 12%, transparent); color: var(--workspace-primary); font-weight: 600; }
-.skill-content-tree small { display: block; margin: 14px 8px 0; color: var(--workspace-muted); font-size: 11px; line-height: 1.55; }
+.skill-content-tree small { display: block; margin: 14px 8px 0; color: var(--workspace-muted); font-size: 12px; line-height: 1.55; }
 
 .skill-content-main {
   display: grid;
@@ -1858,4 +1858,194 @@
   .skill-reasoning-chevron {
     transition: none !important;
   }
+}
+
+/* Safety, trust, error recovery, and conversation controls */
+.skill-boundary-hint {
+  max-width: 520px;
+  margin-top: 8px;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.skill-starter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 620px;
+  margin-top: 14px;
+}
+
+.skill-starter-chip {
+  padding: 8px 12px;
+  border: 1px solid var(--workspace-border);
+  border-radius: var(--workspace-radius-md, 8px);
+  background: var(--workspace-surface);
+  color: var(--workspace-ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.skill-starter-chip:hover {
+  border-color: var(--workspace-primary);
+  background: color-mix(in srgb, var(--workspace-primary) 6%, var(--workspace-surface));
+}
+
+.skill-user-message-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.skill-message-edit-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--workspace-radius-sm, 6px);
+  background: transparent;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.skill-message-edit-button:hover {
+  background: color-mix(in srgb, var(--workspace-ink) 6%, transparent);
+  color: var(--workspace-ink);
+}
+
+.skill-risk-banner,
+.skill-input-safety-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--workspace-radius-md, 8px);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.skill-input-safety-hint {
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.skill-risk-banner.is-high,
+.skill-input-safety-hint.is-high {
+  border: 1px solid color-mix(in srgb, var(--workspace-danger, #c24141) 50%, transparent);
+  border-left: 4px solid var(--workspace-danger, #c24141);
+  background: color-mix(in srgb, var(--workspace-danger, #c24141) 12%, var(--workspace-surface));
+  color: var(--workspace-danger, #c24141);
+  font-weight: 600;
+}
+
+.skill-risk-banner.is-medium,
+.skill-input-safety-hint.is-medium,
+.skill-input-safety-hint.is-pii {
+  border: 1px solid color-mix(in srgb, var(--workspace-warning, #b7652e) 40%, transparent);
+  border-left: 3px solid var(--workspace-warning, #b7652e);
+  background: color-mix(in srgb, var(--workspace-warning, #b7652e) 10%, var(--workspace-surface));
+  color: var(--workspace-warning, #b7652e);
+}
+
+.skill-risk-banner.is-low,
+.skill-input-safety-hint.is-low {
+  border: 1px solid color-mix(in srgb, var(--workspace-primary, #4658c9) 30%, transparent);
+  background: color-mix(in srgb, var(--workspace-primary, #4658c9) 6%, var(--workspace-surface));
+  color: var(--workspace-muted);
+}
+
+.skill-run-blocked {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--workspace-warning, #b7652e) 45%, transparent);
+  border-radius: var(--workspace-radius-md, 8px);
+  background: color-mix(in srgb, var(--workspace-warning, #b7652e) 10%, var(--workspace-surface));
+  color: var(--workspace-ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.skill-run-blocked-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--workspace-warning, #b7652e);
+}
+
+.skill-run-blocked p {
+  margin: 0;
+}
+
+.skill-run-blocked-suggestion {
+  color: var(--workspace-muted);
+  font-size: 12px;
+}
+
+.skill-run-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.skill-run-retry-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border: 1px solid currentColor;
+  border-radius: var(--workspace-radius-sm, 6px);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skill-composer-helper-left,
+.skill-composer-helper-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.skill-clear-chat-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--workspace-border);
+  border-radius: var(--workspace-radius-sm, 6px);
+  background: transparent;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.skill-clear-chat-button:hover {
+  border-color: var(--workspace-danger, #c24141);
+  color: var(--workspace-danger, #c24141);
+}
+
+.skill-composer-char-count {
+  color: var(--workspace-warning, #b7652e);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-composer-disclaimer {
+  margin: 6px 2px 0;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
 }

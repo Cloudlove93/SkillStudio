@@ -17,6 +17,7 @@ import type {
   StructuredGuidedInput,
 } from '@educlaw/shared';
 import { toast } from 'sonner';
+import { Menu, X } from 'lucide-react';
 import { liteApi, type GuidedCreationSseEvent } from '../api/lite-api';
 import { agentsApi } from '../api/agents';
 import { useAuthStore } from '../stores/auth';
@@ -210,6 +211,15 @@ function SkillFirstWorkspaceContent() {
   const [workflowPackageId, setWorkflowPackageId] = useState<string | undefined>();
   const [importOpen, setImportOpen] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileNavOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileNavOpen]);
   const [workspaceState, dispatchWorkspace] = useReducer(
     skillWorkspaceReducer,
     initialUrlState.current.view,
@@ -1596,7 +1606,7 @@ function SkillFirstWorkspaceContent() {
 
   return (
     <div
-      className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${!workflowOpen && isCreationHome ? 'is-create-home' : ''}`}
+      className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${mobileNavOpen ? 'is-mobile-nav-open' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${!workflowOpen && isCreationHome ? 'is-create-home' : ''}`}
       style={
         {
           '--skill-context-current': inspectorState.open
@@ -1605,6 +1615,24 @@ function SkillFirstWorkspaceContent() {
         } as React.CSSProperties
       }
     >
+      <button
+        type="button"
+        className="skill-mobile-nav-toggle"
+        aria-label={mobileNavOpen ? '关闭导航菜单' : '打开导航菜单'}
+        aria-expanded={mobileNavOpen}
+        onClick={() => setMobileNavOpen((value) => !value)}
+      >
+        {mobileNavOpen ? (
+          <X size={18} aria-hidden="true" />
+        ) : (
+          <Menu size={18} aria-hidden="true" />
+        )}
+      </button>
+      <div
+        className="skill-mobile-nav-backdrop"
+        aria-hidden="true"
+        onClick={() => setMobileNavOpen(false)}
+      />
       <InnoSkillSidebar
         sessions={sessions}
         selectedSessionId={selectedSessionId}
@@ -1623,6 +1651,7 @@ function SkillFirstWorkspaceContent() {
         completedConversationIds={completedConversationIds}
         onToggle={() => setLeftCollapsed((value) => !value)}
         onNavigate={(section) => {
+          setMobileNavOpen(false);
           if (section === 'workflow-library') {
             closeInspector({ force: true });
             setWorkflowPackageId(undefined);
@@ -1635,23 +1664,35 @@ function SkillFirstWorkspaceContent() {
           openPortalView(section);
         }}
         onCreateMode={(mode) => {
+          setMobileNavOpen(false);
           setWorkflowOpen(false);
           newSkill(mode);
         }}
         onSelectDraft={(item) => {
+          setMobileNavOpen(false);
           setWorkflowOpen(false);
           void openSession(item);
         }}
         onRenameDraft={renameSession}
         onDeleteDraft={deleteSession}
         onSelectSkill={(skill) => {
+          setMobileNavOpen(false);
           setWorkflowOpen(false);
           openRepositorySkill(skill);
         }}
         onSkillAction={handleSkillMenuAction}
-        onAgents={() => navigate('/agents')}
-        onConversationSelect={handleConversationSelect}
-        onNewConversation={handleNewConversation}
+        onAgents={() => {
+          setMobileNavOpen(false);
+          navigate('/agents');
+        }}
+        onConversationSelect={(id) => {
+          setMobileNavOpen(false);
+          handleConversationSelect(id);
+        }}
+        onNewConversation={() => {
+          setMobileNavOpen(false);
+          handleNewConversation();
+        }}
         onConversationRename={renameConversation}
         onConversationDelete={deleteConversation}
         onAdmin={() => navigate('/admin')}

@@ -72,7 +72,7 @@ function AppRoutes() {
             <div className="text-[12px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
               {PRODUCT_WORKSPACE_NAME}
             </div>
-            <div className="mt-1 text-base font-semibold text-foreground">Loading your workspace...</div>
+            <div className="mt-1 text-base font-semibold text-foreground">正在加载工作区…</div>
           </div>
         </div>
       </div>

@@ -713,7 +713,7 @@ function AgentWorkspaceSession({
           新建 Agent
         </button>
       </aside>
-      <main className="agent-main" aria-label="Agent 工作区">
+      <section className="agent-main" aria-label="Agent 工作区">
         <header className="agent-header">
           <div>
             <p className="agent-eyebrow">AGENT 工作区</p>
@@ -923,6 +923,18 @@ function AgentWorkspaceSession({
                   </p>
                   <div className="agent-actions">
                     <button
+                      type="button"
+                      disabled={saving || starting}
+                      onClick={() =>
+                        setDraft(agent ? draftFrom(agent) : emptyDraft())
+                      }
+                      title={
+                        agent ? '恢复为已保存的默认配置' : '清空表单恢复默认设置'
+                      }
+                    >
+                      恢复默认
+                    </button>
+                    <button
                       type="submit"
                       disabled={
                         saving ||
@@ -1019,14 +1031,21 @@ function AgentWorkspaceSession({
             )}
           </>
         ) : null}
-      </main>
+      </section>
       {discardTarget && (
-        <div className="agent-dialog-backdrop">
+        <div
+          className="agent-dialog-backdrop"
+          onClick={() => setDiscardTarget(null)}
+        >
           <section
             className="agent-discard-dialog"
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="agent-discard-title"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setDiscardTarget(null);
+            }}
           >
             <h2 id="agent-discard-title">放弃未保存的配置？</h2>
             <p>切换或重新加载后，当前编辑内容会丢失。</p>

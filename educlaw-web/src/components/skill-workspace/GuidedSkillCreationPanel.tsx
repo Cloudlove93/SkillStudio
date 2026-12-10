@@ -462,10 +462,15 @@ export function GuidedSkillCreationPanel(props: Props) {
               aria-label="共创建议与补充说明"
               name="guided-skill-message"
               autoComplete="off"
+              maxLength={8000}
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey) {
+                if (
+                  event.key === 'Enter' &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
                   event.preventDefault();
                   send();
                 }
@@ -590,14 +595,14 @@ function InlineError({
   onRetry: () => void;
 }) {
   return (
-    <div className="skill-inline-error">
+    <div className="skill-inline-error" role="alert">
       <div>
         <strong>刚才没有完成</strong>
         <span>{error.message}</span>
       </div>
       {error.retryable && (
-        <button onClick={onRetry}>
-          <RotateCcw size={14} />
+        <button type="button" onClick={onRetry}>
+          <RotateCcw size={14} aria-hidden="true" />
           重试
         </button>
       )}
