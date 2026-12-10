@@ -89,10 +89,6 @@ export default function LoginPage() {
         setError(copy.passwordMismatch);
         return;
       }
-      if (!inviteCode.trim()) {
-        setError(copy.inviteCodeRequired);
-        return;
-      }
     }
 
     setLoading(true);
@@ -339,13 +335,13 @@ export default function LoginPage() {
                       htmlFor="auth-invite-code"
                       className="text-sm font-medium text-foreground"
                     >
-                      {copy.inviteCode}
+                      {copy.inviteCode}（选填）
                     </label>
                     <div className="input-glow rounded-[12px] border border-border bg-card p-1">
                       <Input
                         id="auth-invite-code"
                         name="inviteCode"
-                        placeholder={copy.inviteCode}
+                        placeholder={`${copy.inviteCode}（可选）`}
                         value={inviteCode}
                         onChange={(e) => setInviteCode(e.target.value)}
                         autoComplete="off"
