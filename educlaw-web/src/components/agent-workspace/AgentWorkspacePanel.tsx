@@ -655,24 +655,30 @@ function AgentWorkspaceSession({
 
   const openSkill = onOpenSkill;
   return (
-    <div className="skill-workspace-root agent-workspace-panel">
+    <div className="agent-workspace-panel">
       <aside className="agent-sidebar" aria-label="我的 Agent">
-        <div className="agent-section-heading">
-          <h2>
-            <Bot size={20} />
-            我的 Agent
-          </h2>
+        <div className="agent-sidebar-top">
+          <div className="agent-section-heading">
+            <h2>
+              <span className="agent-brand-icon" aria-hidden="true">
+                <Bot size={16} />
+              </span>
+              我的 Agent
+            </h2>
+            <span className="agent-count-pill">{agents.length}</span>
+          </div>
+          <p className="agent-muted">把可复用的 Skill 组合成专属教学助手</p>
           <button
             type="button"
-            aria-label="创建 Agent"
+            className="agent-new-button"
             onClick={() => choose(null)}
             disabled={saving || starting}
           >
-            <Plus size={17} />
+            <Plus size={15} />
+            新建 Agent
           </button>
         </div>
-        <p className="agent-muted">把可复用的 Skill 组合成自己的教学 Agent。</p>
-        {listLoading && <p role="status">正在加载 Agent…</p>}
+        {listLoading && <p role="status" className="agent-empty-inline">正在加载 Agent…</p>}
         {listError && (
           <div role="alert" className="agent-error">
             {listError}
@@ -690,45 +696,39 @@ function AgentWorkspaceSession({
               disabled={saving || starting}
               onClick={() => choose(item.id)}
             >
-              <strong>{item.name}</strong>
+              <div className="agent-list-item-head">
+                <strong>{item.name}</strong>
+                <small>
+                  {item.skills.filter((s) => s.enabled).length} Skill
+                </small>
+              </div>
               <span>{item.description || '教学助手'}</span>
-              <small>
-                {item.skills.filter((s) => s.enabled).length} 个启用的 Skill
-              </small>
             </button>
           ))}
         </nav>
         {!listLoading && !listError && !agents.length && (
           <div className="agent-empty-inline">
-            创建第一个 Agent，绑定你已有的 Skill。
+            还没有 Agent，点击上方按钮创建并绑定你的 Skill。
           </div>
         )}
-        <button
-          type="button"
-          className="agent-new-button"
-          onClick={() => choose(null)}
-          disabled={saving || starting}
-        >
-          <Plus size={15} />
-          新建 Agent
-        </button>
       </aside>
       <section className="agent-main" aria-label="Agent 工作区">
         <header className="agent-header">
-          <div>
+          <div className="agent-header-title">
             <p className="agent-eyebrow">AGENT 工作区</p>
-            <h1>{agent?.name ?? (selectedId ? 'Agent 配置' : '创建 Agent')}</h1>
+            <h1>{agent?.name ?? (selectedId ? 'Agent 配置' : '创建新 Agent')}</h1>
             <p className="agent-muted">
-              配置你的助手，明确它可以使用的 Skill。
+              {agent?.description || '配置助手角色、模型与启用的 Skill 版本，保存后即可发起教学或测试对话。'}
             </p>
           </div>
           <div className="agent-actions">
             <button
               type="button"
+              className="agent-secondary-btn"
               disabled={!canStart}
               onClick={() => void start('test')}
             >
-              <FlaskConical size={16} />
+              <FlaskConical size={15} />
               新建测试对话
             </button>
             <button
@@ -737,7 +737,7 @@ function AgentWorkspaceSession({
               disabled={!canStart}
               onClick={() => void start('run')}
             >
-              <MessageSquare size={16} />
+              <MessageSquare size={15} />
               新建运行对话
             </button>
           </div>
