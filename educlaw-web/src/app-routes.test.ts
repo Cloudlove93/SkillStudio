@@ -8,11 +8,11 @@ const settingsSource = readFileSync(
   'utf8',
 );
 
-test('retired legacy and workflow screens are no longer reachable from the app', () => {
+test('legacy screens stay retired and the workflow editor requires authentication', () => {
   assert.doesNotMatch(appSource, /import Workspace from/);
   assert.doesNotMatch(appSource, /import AgentProfileWorkflow from/);
   assert.match(appSource, /path="\/legacy" element=\{<Navigate to="\/" replace \/>\}/);
-  assert.match(appSource, /path="\/workflow" element=\{<Navigate to="\/" replace \/>\}/);
+  assert.match(appSource, /path="\/workflow" element=\{<RequireAuth><WorkflowDemo \/><\/RequireAuth>\}/);
   assert.doesNotMatch(settingsSource, /to="\/workflow"/);
 });
 

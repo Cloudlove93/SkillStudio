@@ -102,6 +102,14 @@ export type WorkflowConditionOperator =
   | 'is_empty'
   | 'not_empty';
 
+export interface WorkflowSkillNodeParams extends Record<string, unknown> {
+  skillDirName?: string;
+  packageId?: string;
+  skillId?: string;
+  skillVersionId?: string;
+  inputTemplate?: string;
+}
+
 export interface WorkflowNode {
   id: string;
   type: WorkflowNodeType;
@@ -131,6 +139,8 @@ export interface WorkflowValidationError {
 }
 
 export interface WorkflowNodeTrace {
+  name?: string;
+  type?: WorkflowNodeType;
   nodeId: string;
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'skipped';
   startedAt?: string;
@@ -173,12 +183,25 @@ export function validateWorkflowDefinition(value: unknown): WorkflowValidationEr
   const nodeIds = new Set<string>();
   const edgeIds = new Set<string>();
   const allowedTypes = new Set<WorkflowNodeType>(['start', 'llm', 'skill', 'condition', 'loop', 'end']);
+  if (nodes.some(node => !node || typeof node !== 'object')) {
+    return [{ code: 'WORKFLOW_INVALID', message: '节点必须是对象。' }];
+  }
   for (const node of nodes) {
     if (!node || typeof node.id !== 'string' || !node.id.trim() || nodeIds.has(node.id)) {
       errors.push({ code: 'WORKFLOW_INVALID', message: '节点 ID 必须唯一且非空。', nodeId: node?.id });
     } else nodeIds.add(node.id);
     if (!allowedTypes.has(node?.type)) {
       errors.push({ code: 'WORKFLOW_INVALID', message: '节点类型不受支持。', nodeId: node?.id });
+    }
+    if (!node.params || typeof node.params !== 'object' || Array.isArray(node.params)) {
+      errors.push({ code: 'WORKFLOW_INVALID', message: '节点参数必须是对象。', nodeId: node.id });
+    } else if (node.type === 'skill') {
+      for (const key of ['skillDirName', 'packageId', 'skillId', 'skillVersionId']) {
+        if (node.params[key] !== undefined && typeof node.params[key] !== 'string') {
+          errors.push({ code: 'WORKFLOW_INVALID', message: 'Skill 绑定标识必须为文本。', nodeId: node.id });
+          break;
+        }
+      }
     }
     if (node?.type === 'loop') {
       const iterations = Number(node.params?.iterations);

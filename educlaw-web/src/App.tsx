@@ -86,7 +86,7 @@ function AppRoutes() {
         <Route path="/agents" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
         <Route path="/skills" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
         <Route path="/legacy" element={<Navigate to="/" replace />} />
-        <Route path="/workflow" element={<WorkflowDemo />} />
+        <Route path="/workflow" element={<RequireAuth><WorkflowDemo /></RequireAuth>} />
         <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
