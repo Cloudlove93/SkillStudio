@@ -15,6 +15,44 @@ import {
 } from './guided-creation-service.js';
 
 describe('guided creation conversation service', () => {
+  it('asks for a concrete goal instead of confirming a generic Agent request', () => {
+    const text = '我在上语文作文课，需要做个agent';
+    const turn = buildGuidedAssistantTurnV3({
+      current_draft: {}, completed_steps: [], current_step: null, user_message: text,
+      extraction: { operations: ['educational_goal', 'audience_context'].map(dimension => ({ dimension: dimension as 'educational_goal' | 'audience_context', content: text, source: 'user_explicit' as const, quote: text })), step_complete: false, acknowledgement: '已完成所有步骤' }, phrasing: null,
+    });
+    expect(turn.education_draft?.educational_goal).toBeUndefined();
+    expect(turn.content).toContain('具体帮助学生完成什么');
+    expect(turn.content).not.toContain('已完成所有步骤');
+    expect(turn.completed_steps).toEqual([]);
+  });
+
+  it('does not let a later missing dimension replace the current step confirmation', () => {
+    const turn = buildGuidedAssistantTurnV3({
+      current_draft: {
+        educational_goal: { content: '帮助学生构思', evidence: [{ source: 'user_explicit' }] },
+        audience_context: { content: '小学五年级', evidence: [{ source: 'user_explicit' }] },
+        input_evidence: { content: '课本要求和学生口述记录', evidence: [{ source: 'user_explicit' }] },
+      }, completed_steps: ['intent_context'], current_step: 'teacher_experience', user_message: '课本要求和学生口述记录',
+      extraction: { operations: [], step_complete: false, acknowledgement: '已生成完毕' }, phrasing: null,
+    });
+    expect(turn.current_step).toBe('teacher_experience');
+    expect(turn.content).toContain('课本要求和学生口述记录');
+    expect(turn.content).toContain('确实是你希望保留的经验吗');
+    expect(turn.content).not.toContain('已生成完毕');
+    expect(turn.suggested_options).toContain('准确，继续');
+  });
+
+  it('does not repeat the same source sentence as both goal and audience', () => {
+    const text = '帮助五年级学生构思记叙文';
+    const section = { content: text, evidence: [{ source: 'user_explicit' as const }] };
+    const turn = buildGuidedAssistantTurnV3({
+      current_draft: { educational_goal: section, audience_context: section }, completed_steps: [], current_step: 'intent_context', user_message: '补充细节',
+      extraction: { operations: [], step_complete: false, acknowledgement: '收到' }, phrasing: null,
+    });
+    expect(turn.content.split(text)).toHaveLength(2);
+  });
+
   it('cleans and caps model options consistently for V2 and V3', () => {
     const options = ['  教师  ', '', 42, '学生', '选项三', '选项四', '选项五'] as unknown as string[];
     const v2 = buildGuidedAssistantTurnV2({
@@ -543,7 +581,7 @@ describe('guided creation conversation service', () => {
     expect(turn.content).not.toContain('这些材料和已有做法');
   });
 
-  it.each(['我想补充', '还需要补充一些经验', '需要调整', '不准确，需要调整'])(
+  it.each(['我想补充', '还需要补充一些经验', '需要调整', '不准确，需要调整', '行动与调整：回答简单时追问细节', '边界与责任：提纲需要教师确认', '我希望学生可以自己写提纲', '准确，还要增加课堂观察记录'])(
     'keeps the experience step open for a non-confirmation: %s',
     (userMessage) => {
       const turn = buildGuidedAssistantTurnV3({

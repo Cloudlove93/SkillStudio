@@ -494,6 +494,10 @@ describe('generatePackage', () => {
     expect(snapshot.name).toBe('分层作业设计助手');
     expect(snapshot.skills[0].name).toBe('分层作业设计助手');
     expect(snapshot.skills[0].name).not.toBe('核心任务处理');
+    expect(streamTextMock.mock.calls.some(([input]) =>
+      input.userPrompt.includes('对学生的辅导、提问或逐步引导应直接自然对话') &&
+      !input.userPrompt.includes('Output Format 必须给出固定模板字段'),
+    )).toBe(true);
   });
   it('builds a one-Skill snapshot without persisting it', async () => {
     generateJsonMock.mockResolvedValue({

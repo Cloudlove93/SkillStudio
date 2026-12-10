@@ -283,7 +283,7 @@ function GuidedRequirementSummary({
     <div className="skill-context-scroll skill-guided-summary">
       <div className="skill-context-progress is-guided">
         <div>
-          <span>需求完整度</span>
+          <span>共创进度</span>
           <strong>
             已完成 {progress.completedStepCount}/{progress.totalStepCount}
           </strong>

@@ -528,8 +528,8 @@ const en: Record<keyof typeof zh, string> = {
   'workflow.jsonDetails': '## Role Definition\\n\\nAs a high school math tutoring expert, patiently guide students...',
 
   // 鈹€鈹€鈹€ Auth 鈹€鈹€鈹€
-  'auth.loginSubtitle': 'Sign in to EduClaw',
-  'auth.registerSubtitle': 'Create an EduClaw account',
+  'auth.loginSubtitle': 'Sign in to SkillStudio',
+  'auth.registerSubtitle': 'Create a SkillStudio account',
   'auth.pageDescription': 'Workspace for agents, chats, and learning materials',
   'auth.loginHint': 'Sign in to continue to your workspace.',
   'auth.registerHint': 'Create an account and enter the workspace directly.',

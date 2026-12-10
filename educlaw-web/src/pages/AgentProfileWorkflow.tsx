@@ -207,8 +207,8 @@ export default function AgentProfileWorkflow() {
           <Button variant="ghost" size="icon" asChild className="size-8">
             <Link to="/"><ArrowLeft className="size-4" /></Link>
           </Button>
-          <img src={`${BASE}/logo.png`} alt="EduClaw" className="size-6" />
-          <span className="text-sm font-semibold tracking-tight">EduClaw</span>
+          <img src={`${BASE}/logo.png`} alt="SkillStudio" className="size-6" />
+          <span className="text-sm font-semibold tracking-tight">SkillStudio</span>
           <span className="text-muted-foreground/40">|</span>
           <span className="text-sm text-muted-foreground">{t('workflow.header')}</span>
         </div>

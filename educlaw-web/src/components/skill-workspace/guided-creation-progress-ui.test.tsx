@@ -138,6 +138,20 @@ describe('guided creation progress UI', () => {
     container.remove();
   });
 
+  it('offers shortcuts only for the latest unanswered assistant turn', async () => {
+    const currentSession = session({ messages: [
+      { id: '1', session_id: 'guided-session', message_no: 1, client_message_id: null, role: 'assistant', content: '旧问题', metadata: { suggested_options: ['旧选项'] }, created_at: '2026-10-29T08:00:00.000Z' },
+      { id: '2', session_id: 'guided-session', message_no: 2, client_message_id: null, role: 'user', content: '已回答', metadata: {}, created_at: '2026-10-29T08:00:01.000Z' },
+      { id: '3', session_id: 'guided-session', message_no: 3, client_message_id: null, role: 'assistant', content: '当前问题', metadata: { suggested_options: ['当前选项'] }, created_at: '2026-10-29T08:00:02.000Z' },
+    ] });
+    await act(async () => root.render(<GuidedSkillCreationPanel {...panelProps(currentSession)} />));
+    expect(container.querySelector('.skill-option-row')?.textContent).toBe('当前选项');
+    expect(container.textContent).not.toContain('旧选项');
+    await act(async () => root.render(<GuidedSkillCreationPanel {...panelProps(currentSession)} busy />));
+    expect(container.querySelector('.skill-option-row')).toBeNull();
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('正在整理教学需求');
+  });
+
   it('keeps inferred first-turn content at 0/5 in both progress surfaces', async () => {
     const currentSession = session({ education_draft: inferredEducationDraft });
 
@@ -155,7 +169,7 @@ describe('guided creation progress UI', () => {
 
     expect(conversationProgress?.textContent).toContain('已完成 0/5');
     expect(conversationProgress?.textContent).toContain('当前环节：目标与对象');
-    expect(requirementProgress?.textContent).toContain('需求完整度');
+    expect(requirementProgress?.textContent).toContain('共创进度');
     expect(requirementProgress?.textContent).toContain('已完成 0/5');
 
     for (const step of [

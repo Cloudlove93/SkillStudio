@@ -412,6 +412,36 @@ describe('guided creation persistence and retry', () => {
     vi.clearAllMocks();
   });
 
+  it('advances a confirmed step without another model call and keeps the next question on that step', async () => {
+    createMemoryDb();
+    const text = '帮助五年级学生构思记叙文';
+    mocks.generateJson.mockResolvedValueOnce({
+      operations: ['educational_goal', 'audience_context'].map(dimension => ({ dimension, content: text, source: 'user_explicit', quote: text })), step_complete: false, acknowledgement: '收到',
+    });
+    const initial = await startGuidedCreation({ auth_user_id: 'user-1', content: text, client_message_id: 'start-confirm-test' });
+    const confirmed = await processGuidedCreationMessage({ auth_user_id: 'user-1', session_id: initial.id, revision_no: initial.revision_no, client_message_id: 'confirm-no-model', content: '准确，继续' });
+    expect(mocks.generateJson).toHaveBeenCalledTimes(1);
+    expect(confirmed.completed_steps).toEqual(['intent_context']);
+    expect(confirmed.current_step).toBe('teacher_experience');
+    expect(confirmed.messages.at(-1)?.content).toContain('教材、任务要求或学生表现');
+    const supplement = await processGuidedCreationMessage({ auth_user_id: 'user-1', session_id: initial.id, revision_no: confirmed.revision_no, client_message_id: 'supplement-no-model', content: '我想补充' });
+    expect(mocks.generateJson).toHaveBeenCalledTimes(1);
+    expect(supplement.messages.at(-1)?.content).toContain('请直接告诉我');
+    expect(supplement.current_step).toBe('teacher_experience');
+  });
+
+  it('preserves labelled dimensions during provider failure without auto-confirming them', async () => {
+    createMemoryDb();
+    mocks.generateJson.mockResolvedValueOnce({ operations: [], step_complete: false, acknowledgement: '' });
+    const initial = await startGuidedCreation({ auth_user_id: 'user-1', content: '帮助小学学生写提纲', client_message_id: 'start-offline-labels' });
+    mocks.generateJson.mockRejectedValueOnce(new Error('provider timeout'));
+    const updated = await processGuidedCreationMessage({ auth_user_id: 'user-1', session_id: initial.id, revision_no: initial.revision_no, client_message_id: 'offline-labels', content: '教育策略：先问经历再列提纲\n行动与调整：学生可以请求细节提示\n边界与责任：提纲需要教师确认' });
+    expect(updated.education_draft?.teaching_strategy?.content).toBe('教育策略：先问经历再列提纲');
+    expect(updated.education_draft?.action_adaptation?.content).toBe('行动与调整：学生可以请求细节提示');
+    expect(updated.education_draft?.boundaries_responsibility?.content).toBe('边界与责任：提纲需要教师确认');
+    expect(updated.completed_steps).toEqual([]);
+  });
+
   it('reuses the same session and completed turn when Start is replayed', async () => {
     const db = createMemoryDb();
     mocks.generateJson.mockResolvedValueOnce(extraction);
@@ -429,7 +459,7 @@ describe('guided creation persistence and retry', () => {
     expect(db.messages).toHaveLength(2);
     expect(mocks.generateJson).toHaveBeenCalledTimes(1);
     expect(mocks.generateJson.mock.calls[0]?.[0]).toMatchObject({
-      maxTokens: 4096,
+      maxTokens: 2048,
     });
   });
 

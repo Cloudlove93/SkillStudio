@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { CONVERSATION_DELIVERY_GUIDANCE } from "../prompts/conversation-delivery.js";
 import type {
   AgentPackageSnapshot,
   ArenaAnswerOptimizationUnavailableReason,
@@ -805,6 +806,8 @@ export function buildEnhancedPrompt(
     snapshot.rubricMd,
     ...(selectedSkills.length > 0 ? ["", "[selected skills]"] : []),
     ...selectedSkills.flatMap((skill) => ["", `## ${skill.name}`, skill.skillMd]),
+    "",
+    CONVERSATION_DELIVERY_GUIDANCE,
   ].join("\n");
 }
 
