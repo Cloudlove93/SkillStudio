@@ -1645,13 +1645,18 @@ export function AdaptiveSkillCreationEntry({
     const activeDraft =
       session?.id === guided.adaptive_session_id ? session : null;
     const concise = adaptiveGuidanceStyle(activeDraft) === 'concise';
+    const level = activeDraft?.guidanceLevel ?? 'intermediate';
     const composerPlaceholder = activeDraft?.preview
       ? concise
         ? '补充本轮变更或约束…'
         : '说说想改哪一处，例如把反馈缩成两句…'
-      : concise
-        ? '补充要求、例外或参考材料…'
-        : '可以先讲一个课堂例子，或添加参考材料…';
+      : level === 'beginner'
+        ? '用日常的话说说课堂情况就行，我来一步步问…'
+        : level === 'expert'
+          ? '直接说任务、约束和想要的方案，我按进阶口径跟进…'
+          : concise
+            ? '补充要求、例外或参考材料…'
+            : '可以先讲一个课堂例子，或添加参考材料…';
     const lastMessage = guided.messages.at(-1);
     // Rephrase the old empty-draft status when it is still the current reply.
     const currentAssistantPrompt =

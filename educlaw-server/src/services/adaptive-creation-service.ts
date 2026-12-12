@@ -5,6 +5,7 @@ import {
   explicitGuidancePreference,
   getAdaptiveExecutionQuestion,
   hasAdaptiveCreationTask,
+  inferGuidanceLevel,
   recordedAdaptiveRequirements,
 } from '@educlaw/shared';
 import type {
@@ -88,6 +89,7 @@ export interface AdaptiveCreationHarness {
       >[];
       hasBase: boolean;
       question: AdaptiveCreationSession['creationQuestion'];
+      guidanceLevel?: AdaptiveCreationSession['guidanceLevel'];
     },
   ): Promise<{
     objective: string;
@@ -1011,6 +1013,12 @@ export function createAdaptiveCreationService(
     const work = (async () => {
       let proposed;
       const teacherTurns = pendingTeacherTurns(draft);
+      const guidanceLevel = inferGuidanceLevel(
+        draft.evidence
+          .filter(({ kind }) => kind === 'teacher')
+          .map(({ content }) => content),
+        draft.guidanceLevel,
+      ).level;
       const executionQuestion = getAdaptiveExecutionQuestion(draft);
       const question =
         executionQuestion ??
@@ -1033,6 +1041,7 @@ export function createAdaptiveCreationService(
           }),
           hasBase: Boolean(draft.adaptation),
           question,
+          guidanceLevel,
         });
       } catch (error) {
         return persist({
@@ -1073,6 +1082,7 @@ export function createAdaptiveCreationService(
       return persist(
         {
           ...cognition,
+          guidanceLevel,
           guidanceStyle:
             explicitGuidancePreference(
               teacherTurns.map(({ content }) => content),

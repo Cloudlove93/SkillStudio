@@ -109,6 +109,7 @@ export interface AdaptiveCreationSession {
   candidates: AdaptiveCandidate[];
   educationDraft?: GuidedEducationDraft;
   guidanceStyle?: 'guided' | 'concise';
+  guidanceLevel?: AdaptiveGuidanceLevel;
   educationThrough?: string;
   educationWithdrawn?: GuidedEducationDimension[];
   creationQuestion?: AdaptiveCreationQuestion | null;
@@ -179,9 +180,13 @@ export function adaptiveGuidanceStyle(
 }
 
 const WANTS_HAND_HOLDING =
-  /(不熟悉|不太懂|不懂|第一次做|第一次用|没做过|新手|小白|菜鸟|傻子|笨蛋|带着我|一步步|手把手|详细(?:一点|点|讲|说|带)|慢慢来)/;
+  /(不熟悉|不太懂|不懂|不太会|不会用|不会弄|第一次做|第一次用|没做过|新手|小白|菜鸟|傻子|笨蛋|零基础|从零开始|带着我|一步一步|一步步|手把手|详细(?:一点|点|讲|说|带)|慢慢来|说人话|别用术语|不要术语|通俗|怎么弄|怎么开始|教我)/;
 const WANTS_BREVITY =
-  /(很熟悉|熟悉|有经验|老手|高手|专家|直接(?:给|说|来|上)|简短|简洁|不用解释|少说|直奔主题)/;
+  /(很熟悉|熟悉|有经验|老手|高手|专家|教研组长|骨干|做过多轮|直接(?:给|说|来|上)|简短|简洁|不用解释|少说|直奔主题|进阶|专业术语|专业一点)/;
+const EXPERT_TERMS =
+  /(核心素养|大概念|单元整体|逆向设计|UbD|形成性评价|表现性评价|量规|rubric|分层任务|差异化教学|认知负荷|SOLO|布鲁姆|Bloom|5E|PBL|项目式|学业质量|学习进阶|增值评价|元认知|脚手架|变式|学习迁移|跨学科|AI素养|数据驱动|教学评一致性)/gi;
+
+export type AdaptiveGuidanceLevel = 'beginner' | 'intermediate' | 'expert';
 
 /**
  * Teachers sometimes state how much guidance they want ("第一次做" / "我是老手").
@@ -194,6 +199,30 @@ export function explicitGuidancePreference(
   if (WANTS_HAND_HOLDING.test(joined)) return 'guided';
   if (WANTS_BREVITY.test(joined)) return 'concise';
   return null;
+}
+
+/**
+ * Infer how technical the conversation should be. Explicit self-description wins;
+ * otherwise count distinct education terms the teacher already uses. Unknown stays
+ * intermediate so we neither talk down nor bury the teacher in jargon.
+ */
+export function inferGuidanceLevel(
+  texts: readonly string[],
+  previous?: AdaptiveGuidanceLevel,
+): { level: AdaptiveGuidanceLevel; explicit: boolean } {
+  // Later statements win, so a teacher can switch from "第一次做" to "给我进阶方案".
+  for (let index = texts.length - 1; index >= 0; index -= 1) {
+    const text = texts[index];
+    if (WANTS_HAND_HOLDING.test(text)) return { level: 'beginner', explicit: true };
+    if (WANTS_BREVITY.test(text)) return { level: 'expert', explicit: true };
+  }
+  const joined = texts.join('\n');
+  const terms = new Set(
+    (joined.match(EXPERT_TERMS) ?? []).map((term) => term.toLowerCase()),
+  );
+  if (terms.size >= 2) return { level: 'expert', explicit: false };
+  if (terms.size === 1) return { level: 'intermediate', explicit: false };
+  return { level: previous ?? 'intermediate', explicit: false };
 }
 
 export function hasAdaptiveCreationTask(

@@ -32,6 +32,13 @@ const candidateSchema = Type.Object(
         guidanceStyle: Type.Optional(
           Type.Union([Type.Literal('guided'), Type.Literal('concise')]),
         ),
+        guidanceLevel: Type.Optional(
+          Type.Union([
+            Type.Literal('beginner'),
+            Type.Literal('intermediate'),
+            Type.Literal('expert'),
+          ]),
+        ),
         guidanceExample: Type.Optional(Type.String()),
         observations: Type.Array(
           Type.Object(
@@ -407,6 +414,7 @@ export const adaptiveCreationHarness: AdaptiveCreationHarness = {
         '只从 teacherTurns 提取观察。每项必须引用原输入的一整句或一整行；可在同一轮提取多个维度。补充用 set，主动纠正用 replace，明确要求删除某个维度用 remove。材料、模型推断以及「对」「好的」等简短回应不能作为新观察。规则仍需通过候选的采纳操作。',
         '每轮判断是否有一个会改变交付物、底稿版本或实际执行规则的未决选项。有就将 question 写成一道老师可直接回答的问题，没有就写 null。已记录概括信息仍可能有关键细节未定。',
         'guidanceStyle 只决定本轮引导的详略，根据老师给出的要求、当前草稿和明确偏好调整。老师在探索、表示不确定或要求举例时用 guided；老师已有明确规格、直接指定变更或希望简洁时用 concise。老师主动说明自己第一次做、不熟悉、不懂、希望被带着做时，用 guided 并在问题里给一个可直接照说的例子；老师主动说明自己很熟悉、有经验、是行家或希望直接给结论时，用 concise、问题从简且不举例。长短、术语和上传文件本身不代表熟练度。没有明确线索时可省略。',
+        'guidanceLevel 决定本轮内容的技术深度（payload.guidanceLevel 是应用侧判断，保持一致）。beginner：用日常课堂语言，不用专业术语，必须提到的词用一句话解释，一次只推荐一个简单、可直接照做的动作，操作步骤具体到点哪里、写什么；expert：可以直接使用教育设计术语和框架，给有技术含量的选项（例如教学评一致性、分层任务、认知负荷、量规维度、变式与迁移设计），少解释基础概念，问题直指关键设计取舍；intermediate：日常语言为主，必要时给出术语并解释。判断依据是老师自述、是否使用教育术语、给出的规格是否完整、是否要求解释基础概念；拿不准用 intermediate，不要追问老师水平，也不要在回复里给老师贴标签。',
         'guided 的追问用自然课堂用语，必要时给一个可直接回答的短例子；concise 只问影响结果的未决点，不要在问题里举例或使用「比如」句式。询问保持礼貌，不评价老师水平，不复述老师自谦或自夸的措辞（例如「傻子」「高手」这类词），也不称老师为新手或高手，只用引导详略体现；不重复问已经明确的要求。引导详略不改变候选采纳、范围和保存确认。',
         '老师明确请你用课堂例子带着核对时，在 guidanceExample 给一个与当前任务和已确认要求直接相关的可用例子，并说明可以先核对哪一点。示例用一两句自然中文，以「例如」或「比如」起头。它只是帮助对话的例子，不能作为教学证据。老师只在调整共创方式时，不把这句话写成教学要求，也不因此重提先前的候选。',
         '若 payload 已有 question 且老师这轮给出明确答案，必须把答案原句写进 observations 的对应维度，再重新判断还有没有关键缺口。只回复「好的」不算回答具体问题。',
