@@ -520,14 +520,16 @@ it('continues adaptive creation in the guided conversation and leaves adoption t
   ).toBe(false);
   const reply = conversation?.querySelector<HTMLTextAreaElement>(
     'textarea[name="guided-skill-message"]',
-  )!;
+  );
+  if (!reply) throw new Error('guided composer not found');
   expect(reply.placeholder).toContain('课堂例子');
   const secondFile = Object.assign(new File(['反馈面向学生'], '反馈说明.md'), {
     text: async () => '反馈面向学生',
   });
   const guidedUpload = conversation?.querySelector<HTMLInputElement>(
     'input[name="guided-skill-materials"]',
-  )!;
+  );
+  if (!guidedUpload) throw new Error('guided material input not found');
   Object.defineProperty(guidedUpload, 'files', { value: [secondFile] });
   await act(async () =>
     guidedUpload.dispatchEvent(new Event('change', { bubbles: true })),

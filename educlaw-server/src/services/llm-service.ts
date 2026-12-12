@@ -1,4 +1,4 @@
-import { providerBaseUrl, providerModel, requirePersonalKey } from './personal-key.js';
+﻿import { providerBaseUrl, providerModel, requirePersonalKey } from './personal-key.js';
 import { config } from "../config.js";
 import { supportsModelExplicitThinking } from "../lib/llm-model-capabilities.js";
 import { safeError, truncateForLog } from "../lib/logger.js";
@@ -252,6 +252,7 @@ async function fetchWithNetworkRetry(
 }
 
 export function supportsExplicitThinking(model?: string): boolean {
+  void model;
   return supportsModelExplicitThinking(providerModel);
 }
 
@@ -729,10 +730,12 @@ export async function generateMultimodalJson<T>(
 }
 
 export function resolveBaselineModel(preferred?: string) {
+  void preferred;
   return providerModel;
 }
 
 export function resolveEnhancedModel(preferred?: string) {
+  void preferred;
   return providerModel;
 }
 
