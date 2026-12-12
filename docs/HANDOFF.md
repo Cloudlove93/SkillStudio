@@ -124,7 +124,8 @@ pnpm --filter educlaw-web exec vitest run src/components/skill-workspace/guided-
 
 后续默认由接手 AI 继续负责这个仓库。每次新会话先读本节和 [走查记录](acceptance/2026-12-11-innoskill-handoff-walkthrough.md)，再动代码；本节随状态更新。
 
-- 工作树/分支/HEAD 同上表；未提交状态：37 个已跟踪改动 + 2 个未跟踪源码 + 本稿 + 走查记录。没有提交、没有合流。
+- 工作树/分支/HEAD 同上表；未提交状态：无（2026-12-12 已提交并推送）。分支 `codex/innoskill-adaptive-creation` 已推送到 `Cloudlove93/SkillStudio`，PR 入口：https://github.com/Cloudlove93/SkillStudio/pull/new/codex/innoskill-adaptive-creation
+- 2026-12-12 验收：`pnpm check:types` 新增诊断 0；`pnpm lint` 通过；`pnpm test`（脚本/服务端/前端/media worker）通过；`pnpm build` 通过；数据库门禁 51 项通过；引导分级评测 24 例 exact 96%、adjacent 100%、stability 92%。
 - 2026-12-11 产品决定：取消行为态，保留对话萃取、材料提炼、改编迁移、专家编写四个能力；候选采纳只保留材料/底稿来源。已改 `SkillCreationHome` 方法列表、创建 Harness 候选提示词，并更新对应测试。
 - 同轮决定：素材菜单移除「课堂音视频 · 进入实录蒸馏工作台」入口（该路径未做好，不再作为创建入口）；媒体面板与已有媒体任务代码保留，不影响独立媒体路径。
 - 2026-12-12 修复：老师明确自述「第一次做/不熟悉」或「很熟悉/直接给结论」时，引导详略现在稳定生效（guided 给例子、concise 直接问），由共享 `explicitGuidancePreference` 决定并在服务端覆盖模型缺省；回复不再复述自谦/自夸措辞。8082 两轮实测均一致。
