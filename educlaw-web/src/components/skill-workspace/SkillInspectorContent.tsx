@@ -1,6 +1,11 @@
 import type {
   GuidedCreationSessionDetail,
+  GuidedEducationDimension,
   SkillVersionDetail,
+} from '@educlaw/shared';
+import {
+  GUIDED_EDUCATION_LABELS,
+  recordedAdaptiveRequirements,
 } from '@educlaw/shared';
 import { lazy, Suspense } from 'react';
 import { Check, ChevronRight, GitBranch, Sparkles } from 'lucide-react';
@@ -221,7 +226,9 @@ function ContextSummary({
         </section>
         <section>
           <span>版本来源</span>
-          <strong>{current ? getSkillVersionSourceLabel(current.source) : '—'}</strong>
+          <strong>
+            {current ? getSkillVersionSourceLabel(current.source) : '—'}
+          </strong>
         </section>
         <section>
           <span>创建时间</span>
@@ -297,6 +304,35 @@ function RequirementSummary({
       <div className="skill-context-placeholder">
         <div className="skill-context-orb" />
         <p>开始描述后，这里会自动整理 Skill 的关键信息。</p>
+      </div>
+    );
+  }
+
+  if (session.adaptive_session_id) {
+    const recorded = recordedAdaptiveRequirements(session.education_draft);
+    const dimensions = Object.entries(GUIDED_EDUCATION_LABELS) as [
+      GuidedEducationDimension,
+      string,
+    ][];
+    return (
+      <div className="skill-context-scroll">
+        {Object.keys(recorded).length === 0 && (
+          <p className="skill-context-muted">还没有明确的需求。</p>
+        )}
+        <div className="skill-guided-summary-dimensions is-adaptive">
+          {dimensions.map(([dimension, label]) => {
+            const requirement = recorded[dimension];
+            return (
+              <article
+                key={dimension}
+                className={requirement ? undefined : 'is-missing'}
+              >
+                <strong>{label}</strong>
+                {requirement && <p>{requirement.content}</p>}
+              </article>
+            );
+          })}
+        </div>
       </div>
     );
   }

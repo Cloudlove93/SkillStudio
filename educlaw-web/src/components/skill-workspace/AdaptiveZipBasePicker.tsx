@@ -7,7 +7,7 @@ import type {
 interface ZipBasePickerProps {
   session: AdaptiveCreationSession | null;
   disabled: boolean;
-  onUpload: (file: File) => Promise<void>;
+  onUpload?: (file: File) => Promise<void>;
   onSelect: (uploadId: string, skillId: string) => void;
 }
 
@@ -24,6 +24,7 @@ export function AdaptiveZipBasePicker({
   const locked = disabled || uploading;
 
   async function stage(file: File) {
+    if (!onUpload) return;
     setUploading(true);
     setUploadError('');
     try {
@@ -43,20 +44,22 @@ export function AdaptiveZipBasePicker({
       open={upload ? true : undefined}
     >
       <summary>从 ZIP 改编</summary>
-      <label className="adaptive-creation-file">
-        上传 Skill ZIP
-        <input
-          type="file"
-          accept=".zip,application/zip,application/x-zip-compressed"
-          disabled={locked}
-          onChange={(event) => {
-            const input = event.currentTarget;
-            const file = input.files?.[0];
-            input.value = '';
-            if (file) void stage(file);
-          }}
-        />
-      </label>
+      {onUpload && (
+        <label className="adaptive-creation-file">
+          上传 Skill ZIP
+          <input
+            type="file"
+            accept=".zip,application/zip,application/x-zip-compressed"
+            disabled={locked}
+            onChange={(event) => {
+              const input = event.currentTarget;
+              const file = input.files?.[0];
+              input.value = '';
+              if (file) void stage(file);
+            }}
+          />
+        </label>
+      )}
       {uploading && <p role="status">正在读取 ZIP…</p>}
       {uploadError && <p role="alert">{uploadError}</p>}
       {upload && (

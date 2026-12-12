@@ -40,7 +40,7 @@ RUN pnpm --filter educlaw-server... install --prod --offline --frozen-lockfile
 
 RUN set -eux; \
     mkdir -p node_modules/@educlaw node_modules/@aws-sdk node_modules/@earendil-works; \
-    for dep in adm-zip bcryptjs compression cors express ipaddr.js jsonrepair jsonwebtoken multer pg pino pino-caller source-map-support; do \
+    for dep in adm-zip bcryptjs compression cors express ipaddr.js jsonrepair jsonwebtoken multer node-diff3 pg pino pino-caller source-map-support; do \
       ln -s "../educlaw-server/node_modules/$dep" "node_modules/$dep"; \
     done; \
     for sdk in client-s3 s3-request-presigner; do \

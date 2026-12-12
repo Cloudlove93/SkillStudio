@@ -44,6 +44,10 @@ Select that image for the API service when provisioning a PDF-enabled environmen
 
 The raw request limit of 25 MiB follows the existing direct upload safety bound. Each page is limited to 4096 points on either edge and 24 million pixels at OCR scale to bound raster allocation. The 512 KiB default output allowance leaves room for JSON overhead and other draft inputs under the API's default 2 MiB request body limit. The process deadline and available system resources still apply to long documents when the optional page ceiling is unset. A document that exceeds any configured limit returns an explicit error, as do partial conversions, unreadable PDFs, and locked PDFs. The route cancels extraction when the client disconnects. OCR may misread degraded scans and complex tables, so teachers still review extracted evidence when confirming rules.
 
+### Compose
+
+For the Docker Compose deployment, set `ADAPTIVE_CREATION_ENABLED=true` and `EDUCLAW_SERVER_IMAGE=educlaw-server:adaptive-pdf` in the deployment environment. Compose uses this image for both schema initialization and the API. Start the stack with `docker compose up -d --no-build` after building the API and Web images from the release source. The PDF image supplies the parser executable, script, and model directory.
+
 ## Local verification
 
 Use any folder outside the repository for fixtures. With Pillow and ReportLab installed in a test environment, generate a native PDF with a table split across pages 9 and 10 and an image-only Chinese PDF. Supply a CJK TrueType font, such as `C:/Windows/Fonts/msyh.ttc` on Windows.

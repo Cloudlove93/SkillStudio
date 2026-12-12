@@ -22,6 +22,12 @@ export function readSkillConversationId(search: string): string | null {
   return /^[1-9]\d*$/.test(value) ? value : null;
 }
 
+export function readGuidedDraftId(search: string): string | null {
+  const params = new URLSearchParams(search);
+  const id = params.get('draft') ?? '';
+  return params.get('view') === 'create' && /^[1-9]\d*$/.test(id) ? id : null;
+}
+
 export function writeSkillConversationSearch(
   search: string,
   conversationId: string | null,
@@ -36,6 +42,7 @@ export interface SkillWorkspaceUrlState {
   view: SkillWorkspaceView;
   skillKey: string | null;
   repositoryQuery: string;
+  guidedDraftId?: string;
 }
 
 export function parseSkillWorkspaceSearch(
@@ -71,6 +78,9 @@ export function writeSkillWorkspaceSearch(
   if (state.repositoryQuery)
     params.set('q', state.repositoryQuery.slice(0, 120));
   else params.delete('q');
+  if (state.view === 'create' && state.guidedDraftId)
+    params.set('draft', state.guidedDraftId);
+  else params.delete('draft');
   const next = params.toString();
   return next ? `?${next}` : '';
 }

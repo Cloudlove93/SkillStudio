@@ -32,6 +32,12 @@ function id(value: unknown) {
   return candidate;
 }
 
+function clientMessageId(value: unknown) {
+  const candidate = text(value);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/.test(candidate)) invalid();
+  return candidate;
+}
+
 function revisionNumber(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
     invalid();
@@ -67,6 +73,9 @@ function parseChange(input: unknown): AdaptiveCreationChange {
       return {
         type: 'turn',
         revision,
+        ...(body.clientMessageId === undefined
+          ? {}
+          : { clientMessageId: clientMessageId(body.clientMessageId) }),
         instruction: text(body.instruction, true),
         materials: body.materials.map((input) => {
           const material = object(input);
@@ -198,6 +207,7 @@ export async function handleAdaptiveCreationAction(
     case 'capability':
       return { enabled };
     case 'start':
+    case 'startGuided':
       if (!enabled) {
         throw new AdaptiveCreationError(
           'ADAPTIVE_DISABLED',
@@ -205,7 +215,14 @@ export async function handleAdaptiveCreationAction(
           404,
         );
       }
-      return service.start(userId);
+      return request.type === 'start'
+        ? service.start(userId)
+        : service.startGuided(
+            userId,
+            request.clientMessageId === undefined
+              ? undefined
+              : clientMessageId(request.clientMessageId),
+          );
     case 'get':
       return service.get(userId, id(request.sessionId));
     case 'listArtifacts':

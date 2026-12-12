@@ -265,6 +265,11 @@ const historicalSchemaStatements = [
       alter table skill_guided_creation_sessions
         add column if not exists generation_instruction text not null default ''
     `,
+  `alter table skill_guided_creation_sessions add column if not exists adaptive_session_id uuid`,
+  `alter table skill_guided_creation_sessions add column if not exists adaptive_start_client_message_id text`,
+  `create unique index if not exists uq_guided_adaptive_start_message
+     on skill_guided_creation_sessions (user_id, adaptive_start_client_message_id)
+     where adaptive_start_client_message_id is not null`,
   `
       create unique index if not exists uq_guided_session_start_message
         on skill_guided_creation_sessions (user_id, start_client_message_id)
@@ -275,14 +280,14 @@ const historicalSchemaStatements = [
       on skill_guided_creation_sessions (user_id, status, updated_at desc)
   `,
   `
-    create unique index if not exists uq_guided_session_package
+    create unique index if not exists uq_legacy_guided_session_package
       on skill_guided_creation_sessions (package_id)
-      where package_id is not null
+      where package_id is not null and adaptive_session_id is null
   `,
   `
-    create unique index if not exists uq_guided_session_skill
+    create unique index if not exists uq_legacy_guided_session_skill
       on skill_guided_creation_sessions (skill_id)
-      where skill_id is not null
+      where skill_id is not null and adaptive_session_id is null
   `,
   `
     create table if not exists skill_guided_creation_messages (
@@ -711,6 +716,17 @@ export const schemaStatements = historicalSchemaStatements.concat(
   `,
   `alter table skill_adaptive_creation_sessions add column if not exists workspace_id uuid`,
   `alter table skill_adaptive_creation_sessions add column if not exists preview_lease_expires_at timestamptz`,
+  `do $$ begin
+     if not exists (select 1 from pg_constraint where conname = 'fk_guided_adaptive_session') then
+       alter table skill_guided_creation_sessions add constraint fk_guided_adaptive_session
+         foreign key (adaptive_session_id) references skill_adaptive_creation_sessions(id)
+         deferrable initially deferred;
+     end if;
+   end $$`,
+  `create unique index if not exists uq_guided_adaptive_session
+     on skill_guided_creation_sessions (adaptive_session_id) where adaptive_session_id is not null`,
+  `drop index if exists uq_guided_session_package`,
+  `drop index if exists uq_guided_session_skill`,
   `create index if not exists idx_adaptive_creation_workspace on skill_adaptive_creation_sessions (user_id, workspace_id)`,
   `
     create table if not exists skill_adaptive_creation_workspaces (

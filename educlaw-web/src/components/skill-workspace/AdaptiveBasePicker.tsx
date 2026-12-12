@@ -17,6 +17,8 @@ export function AdaptiveBasePicker({
   skills,
   adaptation,
   disabled,
+  expanded,
+  showRepositoryPicker = true,
   onSelect,
   onScope,
 }: {
@@ -24,6 +26,8 @@ export function AdaptiveBasePicker({
   skills: readonly AdaptiveRepositorySkill[];
   adaptation?: AdaptiveCreationSession['adaptation'];
   disabled: boolean;
+  expanded?: boolean;
+  showRepositoryPicker?: boolean;
   onSelect: (selection: AdaptiveBaseSelection) => void;
   onScope: (
     paths: string[],
@@ -93,38 +97,40 @@ export function AdaptiveBasePicker({
   return (
     <details
       className="adaptive-creation-card"
-      open={base?.source === 'zip' ? true : undefined}
+      open={expanded ? true : undefined}
     >
       <summary>
         {base?.source === 'zip'
-          ? `ZIP 底稿 · ${base.skill.name}`
+          ? `改编范围 · ${base.skill.name}`
           : base
             ? `底稿 · ${base.skill.name} · v${base.skillVersionNumber}`
             : '从已有版本改编'}
       </summary>
-      <label>
-        仓库 Skill
-        <select
-          value={skillId}
-          disabled={disabled || loading}
-          onChange={(event) => {
-            setVersions([]);
-            setVersionId('');
-            setNextCursor(null);
-            setError('');
-            setLoading(Boolean(event.target.value));
-            setSkillId(event.target.value);
-          }}
-        >
-          <option value="">选择 Skill</option>
-          {skills.map((skill) => (
-            <option key={skill.skillId} value={skill.skillId}>
-              {skill.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {chosen && (
+      {showRepositoryPicker && (
+        <label>
+          仓库 Skill
+          <select
+            value={skillId}
+            disabled={disabled || loading}
+            onChange={(event) => {
+              setVersions([]);
+              setVersionId('');
+              setNextCursor(null);
+              setError('');
+              setLoading(Boolean(event.target.value));
+              setSkillId(event.target.value);
+            }}
+          >
+            <option value="">选择 Skill</option>
+            {skills.map((skill) => (
+              <option key={skill.skillId} value={skill.skillId}>
+                {skill.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {showRepositoryPicker && chosen && (
         <>
           <label>
             固定版本

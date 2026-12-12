@@ -1,5 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { getAdaptiveExecutionQuestion } from '@educlaw/shared';
+import {
+  ADAPTIVE_TEACHING_TASK_QUESTION,
+  adaptiveGuidanceStyle,
+  getAdaptiveExecutionQuestion,
+  hasAdaptiveCreationTask,
+  recordedAdaptiveRequirements,
+} from '@educlaw/shared';
 import type {
   AdaptiveCandidate,
   AdaptiveArtifactList,
@@ -10,6 +16,7 @@ import type {
   AdaptiveFileEdit,
   AdaptiveShareMaterials,
   AgentPackageSnapshot,
+  GuidedCreationStatus,
   PackageSkill,
   SkillFileChange,
 } from '@educlaw/shared';
@@ -26,14 +33,22 @@ import {
   validateAdaptiveCreationAllowedPaths,
 } from './adaptive-creation-base.js';
 import {
+  acceptedAdaptiveRules as acceptedRules,
+  adaptiveGuidedSummary,
   applyAdaptiveCognition,
+  confirmedAdaptiveRequirements,
+  describeAdaptiveRevision,
   pendingTeacherTurns,
   type AdaptiveCognitionProposal,
 } from './adaptive-creation-cognition.js';
 import { createPackageWithSnapshotTx } from './package-service.js';
 import { attachAdaptiveSkillMatchingScope } from './skill-auto-selection.js';
-import { normalizeEducationEvidence } from './guided-education-policy.js';
+import { buildAdaptiveConfirmationCard } from './guided-education-policy.js';
 import { missingSkillBundleLinks } from './skill-bundle.js';
+import {
+  applySkillFileChanges,
+  parseSkillFileChanges,
+} from './skill-file-optimization.js';
 import {
   extractSkillFrontmatterValue,
   validateSkillMdStandard,
@@ -52,6 +67,8 @@ type PreviewRequest = NonNullable<
 const scopeDimensions = [
   'educational_goal',
   'audience_context',
+  'input_evidence',
+  'boundaries_responsibility',
   'completion_evidence',
 ] as const;
 type CreationScope = Partial<Record<(typeof scopeDimensions)[number], string>>;
@@ -64,6 +81,10 @@ export interface AdaptiveCreationHarness {
     context?: {
       teacherTurns: readonly AdaptiveEvidence[];
       educationDraft: AdaptiveCreationSession['educationDraft'];
+      existingCandidates?: Pick<
+        AdaptiveCandidate,
+        'rule' | 'sourceId' | 'quote' | 'status'
+      >[];
       hasBase: boolean;
       question: AdaptiveCreationSession['creationQuestion'];
     },
@@ -72,12 +93,18 @@ export interface AdaptiveCreationHarness {
     candidates: AdaptiveProposal[];
     cognition?: AdaptiveCognitionProposal;
   }>;
-  compose(input: CreationInput, signal: AbortSignal): Promise<Manuscript>;
+  compose(
+    input: CreationInput & {
+      previousDraft?: Pick<Preview, 'name' | 'skillMd'>;
+    },
+    signal: AbortSignal,
+  ): Promise<Manuscript>;
   adapt?(
     input: CreationInput & {
       skill: PackageSkill;
       paths: string[];
       previousRules?: string[];
+      previousScope?: CreationScope;
     },
     signal: AbortSignal,
   ): Promise<unknown>;
@@ -344,6 +371,14 @@ function bindQuestionOptions(
   });
 }
 
+function visibleAdaptiveArtifact(alias: string) {
+  return `(not (${alias}.draft ? 'guidedSessionId') or exists (
+    select 1 from skill_guided_creation_sessions guided
+     where guided.adaptive_session_id = ${alias}.id and guided.user_id = ${alias}.user_id
+       and guided.deleted_at is null and guided.status <> 'cancelled'
+  ))`;
+}
+
 async function readSessionState(
   db: Queryable,
   userId: string,
@@ -355,10 +390,12 @@ async function readSessionState(
     workspace: string;
     previewLeaseExpired: boolean;
   }>(
-    `select draft, coalesce(workspace_id, id) as workspace,
-      (preview_lease_expires_at is null or preview_lease_expires_at <= clock_timestamp())
+    `select artifact.draft, coalesce(artifact.workspace_id, artifact.id) as workspace,
+      (artifact.preview_lease_expires_at is null or artifact.preview_lease_expires_at <= clock_timestamp())
         as "previewLeaseExpired"
-      from skill_adaptive_creation_sessions where user_id = $1 and id = $2${lock ? ' for update' : ''}`,
+      from skill_adaptive_creation_sessions artifact
+      where artifact.user_id = $1 and artifact.id = $2
+        and ${visibleAdaptiveArtifact('artifact')}${lock ? ' for update of artifact' : ''}`,
     [userId, id],
   );
   if (!result.rows[0]) {
@@ -451,12 +488,6 @@ async function heartbeatPreview(
     [userId, id, revision, leaseMs],
   );
   return renewed.rowCount === 1 ? leaseMs : 0;
-}
-
-function acceptedRules(draft: AdaptiveCreationSession) {
-  return draft.candidates
-    .filter(({ status }) => status === 'accepted')
-    .map(({ rule }) => rule);
 }
 
 function activeRuleConflicts(
@@ -642,6 +673,28 @@ function stalePreview(preview: Preview | null) {
   return preview && { ...preview, stale: true };
 }
 
+function previousChecklistDraft(
+  session: AdaptiveCreationSession,
+  rules: string[],
+) {
+  const { preview, mergeBase } = session;
+  if (
+    !session.guidedSessionId ||
+    !preview?.stale ||
+    session.authority === 'raw_draft' ||
+    (!mergeBase &&
+      session.archivedManuscripts?.some(({ hash }) => hash === preview.hash)) ||
+    mergeBase?.rules.some((rule) => !rules.includes(rule))
+  )
+    return undefined;
+  const eol = preview.skillMd.includes('\r\n') ? '\r\n' : '\n';
+  const skillMd = (mergeBase?.managedRules ?? []).reduce(
+    (body, rule) => body.replace(ruleBlock(rule, eol), ''),
+    preview.skillMd,
+  );
+  return { name: preview.name, skillMd };
+}
+
 function generationGoal(
   session: AdaptiveCreationSession,
   scope?: CreationScope,
@@ -674,28 +727,107 @@ function generationGoal(
 function generationScope(
   session: AdaptiveCreationSession,
 ): CreationScope | undefined {
-  const unadopted = session.candidates
-    .filter(({ status }) => status !== 'accepted')
-    .map(({ quote }) => normalizeEducationEvidence(quote))
-    .filter(Boolean);
+  const requirements = confirmedAdaptiveRequirements(session);
   const scope: CreationScope = {};
   for (const dimension of scopeDimensions) {
-    const section = session.educationDraft?.[dimension];
-    if (!section) continue;
-    const quotes = section.evidence.flatMap(({ source, quote }) => {
-      if (source !== 'user_explicit' || !quote) return [];
-      const normalized = normalizeEducationEvidence(quote);
-      return normalized &&
-        !unadopted.some(
-          (pending) =>
-            normalized.includes(pending) || pending.includes(normalized),
-        )
-        ? [quote]
-        : [];
-    });
-    if (quotes.length) scope[dimension] = [...new Set(quotes)].join('\n');
+    const content = requirements[dimension]?.content;
+    if (content) scope[dimension] = content;
   }
   return Object.keys(scope).length ? scope : undefined;
+}
+
+type GuidedTurn = {
+  message_no: number;
+  client_message_id: string | null;
+  request_hash: string;
+  replied: boolean;
+};
+
+async function lockGuidedSession(
+  db: Queryable,
+  userId: string,
+  session: AdaptiveCreationSession,
+) {
+  const result = await db.query<{ status: GuidedCreationStatus }>(
+    `select status from skill_guided_creation_sessions
+      where id = $1 and user_id = $2 and adaptive_session_id = $3
+        and deleted_at is null and status in ('collecting', 'ready_for_confirmation', 'failed')
+      for update`,
+    [session.guidedSessionId, userId, session.id],
+  );
+  const row = result.rows[0];
+  if (!row) conflict();
+  return row.status;
+}
+
+async function syncGuidedDraft(
+  db: Queryable,
+  session: AdaptiveCreationSession,
+  status: GuidedCreationStatus,
+) {
+  const draft = adaptiveGuidedSummary(session);
+  await db.query(
+    `update skill_guided_creation_sessions
+        set draft_json = $2::jsonb, status = $3, confirmation_json = $4::jsonb,
+            error_json = $5::jsonb, revision_no = revision_no + 1, updated_at = now()
+      where id = $1`,
+    [
+      session.guidedSessionId,
+      JSON.stringify(draft),
+      status,
+      status === 'ready_for_confirmation'
+        ? JSON.stringify(buildAdaptiveConfirmationCard(draft))
+        : null,
+      session.analysisError
+        ? JSON.stringify({ message: session.analysisError })
+        : null,
+    ],
+  );
+}
+
+async function findGuidedTurn(
+  db: Queryable,
+  guidedSessionId: string,
+  clientMessageId?: string,
+) {
+  const result = await db.query<GuidedTurn>(
+    `select teacher.message_no, teacher.client_message_id,
+            teacher.metadata_json->>'adaptive_request_hash' as request_hash,
+            exists (
+              select 1 from skill_guided_creation_messages reply
+               where reply.session_id = teacher.session_id and reply.role = 'assistant'
+                 and reply.metadata_json->>'adaptive_turn_message_no' = teacher.message_no::text
+            ) as replied
+       from skill_guided_creation_messages teacher
+      where teacher.session_id = $1 and teacher.role = 'user'
+        and ($2::text is null or teacher.client_message_id = $2)
+      order by teacher.message_no desc limit 1`,
+    [guidedSessionId, clientMessageId ?? null],
+  );
+  return result.rows[0];
+}
+
+async function appendGuidedMessage(
+  db: Queryable,
+  guidedSessionId: string,
+  role: 'user' | 'assistant',
+  content: string,
+  metadata: Record<string, unknown>,
+  clientMessageId?: string,
+) {
+  await db.query(
+    `insert into skill_guided_creation_messages
+         (session_id, message_no, role, content, metadata_json, client_message_id)
+       select $1, coalesce(max(message_no), 0) + 1, $2, $3, $4::jsonb, $5
+         from skill_guided_creation_messages where session_id = $1`,
+    [
+      guidedSessionId,
+      role,
+      content,
+      JSON.stringify(metadata),
+      clientMessageId ?? null,
+    ],
+  );
 }
 
 export function createAdaptiveCreationService(
@@ -739,16 +871,28 @@ export function createAdaptiveCreationService(
     current: AdaptiveCreationSession,
     changes: Partial<AdaptiveCreationSession>,
   ) {
-    const next = await writeSession({ query }, userId, current, {
+    const inputChanges = {
       bundleMerge: undefined,
       ...changes,
       generating: false,
-    });
+    };
+    const next = current.guidedSessionId
+      ? await withTransaction(async (db) => {
+          const next = await writeSession(db, userId, current, inputChanges);
+          const status = await lockGuidedSession(db, userId, current);
+          await syncGuidedDraft(db, next, status);
+          return next;
+        })
+      : await writeSession({ query }, userId, current, inputChanges);
+    stopReplacedPreview(current);
+    return next;
+  }
+
+  function stopReplacedPreview(current: AdaptiveCreationSession) {
     if (current.generating) {
       const active = activePreviews.get(current.id);
       if (active?.revision === current.revision) active.controller.abort();
     }
-    return next;
   }
 
   async function recordPreviewRequest(
@@ -787,20 +931,110 @@ export function createAdaptiveCreationService(
     const key = `${draft.id}:${draft.revision}`;
     const existing = activeAnalyses.get(key);
     if (existing) return existing;
+    const persist = async (
+      changes: Partial<AdaptiveCreationSession>,
+      guidanceExample?: string,
+    ) => {
+      if (!draft.guidedSessionId)
+        return writeSession({ query }, userId, draft, changes);
+      const guidedSessionId = draft.guidedSessionId;
+      try {
+        return await withTransaction(async (db) => {
+          const next = await writeSession(db, userId, draft, changes);
+          await lockGuidedSession(db, userId, draft);
+          await syncGuidedDraft(db, next, 'collecting');
+          if (!next.analysisPending) {
+            const turn = await findGuidedTurn(db, guidedSessionId);
+            const question =
+              getAdaptiveExecutionQuestion(next) ??
+              (next.creationQuestion?.impact !== 'execution_rule'
+                ? next.creationQuestion
+                : null);
+            const changesFromPrevious = draft.preview
+              ? describeAdaptiveRevision(draft, next)
+              : [];
+            const concise = adaptiveGuidanceStyle(next) === 'concise';
+            const guidance =
+              question?.text ??
+              (next.candidates.some(({ status }) => status === 'pending')
+                ? concise
+                  ? '下面的做法待核对，采纳后会进入 Skill。'
+                  : '我整理了几条可能用得上的做法。你可以先看它们的出处，再决定采纳哪一条。'
+                : undefined);
+            const content = changesFromPrevious.length
+              ? [
+                  '这次整理了以下调整。',
+                  changesFromPrevious.join('\n'),
+                  guidance,
+                ]
+                  .filter(Boolean)
+                  .join('\n\n')
+              : (guidance ??
+                (draft.preview
+                  ? '这次补充已记录，可以继续调整或更新预览。'
+                  : concise
+                    ? '关键要求已记下。可以继续补充，或点「整理总结」核对。'
+                    : '你可以讲一个课堂例子，比如学生常犯什么错、你会怎么回应。准备好后，点「整理总结」就能核对。'));
+            if (turn && !turn.replied) {
+              const example =
+                !concise &&
+                !/(?:例如|比如|举例)/u.test(question?.text ?? '') &&
+                guidanceExample?.trim();
+              await appendGuidedMessage(
+                db,
+                guidedSessionId,
+                'assistant',
+                example && !content.includes(example)
+                  ? `${content}\n\n${example}`
+                  : content,
+                {
+                  adaptive_turn_message_no: turn.message_no,
+                  reply_to_client_message_id: turn.client_message_id,
+                },
+              );
+            }
+          }
+          return next;
+        });
+      } catch (error) {
+        if (
+          error instanceof AdaptiveCreationError &&
+          error.code === 'ADAPTIVE_REVISION_CONFLICT'
+        ) {
+          const latest = await readSession({ query }, userId, draft.id);
+          if (!latest.analysisPending) return latest;
+        }
+        throw error;
+      }
+    };
     const work = (async () => {
       let proposed;
       const teacherTurns = pendingTeacherTurns(draft);
       const executionQuestion = getAdaptiveExecutionQuestion(draft);
-      const question = executionQuestion ?? draft.creationQuestion;
+      const question =
+        executionQuestion ??
+        (draft.creationQuestion?.impact !== 'execution_rule'
+          ? draft.creationQuestion
+          : null);
       try {
         proposed = await harness.analyse(draft.evidence, undefined, {
           teacherTurns,
           educationDraft: draft.educationDraft,
+          ...(draft.candidates.length > 0 && {
+            existingCandidates: draft.candidates.map(
+              ({ rule, sourceId, quote, status }) => ({
+                rule,
+                sourceId,
+                quote,
+                status,
+              }),
+            ),
+          }),
           hasBase: Boolean(draft.adaptation),
           question,
         });
       } catch (error) {
-        return writeSession({ query }, userId, draft, {
+        return persist({
           analysisError:
             error instanceof AdaptiveCreationError
               ? error.message
@@ -830,22 +1064,47 @@ export function createAdaptiveCreationService(
         executionQuestion &&
         cognition &&
         !sameExecutionQuestion(cognition.creationQuestion, executionQuestion);
-      return writeSession({ query }, userId, draft, {
-        ...cognition,
-        ...(answered && {
-          executionRuleDecisions: draft.executionRuleDecisions?.filter(
-            ({ question }) =>
-              !sameExecutionQuestion(question, executionQuestion),
-          ),
-        }),
-        goal:
-          draft.goal ||
-          proposed.objective.trim() ||
-          '为老师创建一个教学 Skill。',
-        candidates,
-        analysisPending: false,
-        analysisError: null,
-      });
+      const analysedDraft = { ...draft, ...cognition, candidates };
+      const hasTask = hasAdaptiveCreationTask(analysedDraft);
+      const taskGoal = recordedAdaptiveRequirements(
+        analysedDraft.educationDraft,
+      ).educational_goal?.content;
+      return persist(
+        {
+          ...cognition,
+          guidanceStyle: teacherTurns.length
+            ? proposed.cognition?.guidanceStyle
+            : draft.guidanceStyle,
+          ...(draft.guidedSessionId &&
+          !hasTask &&
+          !analysedDraft.creationQuestion
+            ? {
+                creationQuestion: {
+                  dimension: 'educational_goal',
+                  impact: 'deliverable',
+                  text: ADAPTIVE_TEACHING_TASK_QUESTION,
+                },
+              }
+            : {}),
+          ...(answered && {
+            executionRuleDecisions: draft.executionRuleDecisions?.filter(
+              ({ question }) =>
+                !sameExecutionQuestion(question, executionQuestion),
+            ),
+          }),
+          goal: draft.guidedSessionId
+            ? !hasTask
+              ? ''
+              : (taskGoal ?? (proposed.objective.trim() || draft.goal))
+            : draft.goal ||
+              proposed.objective.trim() ||
+              '为老师创建一个教学 Skill。',
+          candidates,
+          analysisPending: false,
+          analysisError: null,
+        },
+        teacherTurns.length ? proposed.cognition?.guidanceExample : undefined,
+      );
     })();
     activeAnalyses.set(key, work);
     try {
@@ -857,6 +1116,45 @@ export function createAdaptiveCreationService(
 
   async function start(userId: string): Promise<AdaptiveCreationSession> {
     return createArtifact({ query }, userId);
+  }
+
+  async function startGuided(userId: string, clientMessageId?: string) {
+    return withTransaction((db) =>
+      createGuidedArtifact(db, userId, { clientMessageId }),
+    );
+  }
+
+  async function createGuidedArtifact(
+    db: Queryable,
+    userId: string,
+    options: { workspaceId?: string; name?: string; clientMessageId?: string },
+  ) {
+    const artifactId = randomUUID();
+    const startKey = options.clientMessageId ?? null;
+    const inserted = await db.query<{ id: string }>(
+      `insert into skill_guided_creation_sessions
+         (user_id, adaptive_start_client_message_id, flow_version, adaptive_session_id, display_name)
+         values ($1, $2, 3, $3, $4)
+       on conflict (user_id, adaptive_start_client_message_id) where adaptive_start_client_message_id is not null
+         do nothing returning id`,
+      [userId, startKey, artifactId, options.name?.slice(0, 200) ?? null],
+    );
+    const newRow = inserted.rows[0];
+    if (newRow) {
+      return createArtifact(db, userId, {
+        ...options,
+        id: artifactId,
+        guidedSessionId: newRow.id,
+      });
+    }
+    const existing = await db.query<{ adaptive_session_id: string }>(
+      `select adaptive_session_id from skill_guided_creation_sessions
+        where user_id = $1 and adaptive_start_client_message_id = $2 and adaptive_session_id is not null`,
+      [userId, startKey],
+    );
+    const existingRow = existing.rows[0];
+    if (!existingRow) conflict();
+    return readSession(db, userId, existingRow.adaptive_session_id);
   }
 
   async function stageZipBase(
@@ -877,13 +1175,22 @@ export function createAdaptiveCreationService(
   async function createArtifact(
     db: Queryable,
     userId: string,
-    workspaceId?: string,
-    name?: string,
+    {
+      id = randomUUID(),
+      workspaceId = id,
+      name,
+      guidedSessionId,
+    }: {
+      id?: string;
+      workspaceId?: string;
+      name?: string;
+      guidedSessionId?: string;
+    } = {},
   ) {
-    const id = randomUUID();
     const next: AdaptiveCreationSession = {
       id,
-      workspaceId: workspaceId ?? id,
+      workspaceId,
+      ...(guidedSessionId ? { guidedSessionId } : {}),
       ...(name ? { artifactName: name } : {}),
       revision: 0,
       goal: '',
@@ -920,6 +1227,7 @@ export function createAdaptiveCreationService(
          left join skill_adaptive_creation_workspaces workspace
            on workspace.id = coalesce(member.workspace_id, member.id) and workspace.user_id = member.user_id
         where member.user_id = $1 and (member.workspace_id = $2 or member.id = $2)
+          and ${visibleAdaptiveArtifact('member')}
         order by member.id <> $2, member.id`,
       [userId, source.workspaceId],
     );
@@ -937,7 +1245,10 @@ export function createAdaptiveCreationService(
 
   async function addArtifact(userId: string, id: string, name: string) {
     const source = await readSession({ query }, userId, id);
-    return createArtifact({ query }, userId, source.workspaceId!, name);
+    const options = { workspaceId: source.workspaceId, name };
+    return source.guidedSessionId
+      ? withTransaction((db) => createGuidedArtifact(db, userId, options))
+      : createArtifact({ query }, userId, options);
   }
 
   async function shareEvidence(
@@ -953,8 +1264,10 @@ export function createAdaptiveCreationService(
         draft: AdaptiveCreationSession;
         workspace: string;
       }>(
-        `select draft, coalesce(workspace_id, id) as workspace from skill_adaptive_creation_sessions
-          where user_id = $1 and id = any($2::uuid[]) order by id for update`,
+        `select artifact.draft, coalesce(artifact.workspace_id, artifact.id) as workspace
+           from skill_adaptive_creation_sessions artifact
+          where artifact.user_id = $1 and artifact.id = any($2::uuid[])
+            and ${visibleAdaptiveArtifact('artifact')} order by artifact.id for update of artifact`,
         [userId, ids],
       );
       const source = result.rows.find(({ draft }) => draft.id === id);
@@ -1002,15 +1315,26 @@ export function createAdaptiveCreationService(
             ),
         );
         if (!additions.length) continue;
-        await writeSession(
+        if (draft.guidedSessionId) {
+          await lockGuidedSession(db, userId, draft);
+          if (draft.analysisPending) {
+            throw new AdaptiveCreationError(
+              'ADAPTIVE_ANALYSIS_PENDING',
+              '请先重试上一条材料或需求的分析。',
+              409,
+            );
+          }
+        }
+        const shared = additions.map((entry) => ({
+          ...entry,
+          id: randomUUID(),
+        }));
+        const next = await writeSession(
           db,
           userId,
           { ...draft, workspaceId: source.workspace },
           {
-            evidence: [
-              ...draft.evidence,
-              ...additions.map((entry) => ({ ...entry, id: randomUUID() })),
-            ],
+            evidence: [...draft.evidence, ...shared],
             preview: stalePreview(draft.preview),
             bundleMerge: undefined,
             analysisPending: true,
@@ -1018,6 +1342,22 @@ export function createAdaptiveCreationService(
             generating: false,
           },
         );
+        if (draft.guidedSessionId) {
+          await appendGuidedMessage(
+            db,
+            draft.guidedSessionId,
+            'user',
+            '我共享了参考材料。',
+            {
+              adaptive_evidence_ids: shared.map(({ id }) => id),
+              adaptive_materials: shared.map(({ name, location }) => ({
+                name,
+                location,
+              })),
+            },
+          );
+          await syncGuidedDraft(db, next, 'collecting');
+        }
         if (draft.generating) stopped.push(draft);
       }
     });
@@ -1062,6 +1402,38 @@ export function createAdaptiveCreationService(
         )
       )
         conflictingRules();
+      if (current.guidedSessionId) {
+        const status = await lockGuidedSession(db, userId, current);
+        if (status !== 'ready_for_confirmation') {
+          throw new AdaptiveCreationError(
+            'ADAPTIVE_GUIDED_CONFIRMATION_REQUIRED',
+            '请先整理需求，再保存版本。',
+            409,
+          );
+        }
+      }
+      const complete = async (
+        saved: NonNullable<AdaptiveCreationSession['saved']>,
+      ) => {
+        if (current.guidedSessionId) {
+          const result = await db.query(
+            `update skill_guided_creation_sessions guided
+                set status = 'completed', package_id = version.package_id, skill_id = version.skill_id,
+                    skill_version_id = version.id, display_name = coalesce(guided.display_name, $4),
+                    completed_at = now(), updated_at = now(), revision_no = guided.revision_no + 1
+               from agent_skill_versions version
+              where guided.id = $1 and version.package_id = $2 and version.id = $3`,
+            [
+              current.guidedSessionId,
+              saved.packageId,
+              saved.skillVersionId,
+              preview.name.slice(0, 200),
+            ],
+          );
+          if (result.rowCount !== 1) conflict();
+        }
+        return writeSession(db, userId, current, { saved });
+      };
       if (current.adaptation) {
         if (!preview.fileChanges) conflict();
         if (!preview.fileChanges.length) {
@@ -1085,7 +1457,7 @@ export function createAdaptiveCreationService(
           preview.fileChanges,
           target,
         );
-        return writeSession(db, userId, current, { saved });
+        return complete(saved);
       }
       const created = await createPackageWithSnapshotTx(
         db,
@@ -1096,11 +1468,9 @@ export function createAdaptiveCreationService(
       const skillVersionId = Object.values(created.skillVersionIds)[0];
       if (!skillVersionId)
         throw new Error('Adaptive creation package missing skill version');
-      return writeSession(db, userId, current, {
-        saved: {
-          packageId: String(created.packageId),
-          skillVersionId: String(skillVersionId),
-        },
+      return complete({
+        packageId: String(created.packageId),
+        skillVersionId: String(skillVersionId),
       });
     });
   }
@@ -1137,6 +1507,17 @@ export function createAdaptiveCreationService(
       );
     }
     const rules = acceptedRules(current);
+    const scope = generationScope(current);
+    const rawPreview =
+      !current.adaptation && current.mergeBase?.retainManuscript
+        ? current.preview
+        : null;
+    const rawScopeChanged =
+      rawPreview &&
+      scopeDimensions.some(
+        (dimension) =>
+          scope?.[dimension] !== current.mergeBase?.scope?.[dimension],
+      );
     if (
       current.adaptation &&
       current.mergeBase?.retainManuscript &&
@@ -1156,24 +1537,26 @@ export function createAdaptiveCreationService(
         409,
       );
     }
-    if (
-      !current.adaptation &&
-      current.preview &&
-      current.mergeBase?.retainManuscript
-    ) {
+    if (rawPreview && !rawScopeChanged) {
       const { skillMd, managedRules } = mergeManuscript(
         current,
-        current.preview,
+        rawPreview,
         rules,
       );
-      const preview = preparePreview({ name: current.preview.name, skillMd });
+      const preview = preparePreview({ name: rawPreview.name, skillMd });
       const recorded = await recordPreviewRequest(
         userId,
         current,
         { ...request, previewHash: preview.hash },
         {
           preview,
-          mergeBase: { ...current.mergeBase, rules, managedRules },
+          mergeBase: {
+            ...current.mergeBase,
+            rules,
+            retainManuscript: true,
+            scope,
+            managedRules,
+          },
         },
       );
       return recorded.session;
@@ -1228,15 +1611,15 @@ export function createAdaptiveCreationService(
     try {
       await refreshLease();
       if (controller.signal.aborted) conflict();
-      const scope = generationScope(current);
       const input = { goal: generationGoal(current, scope), rules, scope };
       let preview: Preview;
       let managedRules: ManagedRule[] | undefined;
       let generatedFiles: SkillFileChange[] | undefined;
       const retainManuscript = Boolean(
-        current.adaptation &&
-        current.preview &&
-        current.mergeBase?.retainManuscript,
+        rawPreview ||
+        (current.adaptation &&
+          current.preview &&
+          current.mergeBase?.retainManuscript),
       );
       if (current.adaptation) {
         if (!harness.adapt)
@@ -1305,8 +1688,68 @@ export function createAdaptiveCreationService(
           preview = prepareAdaptationPreview(current.adaptation, changes);
           generatedFiles = preview.fileChanges;
         }
+      } else if (rawPreview) {
+        const merged = mergeManuscript(current, rawPreview, rules);
+        if (!harness.adapt)
+          throw new Error('Adaptive creation model adapter unavailable');
+        const skill = packageSnapshot({
+          name: rawPreview.name,
+          skillMd: merged.skillMd,
+        }).skills[0]!;
+        const proposed = await harness.adapt(
+          {
+            ...input,
+            skill,
+            paths: ['SKILL.md'],
+            previousScope: current.mergeBase?.scope,
+          },
+          controller.signal,
+        );
+        if (controller.signal.aborted) conflict();
+        if (!Array.isArray(proposed) || !proposed.length) {
+          throw new AdaptiveCreationError(
+            'ADAPTIVE_RECONCILIATION_REQUIRED',
+            '最新要求尚未写入手稿。请重试更新，或打开预览核对并编辑。',
+            409,
+          );
+        }
+        const changes = parseSkillFileChanges(proposed);
+        if (changes.length !== 1 || changes[0]?.path !== 'SKILL.md') {
+          throw new AdaptiveCreationError(
+            'ADAPTIVE_INVALID_FILE_SCOPE',
+            '这次更新只修改手稿 SKILL.md。',
+            422,
+          );
+        }
+        const updated = applySkillFileChanges(skill, changes);
+        const eol = updated.skillMd.includes('\r\n') ? '\r\n' : '\n';
+        if (
+          merged.managedRules.some(
+            (rule) =>
+              managedRulePosition(
+                updated.skillMd,
+                rule.id,
+                ruleBlock(rule, eol),
+              ) < 0,
+          )
+        ) {
+          throw new AdaptiveCreationError(
+            'ADAPTIVE_RECONCILIATION_REQUIRED',
+            '新要求与已采纳的做法有重叠。请在对话里核对做法后再更新。',
+            409,
+          );
+        }
+        managedRules = merged.managedRules;
+        preview = preparePreview({
+          name: rawPreview.name,
+          skillMd: updated.skillMd,
+        });
       } else {
-        const manuscript = await harness.compose(input, controller.signal);
+        const previousDraft = previousChecklistDraft(current, rules);
+        const manuscript = await harness.compose(
+          previousDraft ? { ...input, previousDraft } : input,
+          controller.signal,
+        );
         if (controller.signal.aborted) conflict();
         const seen = new Set<string>();
         managedRules = current.candidates.flatMap(({ id, rule, status }) => {
@@ -1333,7 +1776,13 @@ export function createAdaptiveCreationService(
             : item,
         ),
         authority: retainManuscript ? current.authority : 'checklist',
-        mergeBase: { rules, retainManuscript, managedRules, generatedFiles },
+        mergeBase: {
+          rules,
+          retainManuscript,
+          scope,
+          managedRules,
+          generatedFiles,
+        },
       });
     } catch (error) {
       const latest = await get(userId, current.id);
@@ -1347,6 +1796,70 @@ export function createAdaptiveCreationService(
       if (activePreviews.get(current.id) === active)
         activePreviews.delete(current.id);
     }
+  }
+
+  async function submitGuidedTurn(
+    userId: string,
+    id: string,
+    command: Extract<AdaptiveCreationChange, { type: 'turn' }>,
+    instruction: string,
+    added: AdaptiveEvidence[],
+  ) {
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify([instruction, command.materials]))
+      .digest('hex');
+    const { current, draft } = await withTransaction(async (db) => {
+      const current = await readSession(db, userId, id, true);
+      const guidedSessionId = current.guidedSessionId!;
+      if (command.clientMessageId) {
+        const prior = await findGuidedTurn(
+          db,
+          guidedSessionId,
+          command.clientMessageId,
+        );
+        if (prior) {
+          if (prior.request_hash !== requestHash) conflict();
+          return { current, draft: prior.replied ? undefined : current };
+        }
+      }
+      checkRevision(current, command.revision);
+      await lockGuidedSession(db, userId, current);
+      if (current.analysisPending) {
+        throw new AdaptiveCreationError(
+          'ADAPTIVE_ANALYSIS_PENDING',
+          '请先重试上一条材料或需求的分析。',
+          409,
+        );
+      }
+      const draft = await writeSession(db, userId, current, {
+        bundleMerge: undefined,
+        evidence: [...current.evidence, ...added],
+        analysisPending: true,
+        analysisError: null,
+        preview: stalePreview(current.preview),
+        generating: false,
+      });
+      await appendGuidedMessage(
+        db,
+        guidedSessionId,
+        'user',
+        instruction || '我添加了参考材料。',
+        {
+          adaptive_request_hash: requestHash,
+          adaptive_evidence_ids: added.map(({ id }) => id),
+          adaptive_materials: command.materials.map(({ name, location }) => ({
+            name,
+            location,
+          })),
+        },
+        command.clientMessageId,
+      );
+      await syncGuidedDraft(db, draft, 'collecting');
+      return { current, draft };
+    });
+    if (!draft) return current;
+    stopReplacedPreview(current);
+    return analyse(userId, draft);
   }
 
   async function change(
@@ -1397,12 +1910,13 @@ export function createAdaptiveCreationService(
       }
       return generate(userId, current, request);
     }
-    checkRevision(current, command.revision);
+    if (!(current.guidedSessionId && command.type === 'turn'))
+      checkRevision(current, command.revision);
 
     switch (command.type) {
       case 'turn': {
         const instruction = command.instruction.trim();
-        const turnId = String(current.revision + 1);
+        const turnId = String(command.revision + 1);
         const added: AdaptiveEvidence[] = [
           ...(instruction
             ? [
@@ -1426,6 +1940,9 @@ export function createAdaptiveCreationService(
             '请描述教学任务或添加材料。',
             422,
           );
+        }
+        if (current.guidedSessionId) {
+          return submitGuidedTurn(userId, id, command, instruction, added);
         }
         const draft = await writeInputs(userId, current, {
           evidence: [...current.evidence, ...added],
@@ -1690,7 +2207,11 @@ export function createAdaptiveCreationService(
           goal: current.goal || command.name,
           preview,
           authority: 'raw_draft',
-          mergeBase: { rules: acceptedRules(current), retainManuscript: true },
+          mergeBase: {
+            rules: acceptedRules(current),
+            retainManuscript: true,
+            scope: generationScope(current),
+          },
         });
       }
       case 'chooseChecklist': {
@@ -1703,6 +2224,11 @@ export function createAdaptiveCreationService(
           conflict();
         return writeSession({ query }, userId, current, {
           authority: 'checklist',
+          ...(!current.adaptation && {
+            ...archiveManuscript(current),
+            preview: stalePreview(preview),
+            mergeBase: undefined,
+          }),
         });
       }
       case 'resolveBundleMerge': {
@@ -1802,6 +2328,7 @@ export function createAdaptiveCreationService(
             ...current.mergeBase,
             rules,
             retainManuscript: true,
+            scope: generationScope(current),
             managedRules,
           },
         });
@@ -1811,6 +2338,7 @@ export function createAdaptiveCreationService(
 
   return {
     start,
+    startGuided,
     stageZipBase,
     get,
     change,

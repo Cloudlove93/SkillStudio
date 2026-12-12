@@ -116,7 +116,7 @@ export async function readAdaptiveMaterial(
       },
     );
     evidence = parseAdaptiveWordHtml(name, value);
-  } else if (/\.(txt|md|csv)$/i.test(name)) {
+  } else if (/\.(txt|md|csv|json|ya?ml|js|ts|py|html|css)$/i.test(name)) {
     const content = await file.text();
     evidence = content.trim() ? [{ name, content }] : [];
   } else {

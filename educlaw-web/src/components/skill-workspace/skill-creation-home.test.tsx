@@ -32,7 +32,6 @@ describe('SkillCreationHome', () => {
       onSend: vi.fn(),
       onFiles: vi.fn(),
       onRemoveDocument: vi.fn(),
-      onOpenMultimodal: vi.fn(),
       onOpenManual: vi.fn(),
       onOpenDocument: vi.fn(),
       onOpenImport: vi.fn(),
@@ -78,11 +77,10 @@ describe('SkillCreationHome', () => {
     expect(props.onSend).toHaveBeenCalledWith('帮我设计一个分层教学 Skill');
   });
 
-  it('shows all five creation methods and their matching operation guides', () => {
+  it('shows all four creation methods and their matching operation guides', () => {
     renderHome();
     const expected = [
       ['对话萃取', '先描述一个教学场景'],
-      ['行为归纳', '先完成任务，再归纳方法'],
       ['材料提炼', '上传材料，说明提炼方向'],
       ['改编迁移', '上传 Skill 包，说明改编需求'],
       ['专家编写', '直接进入需求编写'],
@@ -98,13 +96,8 @@ describe('SkillCreationHome', () => {
     }
   });
 
-  it('routes behavior, adaptation and expert authoring through existing entry points', () => {
+  it('routes adaptation and expert authoring through existing entry points', () => {
     const props = renderHome();
-
-    choose('行为归纳');
-    dismissGuide();
-    act(() => button('开始行为归纳').click());
-    expect(props.onOpenMultimodal).toHaveBeenCalledOnce();
 
     choose('改编迁移');
     dismissGuide();
@@ -157,7 +150,7 @@ describe('SkillCreationHome', () => {
     });
     act(() => button('添加素材').click());
     expect(document.body.textContent).toContain('教案 / 课例 / 反思文档');
-    expect(document.body.textContent).toContain('课堂音视频');
+    expect(document.body.textContent).not.toContain('课堂音视频');
 
     act(() => button('移除 课堂反思.md').click());
     expect(onRemoveDocument).toHaveBeenCalledWith(0);

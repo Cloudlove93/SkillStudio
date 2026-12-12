@@ -808,6 +808,8 @@ export const liteApi = {
     guidedActionRequest<{ enabled: boolean }>(token, ADAPTIVE_CREATION_ACTION, { type: 'capability' }),
   startAdaptiveCreation: (token: string) =>
     guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'start' }),
+  startGuidedAdaptiveCreation: (token: string, clientMessageId: string) =>
+    guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'startGuided', clientMessageId }),
   adaptiveCreationSession: (token: string, sessionId: string) =>
     guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'get', sessionId }),
   adaptiveCreationArtifacts: (token: string, sessionId: string) =>

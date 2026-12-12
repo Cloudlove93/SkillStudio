@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { getAdaptiveExecutionQuestion } from '@educlaw/shared';
+import type { GuidedEducationDimension } from '@educlaw/shared';
 import type {
   AdaptiveCreationHarness,
   AdaptiveCreationService,
@@ -19,6 +22,20 @@ if (
 }
 
 const owner = 'adaptive-test-teacher';
+const classroomDimensions = {
+  educational_goal: '帮老师点评课堂练习。',
+  audience_context: '面向七年级语文课堂。',
+  input_evidence: '依据学生的作答和参考答案。',
+  teaching_strategy: '先指出一处值得保留的做法。',
+  action_adaptation: '学生卡住时，先给一个提示。',
+  boundaries_responsibility: '教师负责决定最终评分。',
+  completion_evidence: '交付一条有依据的改进建议。',
+} satisfies Record<GuidedEducationDimension, string>;
+const classroomBrief = Object.values(classroomDimensions).join('\n');
+const shorterFeedback = '正式反馈每句不超过 20 字。';
+const existingFeedback = '正式反馈每句不超过 30 字。';
+const helpWithExamples = '我有了这些要求，但想你带着我用例子逐步核对。';
+const classroomRevision = '交付两句建议，每句最多 20 字。';
 const manuscript = `---
 name: adaptive-feedback
 description: 用于老师复核学生课堂反馈的任务。
@@ -47,16 +64,14 @@ let packageCount: () => Promise<number>;
 let start: (actor?: string) => Promise<string>;
 let lastComposedRules: string[];
 let lastComposedGoal: string;
-let lastComposedScope:
-  | {
-      educational_goal?: string;
-      audience_context?: string;
-      completion_evidence?: string;
-    }
-  | undefined;
+let lastComposedPreviousDraft: { name: string; skillMd: string } | undefined;
+let lastComposedScope: Parameters<
+  AdaptiveCreationHarness['compose']
+>[0]['scope'];
 let delayCompose: Promise<void> | undefined;
 let composeStarted: (() => void) | undefined;
 let failAnalysis = false;
+let omitManualScopePatch = false;
 
 describe.skipIf(!url)(
   'adaptive creation with PostgreSQL and real package version persistence',
@@ -70,8 +85,112 @@ describe.skipIf(!url)(
       const { createAdaptiveCreationService } =
         await import('./adaptive-creation-service.js');
       service = createAdaptiveCreationService({
-        analyse: async (evidence) => {
+        analyse: async (evidence, _signal, context) => {
           if (failAnalysis) throw new Error('transient test provider error');
+          const revision = evidence.at(-1);
+          if (revision?.content === shorterFeedback)
+            return {
+              objective: '课堂反馈',
+              candidates: [],
+              cognition: {
+                observations: [
+                  {
+                    dimension: 'completion_evidence' as const,
+                    op: 'replace' as const,
+                    quote: revision.content,
+                    sourceId: revision.id,
+                  },
+                ],
+              },
+            };
+          if (revision?.content === helpWithExamples)
+            return {
+              objective: '课堂反馈',
+              candidates: [],
+              cognition: {
+                observations: [],
+                guidanceStyle: 'guided' as const,
+                guidanceExample:
+                  '例如，先用一份没有引用原文的学生答案来核对做法。',
+              },
+            };
+          if (revision?.content === classroomRevision) {
+            return {
+              objective: classroomDimensions.educational_goal,
+              candidates: [
+                {
+                  rule: classroomRevision,
+                  quote: classroomRevision,
+                  sourceId: revision.id,
+                },
+              ],
+              cognition: {
+                observations: [
+                  {
+                    dimension: 'completion_evidence' as const,
+                    quote: classroomRevision,
+                    sourceId: revision.id,
+                    op: 'replace' as const,
+                  },
+                ],
+                question: {
+                  dimension: 'completion_evidence' as const,
+                  impact: 'execution_rule' as const,
+                  text: `新要求「${classroomRevision.slice(0, -1)}」，这条做法是否写入 Skill？`,
+                  options: [],
+                },
+              },
+            };
+          }
+          const classroom = evidence.find(
+            ({ content }) => content === classroomBrief,
+          );
+          if (classroom)
+            return {
+              objective: '语文课堂练习点评',
+              candidates: [],
+              cognition: {
+                question: context?.question,
+                observations: (
+                  Object.entries(classroomDimensions) as [
+                    GuidedEducationDimension,
+                    string,
+                  ][]
+                ).map(([dimension, quote]) => ({
+                  dimension,
+                  quote,
+                  sourceId: classroom.id,
+                  op: 'set' as const,
+                })),
+              },
+            };
+          if (
+            evidence[0]?.content === '你好' &&
+            evidence[0]?.kind === 'teacher'
+          ) {
+            const clarification = evidence.find(
+              ({ content }) => content === '帮我给学生的课堂练习写一条反馈。',
+            );
+            return {
+              objective: clarification
+                ? '课堂练习反馈'
+                : '老师尚未说明具体的教学场景与交付物，需先确认任务范围。',
+              candidates: [],
+              cognition: {
+                observations: clarification
+                  ? [
+                      {
+                        dimension: 'educational_goal' as const,
+                        op: 'set' as const,
+                        sourceId: clarification.id,
+                        quote: clarification.content,
+                      },
+                    ]
+                  : [],
+                question: null,
+              },
+            };
+          }
           const mixed = evidence.find(
             (item) => item.content === '面向高二！解释给 2 分。',
           );
@@ -279,15 +398,33 @@ describe.skipIf(!url)(
             ],
           };
         },
-        compose: async ({ goal, rules, scope }) => {
+        compose: async ({ goal, rules, scope, previousDraft }) => {
           lastComposedGoal = goal;
           lastComposedRules = rules;
           lastComposedScope = scope;
+          lastComposedPreviousDraft = previousDraft;
           composeStarted?.();
           await delayCompose;
           return { name: '课堂反馈', skillMd: manuscript };
         },
-        adapt: async ({ skill, rules }) => {
+        adapt: async ({ skill, rules, scope }) => {
+          if (
+            scope?.completion_evidence === shorterFeedback &&
+            skill.skillMd.includes(existingFeedback)
+          )
+            return omitManualScopePatch
+              ? []
+              : [
+                  {
+                    path: 'SKILL.md',
+                    operation: 'update',
+                    content: skill.skillMd.replace(
+                      existingFeedback,
+                      shorterFeedback,
+                    ),
+                    reason: '更新老师指定的输出长度',
+                  },
+                ];
           const original = skill.bundle?.files[0];
           if (!original) return [];
           let content = original.content;
@@ -319,8 +456,360 @@ describe.skipIf(!url)(
       start = async (actor = owner) => (await service.start(actor)).id;
     });
 
+    it('records a grounded revision in the conversation and updates the previous generated draft', async () => {
+      const actor = `${owner}-guided-revision-${randomUUID()}`;
+      const { getGuidedCreationDetail, summarizeGuidedCreation } =
+        await import('./guided-creation-service.js');
+      const started = await service.startGuided(actor, 'guided-revision');
+      const selector = {
+        auth_user_id: actor,
+        session_id: started.guidedSessionId!,
+      };
+      const initial = await service.change(actor, started.id, {
+        type: 'turn',
+        revision: started.revision,
+        instruction: classroomBrief,
+        materials: [],
+      });
+      const firstSummary = await getGuidedCreationDetail(selector);
+      await summarizeGuidedCreation({
+        ...selector,
+        revision_no: firstSummary.revision_no,
+      });
+      const generated = await service.change(actor, started.id, {
+        type: 'preview',
+        revision: initial.revision,
+        allowPending: false,
+      });
+      expect(lastComposedScope).toMatchObject({
+        input_evidence: classroomDimensions.input_evidence,
+        boundaries_responsibility:
+          classroomDimensions.boundaries_responsibility,
+      });
+      const updated = await service.change(actor, started.id, {
+        type: 'turn',
+        revision: generated.revision,
+        instruction: classroomRevision,
+        materials: [],
+      });
+      const reply = await getGuidedCreationDetail(selector);
+      expect(reply.status).toBe('collecting');
+      expect(reply.messages.at(-1)?.content).toContain(classroomRevision);
+      expect(updated.candidates[0].status).toBe('pending');
+      expect(updated.preview?.stale).toBe(true);
+      const adopted = await service.change(actor, started.id, {
+        type: 'adopt',
+        revision: updated.revision,
+        candidateId: updated.candidates[0].id,
+      });
+      expect(adopted.creationQuestion).toBeNull();
+      expect(
+        getAdaptiveExecutionQuestion({
+          ...adopted,
+          creationQuestion: updated.creationQuestion,
+        }),
+      ).toBeUndefined();
+      const current = await getGuidedCreationDetail(selector);
+      await summarizeGuidedCreation({
+        ...selector,
+        revision_no: current.revision_no,
+      });
+      const revised = await service.change(actor, started.id, {
+        type: 'preview',
+        revision: adopted.revision,
+        allowPending: false,
+      });
+      expect(lastComposedScope?.completion_evidence).toBe(classroomRevision);
+      expect(lastComposedPreviousDraft).toEqual({
+        name: generated.preview!.name,
+        skillMd: generated.preview!.skillMd,
+      });
+      await service.change(actor, started.id, {
+        type: 'save',
+        revision: revised.revision,
+        previewHash: revised.preview!.hash,
+      });
+      expect((await getGuidedCreationDetail(selector)).status).toBe(
+        'completed',
+      );
+    });
+
     afterAll(async () => {
       await closeDb?.();
+    });
+
+    it('returns all seven recorded dimensions when reopening and confirming the original guided draft', async () => {
+      const actor = `${owner}-guided-dimensions-${randomUUID()}`;
+      const { getGuidedCreationDetail, summarizeGuidedCreation } =
+        await import('./guided-creation-service.js');
+      const { query } = await import('./db.js');
+      const adaptive = await service.startGuided(actor, 'guided-dimensions');
+      const selector = {
+        auth_user_id: actor,
+        session_id: adaptive.guidedSessionId!,
+      };
+      await service.change(actor, adaptive.id, {
+        type: 'turn',
+        revision: adaptive.revision,
+        clientMessageId: 'guided-dimensions-turn',
+        instruction: classroomBrief,
+        materials: [],
+      });
+      const stored = await query<{
+        draft_json: Record<string, { content: string }>;
+      }>(
+        'select draft_json from skill_guided_creation_sessions where id = $1 and user_id = $2',
+        [selector.session_id, actor],
+      );
+      const readContent = (draft: Record<string, { content: string }> = {}) =>
+        Object.fromEntries(
+          Object.entries(draft).map(([key, entry]) => [key, entry.content]),
+        );
+      expect(readContent(stored.rows[0].draft_json)).toEqual(
+        classroomDimensions,
+      );
+
+      // Earlier versions projected only the generation scope into guided drafts.
+      await query(
+        'update skill_guided_creation_sessions set draft_json = draft_json - $3::text[] where id = $1 and user_id = $2',
+        [
+          selector.session_id,
+          actor,
+          [
+            'input_evidence',
+            'teaching_strategy',
+            'action_adaptation',
+            'boundaries_responsibility',
+          ],
+        ],
+      );
+      const reopened = await getGuidedCreationDetail(selector);
+      expect(readContent(reopened.education_draft)).toEqual(
+        classroomDimensions,
+      );
+      const confirmed = await summarizeGuidedCreation({
+        ...selector,
+        revision_no: reopened.revision_no,
+      });
+      expect(
+        Object.fromEntries(
+          confirmed.confirmation?.sections.map(({ key, content }) => [
+            key,
+            content,
+          ]) ?? [],
+        ),
+      ).toEqual(classroomDimensions);
+    });
+
+    it('asks for the task rather than recording a missing task as an educational goal', async () => {
+      const actor = `${owner}-guided-greeting-${randomUUID()}`;
+      const { getGuidedCreationDetail } =
+        await import('./guided-creation-service.js');
+      const started = await service.startGuided(actor, 'guided-greeting');
+      const selector = {
+        auth_user_id: actor,
+        session_id: started.guidedSessionId!,
+      };
+      const greeting = await service.change(actor, started.id, {
+        type: 'turn',
+        revision: started.revision,
+        clientMessageId: 'guided-greet-turn',
+        instruction: '你好',
+        materials: [],
+      });
+      expect(greeting.goal).toBe('');
+      expect(greeting.creationQuestion?.text).toContain('哪件教学任务');
+      const pending = await getGuidedCreationDetail(selector);
+      expect(pending.education_draft).toEqual({});
+      expect(pending.messages.at(-1)?.content).toBe(
+        greeting.creationQuestion?.text,
+      );
+
+      const task = '帮我给学生的课堂练习写一条反馈。';
+      const clarified = await service.change(actor, started.id, {
+        type: 'turn',
+        revision: greeting.revision,
+        clientMessageId: 'guided-clarify-turn',
+        instruction: task,
+        materials: [],
+      });
+      expect(clarified.goal).toBe(task);
+      expect(
+        (await getGuidedCreationDetail(selector)).education_draft
+          ?.educational_goal?.content,
+      ).toBe(task);
+    });
+
+    it('resumes an adaptive conversation and its completed version in guided history', async () => {
+      const actor = `${owner}-guided-conversation-${randomUUID()}`;
+      const {
+        getGuidedCreationDetail,
+        listGuidedCreations,
+        summarizeGuidedCreation,
+      } = await import('./guided-creation-service.js');
+      const [started, replayedStart] = await Promise.all([
+        service.startGuided(actor, 'guided-start'),
+        service.startGuided(actor, 'guided-start'),
+      ]);
+      expect(replayedStart.id).toBe(started.id);
+      const selector = {
+        auth_user_id: actor,
+        session_id: started.guidedSessionId!,
+      };
+      const first = await service.change(actor, started.id, {
+        type: 'turn',
+        revision: started.revision,
+        clientMessageId: 'guided-first',
+        instruction: '制作课堂反馈 Skill，先提醒学生补写单位。',
+        materials: [],
+      });
+      const secondTurn = {
+        type: 'turn' as const,
+        revision: first.revision,
+        clientMessageId: 'guided-second',
+        instruction: '',
+        materials: [
+          { name: '评分表.txt', content: '追加作业须由老师另行批准。' },
+        ],
+      };
+      failAnalysis = true;
+      try {
+        const failed = await service.change(actor, started.id, secondTurn);
+        expect(failed.analysisPending).toBe(true);
+        expect(
+          (await getGuidedCreationDetail(selector)).messages.map(
+            ({ role }) => role,
+          ),
+        ).toEqual(['user', 'assistant', 'user']);
+      } finally {
+        failAnalysis = false;
+      }
+      const second = await service.change(actor, started.id, secondTurn);
+      expect(
+        (await service.change(actor, started.id, secondTurn)).evidence,
+      ).toEqual(second.evidence);
+      expect(second.evidence).toHaveLength(2);
+      expect(second.candidates.map(({ status }) => status)).toEqual([
+        'pending',
+        'pending',
+      ]);
+      const detail = await getGuidedCreationDetail(selector);
+      expect(detail.adaptive_session_id).toBe(started.id);
+      expect(detail.messages.map(({ role }) => role)).toEqual([
+        'user',
+        'assistant',
+        'user',
+        'assistant',
+      ]);
+      expect(detail.messages[2].metadata.adaptive_evidence_ids).toEqual([
+        second.evidence[1].id,
+      ]);
+      expect(
+        (await listGuidedCreations({ auth_user_id: actor })).items.map(
+          ({ id }) => id,
+        ),
+      ).toEqual([started.guidedSessionId]);
+      const adopted = await service.change(actor, started.id, {
+        type: 'adopt',
+        revision: second.revision,
+        candidateId: second.candidates[0].id,
+      });
+      const latest = await getGuidedCreationDetail(selector);
+      const summary = await summarizeGuidedCreation({
+        ...selector,
+        revision_no: latest.revision_no,
+      });
+      expect(summary.status).toBe('ready_for_confirmation');
+      expect(summary.current_step).toBeNull();
+      expect(
+        summary.confirmation?.sections.map(({ content }) => content),
+      ).not.toContain('待确认');
+      expect(summary.confirmation?.sections).toContainEqual(
+        expect.objectContaining({ content: '先提醒学生补写单位' }),
+      );
+      expect(
+        summary.confirmation?.sections.map(({ content }) => content).join(' '),
+      ).not.toContain('追加作业');
+      const preview = await service.change(actor, started.id, {
+        type: 'preview',
+        revision: adopted.revision,
+        allowPending: true,
+      });
+      const save = {
+        type: 'save' as const,
+        revision: preview.revision,
+        previewHash: preview.preview!.hash,
+      };
+      const saved = await service.change(actor, started.id, save);
+      expect((await service.change(actor, started.id, save)).saved).toEqual(
+        saved.saved,
+      );
+      expect(await getGuidedCreationDetail(selector)).toMatchObject({
+        status: 'completed',
+        package_id: saved.saved!.packageId,
+        skill_id: expect.any(String),
+        skill_version_id: saved.saved!.skillVersionId,
+      });
+      const sibling = await service.addArtifact(actor, started.id, '补充产物');
+      expect(sibling.workspaceId).toBe(started.workspaceId);
+      expect(sibling.guidedSessionId).not.toBe(started.guidedSessionId);
+      expect(
+        await getGuidedCreationDetail({
+          ...selector,
+          session_id: sibling.guidedSessionId!,
+        }),
+      ).toMatchObject({
+        adaptive_session_id: sibling.id,
+        display_name: '补充产物',
+      });
+    });
+
+    it('records explicitly shared material in the linked artifact conversation', async () => {
+      const actor = `${owner}-guided-share`;
+      const { deleteGuidedCreation, getGuidedCreationDetail } =
+        await import('./guided-creation-service.js');
+      const parent = await service.startGuided(actor);
+      const source = await service.change(actor, parent.id, {
+        type: 'turn',
+        revision: parent.revision,
+        instruction: '',
+        materials: [{ name: '评分表.txt', content: '先提醒学生补写单位。' }],
+      });
+      const child = await service.addArtifact(actor, source.id, '课堂记录');
+      await service.shareEvidence(actor, source.id, {
+        revision: source.revision,
+        evidenceIds: [source.evidence[0].id],
+        targets: [{ artifactId: child.id, revision: child.revision }],
+      });
+      const draft = await service.get(actor, child.id);
+      await service.change(actor, child.id, {
+        type: 'retryAnalysis',
+        revision: draft.revision,
+      });
+      const selector = {
+        auth_user_id: actor,
+        session_id: child.guidedSessionId!,
+      };
+      const detail = await getGuidedCreationDetail(selector);
+      expect(detail.messages.map(({ role }) => role)).toEqual([
+        'user',
+        'assistant',
+      ]);
+      expect(detail.messages[0].metadata.adaptive_evidence_ids).toEqual([
+        draft.evidence[0].id,
+      ]);
+      await deleteGuidedCreation({
+        ...selector,
+        revision_no: detail.revision_no,
+      });
+      expect(
+        (await service.listArtifacts(actor, source.id)).artifacts.map(
+          ({ id }) => id,
+        ),
+      ).toEqual([source.id]);
+      await expect(service.get(actor, child.id)).rejects.toMatchObject({
+        statusCode: 404,
+      });
     });
 
     it('keeps a critical execution question through unrelated edits and rejects publishing until answered', async () => {
@@ -960,6 +1449,142 @@ describe.skipIf(!url)(
         allowPending: true,
       });
       expect(withdrawn.preview?.skillMd).toBe(raw.preview?.skillMd);
+    });
+
+    it('applies a new confirmed requirement to an authored draft before allowing it to be saved', async () => {
+      const actor = `${owner}-manual-update-${randomUUID()}`;
+      const initial = await service.startGuided(actor, 'authored-update');
+      const skillMd =
+        manuscript + '\n' + existingFeedback + '\n教师手写的教学例外。';
+      const authored = await service.change(actor, initial.id, {
+        type: 'author',
+        revision: initial.revision,
+        name: '教师手稿',
+        skillMd,
+      });
+      const updated = await service.change(actor, initial.id, {
+        type: 'turn',
+        revision: authored.revision,
+        instruction: shorterFeedback,
+        materials: [],
+      });
+      const { getGuidedCreationDetail, summarizeGuidedCreation } =
+        await import('./guided-creation-service.js');
+      const selector = {
+        auth_user_id: actor,
+        session_id: initial.guidedSessionId!,
+      };
+      const detail = await getGuidedCreationDetail(selector);
+      await summarizeGuidedCreation({
+        ...selector,
+        revision_no: detail.revision_no,
+      });
+      omitManualScopePatch = true;
+      try {
+        await expect(
+          service.change(actor, initial.id, {
+            type: 'preview',
+            revision: updated.revision,
+            allowPending: false,
+          }),
+        ).rejects.toMatchObject({ code: 'ADAPTIVE_RECONCILIATION_REQUIRED' });
+      } finally {
+        omitManualScopePatch = false;
+      }
+      const stillStale = await service.get(actor, initial.id);
+      expect(stillStale.preview?.stale).toBe(true);
+      await expect(
+        service.change(actor, initial.id, {
+          type: 'save',
+          revision: stillStale.revision,
+          previewHash: stillStale.preview!.hash,
+        }),
+      ).rejects.toMatchObject({ code: 'ADAPTIVE_REVISION_CONFLICT' });
+      const revised = await service.change(actor, initial.id, {
+        type: 'preview',
+        revision: stillStale.revision,
+        allowPending: false,
+      });
+      expect(revised.preview?.skillMd).toBe(
+        skillMd.replace(existingFeedback, shorterFeedback),
+      );
+      expect(revised.authority).toBe('raw_draft');
+      await service.change(actor, initial.id, {
+        type: 'save',
+        revision: revised.revision,
+        previewHash: revised.preview!.hash,
+      });
+      expect((await getGuidedCreationDetail(selector)).status).toBe(
+        'completed',
+      );
+    });
+
+    it('switches between concise and guided responses as the teacher supplies requirements or asks for help', async () => {
+      const actor = `${owner}-guidance-${randomUUID()}`;
+      const initial = await service.startGuided(actor, 'guidance');
+      const { getGuidedCreationDetail } =
+        await import('./guided-creation-service.js');
+      const read = () =>
+        getGuidedCreationDetail({
+          auth_user_id: actor,
+          session_id: initial.guidedSessionId!,
+        });
+      const opening = await service.change(actor, initial.id, {
+        type: 'turn',
+        revision: initial.revision,
+        instruction: '你好',
+        materials: [],
+      });
+      expect(opening.creationQuestion?.dimension).toBe('educational_goal');
+      const ready = await service.change(actor, initial.id, {
+        type: 'turn',
+        revision: opening.revision,
+        instruction: classroomBrief,
+        materials: [],
+      });
+      expect(ready.creationQuestion).toBeNull();
+      expect((await read()).messages.at(-1)?.content).toContain(
+        '关键要求已记下',
+      );
+      const guided = await service.change(actor, initial.id, {
+        type: 'turn',
+        revision: ready.revision,
+        instruction: helpWithExamples,
+        materials: [],
+      });
+      expect(guided.guidanceStyle).toBe('guided');
+      expect(guided.educationDraft).toEqual(ready.educationDraft);
+      expect((await read()).messages.at(-1)?.content).toContain(
+        '讲一个课堂例子',
+      );
+      expect((await read()).messages.at(-1)?.content).toContain(
+        '先用一份没有引用原文的学生答案',
+      );
+    });
+
+    it('archives an authored manuscript when the teacher chooses to generate from the checklist', async () => {
+      const id = await start();
+      const original = manuscript + '\n教师手写例外，保留在旧手稿。';
+      const raw = await service.change(owner, id, {
+        type: 'author',
+        revision: 0,
+        name: '教师手稿',
+        skillMd: original,
+      });
+      const selected = await service.change(owner, id, {
+        type: 'chooseChecklist',
+        revision: raw.revision,
+        previewHash: raw.preview!.hash,
+      });
+      expect(selected.preview?.stale).toBe(true);
+      expect(selected.archivedManuscripts?.at(-1)?.skillMd).toBe(original);
+      const generated = await service.change(owner, id, {
+        type: 'preview',
+        revision: selected.revision,
+        allowPending: false,
+      });
+      expect(generated.preview?.skillMd).toBe(manuscript);
+      expect(generated.archivedManuscripts?.at(-1)?.skillMd).toBe(original);
     });
 
     it('preserves teacher wording and asks for review when a withdrawn rule overlaps it', async () => {

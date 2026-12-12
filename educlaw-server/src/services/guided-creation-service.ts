@@ -1,4 +1,5 @@
 import type {
+  AdaptiveCreationSession,
   AgentPackageSnapshot,
   GuidedConfirmationCard,
   GuidedCreationDocument,
@@ -17,7 +18,9 @@ import type {
   GuidedSkillDraft,
   StructuredGuidedInput,
 } from '@educlaw/shared';
+import { hasAdaptiveCreationTask, recordedAdaptiveRequirements } from '@educlaw/shared';
 import { query, withTransaction } from './db.js';
+import { adaptiveGuidedSummary } from './adaptive-creation-cognition.js';
 import {
   parseStructuredGuidedInput,
   structuredInputToEducationDraft,
@@ -48,6 +51,7 @@ import {
 } from './guided-creation-policy.js';
 import {
   applyEducationOperations,
+  buildAdaptiveConfirmationCard,
   buildEducationConfirmationCard,
   educationDraftToGenerationBrief,
   evaluateEducationFlow,
@@ -1053,6 +1057,7 @@ function mapSession(row: Record<string, unknown>): GuidedCreationSession {
     Partial<Record<GuidedDraftField, GuidedFieldState>>
   >(row.field_states_json, {});
   const flowVersion = Math.max(1, Number(row.flow_version ?? 1));
+  const adaptiveSessionId = asNullableId(row.adaptive_session_id);
   const storedProgress = parseJson<unknown[]>(row.confirmed_stages_json, []);
   const confirmedStages = storedProgress.filter(
     (stage): stage is GuidedCreationStage =>
@@ -1069,6 +1074,10 @@ function mapSession(row: Record<string, unknown>): GuidedCreationSession {
           completedSteps,
         )
       : null;
+  const educationDraft = adaptiveSessionId
+    ? recordedAdaptiveRequirements(educationEvaluation?.normalized_draft)
+    : educationEvaluation?.normalized_draft;
+  const confirmation = parseJson<GuidedConfirmationCard | null>(row.confirmation_json, null);
   const legacyEvaluation =
     flowVersion >= 3
       ? evaluateDraft({}, {})
@@ -1081,6 +1090,7 @@ function mapSession(row: Record<string, unknown>): GuidedCreationSession {
         : evaluateDraft(storedDraft as GuidedSkillDraft, storedStates);
   return {
     id: String(row.id),
+    ...(adaptiveSessionId ? { adaptive_session_id: adaptiveSessionId } : {}),
     history_kind: 'session',
     history_available: true,
     display_name:
@@ -1110,19 +1120,19 @@ function mapSession(row: Record<string, unknown>): GuidedCreationSession {
         : '',
     draft: flowVersion >= 3 ? {} : legacyEvaluation.normalized_draft,
     field_states: legacyEvaluation.field_states,
-    education_draft: educationEvaluation?.normalized_draft,
+    education_draft: educationDraft,
     flow_version: flowVersion,
     confirmed_stages: flowVersion === 2 ? confirmedStages : [],
     next_stage: flowVersion === 2 ? nextGuidedStage(confirmedStages) : null,
     completed_steps: flowVersion >= 3 ? completedSteps : undefined,
-    current_step:
-      flowVersion >= 3
+    current_step: adaptiveSessionId
+      ? null
+      : flowVersion >= 3
         ? (educationEvaluation?.current_step ?? null)
         : undefined,
-    confirmation: parseJson<GuidedConfirmationCard | null>(
-      row.confirmation_json,
-      null,
-    ),
+    confirmation: adaptiveSessionId && confirmation
+      ? buildAdaptiveConfirmationCard(educationDraft ?? {})
+      : confirmation,
     revision_no: Number(row.revision_no),
     package_id: asNullableId(row.package_id),
     skill_id: asNullableId(row.skill_id),
@@ -1200,6 +1210,7 @@ async function getLegacyAssetHistory(input: {
             from skill_guided_creation_sessions g
            where g.user_id = p.user_id
              and g.package_id = p.id
+             and (g.adaptive_session_id is null or g.skill_id = s.id)
              and g.deleted_at is null
              and g.creation_mode = 'guided'
         )`,
@@ -1326,7 +1337,26 @@ export async function getGuidedCreationDetail(input: {
       order by m.message_no asc`,
     [input.session_id, input.auth_user_id],
   );
-  return { ...mapSession(row), messages: messageResult.rows.map(mapMessage) };
+  const detail = mapSession(row);
+  if (detail.adaptive_session_id) {
+    // Older guided rows projected only the three generation-scope fields.
+    const { rows } = await query<{ draft: AdaptiveCreationSession }>(
+      `select artifact.draft
+         from skill_guided_creation_sessions guided
+         join skill_adaptive_creation_sessions artifact
+           on artifact.id = guided.adaptive_session_id and artifact.user_id = guided.user_id
+        where guided.id = $1 and guided.user_id = $2 and guided.revision_no = $3
+          and guided.deleted_at is null`,
+      [detail.id, input.auth_user_id, detail.revision_no],
+    );
+    if (rows[0]) {
+      detail.education_draft = adaptiveGuidedSummary(rows[0].draft);
+      if (detail.confirmation) {
+        detail.confirmation = buildAdaptiveConfirmationCard(detail.education_draft);
+      }
+    }
+  }
+  return { ...detail, messages: messageResult.rows.map(mapMessage) };
 }
 
 export async function listGuidedCreations(input: {
@@ -1373,6 +1403,7 @@ export async function listGuidedCreations(input: {
          from skill_guided_creation_sessions g
         where g.user_id = p.user_id
           and g.package_id = p.id
+          and (g.adaptive_session_id is null or g.skill_id = s.id)
           and g.deleted_at is null
           and g.creation_mode = 'guided'
      )`,
@@ -2053,6 +2084,13 @@ export async function processGuidedCreationMessage(input: {
     auth_user_id: input.auth_user_id,
     session_id: input.session_id,
   });
+  if (session.adaptive_session_id) {
+    throw new GuidedCreationError(
+      'GUIDED_ADAPTIVE_TURN_REQUIRED',
+      '请在需求对话中继续补充。',
+      409,
+    );
+  }
   const existingUserMessage = session.messages.find(
     (message) => message.client_message_id === clientMessageId,
   );
@@ -2552,8 +2590,85 @@ export async function cancelGuidedCreation(input: {
   });
 }
 
-// User-triggered summary: confirm the current step first. It may produce the
-// final card only when all five steps were already confirmed in order.
+async function summarizeAdaptiveGuidedCreation(
+  input: { auth_user_id: string; session_id: string; revision_no: number },
+  adaptiveSessionId: string,
+) {
+  await withTransaction(async (db) => {
+    const adaptive = await db.query<{ draft: AdaptiveCreationSession }>(
+      `select draft from skill_adaptive_creation_sessions
+        where id = $1 and user_id = $2 for update`,
+      [adaptiveSessionId, input.auth_user_id],
+    );
+    const locked = await db.query<{
+      status: GuidedCreationStatus;
+      revision_no: number;
+    }>(
+      `select status, revision_no from skill_guided_creation_sessions
+        where id = $1 and user_id = $2 and adaptive_session_id = $3 and deleted_at is null
+        for update`,
+      [input.session_id, input.auth_user_id, adaptiveSessionId],
+    );
+    const row = locked.rows[0];
+    const artifact = adaptive.rows[0]?.draft;
+    if (
+      !artifact ||
+      !row ||
+      !['collecting', 'ready_for_confirmation', 'failed'].includes(row.status)
+    ) {
+      throw new GuidedCreationError(
+        'GUIDED_SESSION_NOT_EDITABLE',
+        '当前 Skill 草稿不能继续编辑',
+        409,
+      );
+    }
+    if (row.status === 'ready_for_confirmation') return;
+    if (row.revision_no !== input.revision_no) {
+      throw new GuidedCreationError(
+        'SESSION_REVISION_CONFLICT',
+        '草稿已更新，请刷新后重试',
+        409,
+        true,
+      );
+    }
+    if (artifact.analysisPending) {
+      throw new GuidedCreationError(
+        'GUIDED_ADAPTIVE_ANALYSIS_PENDING',
+        '请先完成当前材料分析。',
+        409,
+        true,
+      );
+    }
+    if (!hasAdaptiveCreationTask(artifact)) {
+      throw new GuidedCreationError(
+        'GUIDED_ADAPTIVE_EMPTY_DRAFT',
+        '请先描述教学任务或添加材料。',
+        422,
+      );
+    }
+    const draft = adaptiveGuidedSummary(artifact);
+    const confirmation = buildAdaptiveConfirmationCard(draft);
+    await db.query(
+      `insert into skill_guided_creation_messages (session_id, message_no, role, content, metadata_json)
+       select $1, coalesce(max(message_no), 0) + 1, 'assistant', $2, $3::jsonb
+         from skill_guided_creation_messages where session_id = $1`,
+      [
+        input.session_id,
+        '已整理需求。请检查教学目标、材料和已采纳的做法。',
+        JSON.stringify({ manual_summary: true, confirmation }),
+      ],
+    );
+    await db.query(
+      `update skill_guided_creation_sessions
+          set status = 'ready_for_confirmation', confirmation_json = $2::jsonb, draft_json = $3::jsonb,
+              error_json = null, revision_no = revision_no + 1, updated_at = now()
+        where id = $1`,
+      [input.session_id, JSON.stringify(confirmation), JSON.stringify(draft)],
+    );
+  });
+  return getGuidedCreationDetail(input);
+}
+
 export async function summarizeGuidedCreation(input: {
   auth_user_id: string;
   session_id: string;
@@ -2563,6 +2678,9 @@ export async function summarizeGuidedCreation(input: {
     auth_user_id: input.auth_user_id,
     session_id: input.session_id,
   });
+  if (session.adaptive_session_id)
+    return summarizeAdaptiveGuidedCreation(input, session.adaptive_session_id);
+  // Preserve the step-by-step summary for the original V3 flow.
   if (session.status === 'ready_for_confirmation') return session;
   if (session.status !== 'collecting' && session.status !== 'failed') {
     throw new GuidedCreationError(
@@ -2772,6 +2890,13 @@ export async function confirmGuidedCreation(input: {
     session_id: input.session_id,
   });
   if (session.status === 'completed') return session;
+  if (session.adaptive_session_id) {
+    throw new GuidedCreationError(
+      'GUIDED_ADAPTIVE_PREVIEW_REQUIRED',
+      '请先查看预览并确认保存。',
+      409,
+    );
+  }
   if (session.revision_no !== input.revision_no) {
     throw new GuidedCreationError(
       'SESSION_REVISION_CONFLICT',

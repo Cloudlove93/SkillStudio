@@ -7,6 +7,8 @@ import type {
 } from '../index.js';
 
 export const ADAPTIVE_CREATION_ACTION = 'creation.adaptive';
+export const ADAPTIVE_TEACHING_TASK_QUESTION =
+  '你想让这个 Skill 帮你完成哪件教学任务？';
 
 export const GUIDED_EDUCATION_LABELS = {
   educational_goal: '教育目标',
@@ -17,6 +19,26 @@ export const GUIDED_EDUCATION_LABELS = {
   boundaries_responsibility: '边界与责任',
   completion_evidence: '完成与证据',
 } satisfies Record<GuidedEducationDimension, string>;
+
+export function recordedAdaptiveRequirements(
+  draft?: GuidedEducationDraft,
+): GuidedEducationDraft {
+  const recorded: GuidedEducationDraft = {};
+  for (const dimension of Object.keys(
+    GUIDED_EDUCATION_LABELS,
+  ) as GuidedEducationDimension[]) {
+    const section = draft?.[dimension];
+    if (
+      section?.content.trim() &&
+      section.evidence.some(
+        ({ source }) => source === 'user_explicit' || source === 'user_adopted',
+      )
+    ) {
+      recorded[dimension] = section;
+    }
+  }
+  return recorded;
+}
 
 export interface AdaptiveMaterial {
   name: string;
@@ -78,6 +100,7 @@ export interface AdaptiveFileConflict {
 
 export interface AdaptiveCreationSession {
   id: string;
+  guidedSessionId?: string;
   workspaceId?: string;
   artifactName?: string;
   revision: number;
@@ -85,6 +108,7 @@ export interface AdaptiveCreationSession {
   evidence: AdaptiveEvidence[];
   candidates: AdaptiveCandidate[];
   educationDraft?: GuidedEducationDraft;
+  guidanceStyle?: 'guided' | 'concise';
   educationThrough?: string;
   educationWithdrawn?: GuidedEducationDimension[];
   creationQuestion?: AdaptiveCreationQuestion | null;
@@ -112,6 +136,7 @@ export interface AdaptiveCreationSession {
   mergeBase?: {
     rules: string[];
     retainManuscript: boolean;
+    scope?: Partial<Record<GuidedEducationDimension, string>>;
     managedRules?: { id: string; rule: string }[];
     generatedFiles?: SkillFileChange[];
   };
@@ -136,6 +161,32 @@ export interface AdaptiveCreationSession {
     fileDiffs?: SkillFileDiff[];
   } | null;
   saved: { packageId: string; skillVersionId: string } | null;
+}
+
+export function adaptiveGuidanceStyle(
+  session?: Pick<
+    AdaptiveCreationSession,
+    'educationDraft' | 'guidanceStyle'
+  > | null,
+): NonNullable<AdaptiveCreationSession['guidanceStyle']> {
+  if (session?.guidanceStyle) return session.guidanceStyle;
+  const draft = recordedAdaptiveRequirements(session?.educationDraft);
+  return draft.educational_goal &&
+    draft.completion_evidence &&
+    (draft.audience_context || draft.input_evidence)
+    ? 'concise'
+    : 'guided';
+}
+
+export function hasAdaptiveCreationTask(
+  session: AdaptiveCreationSession,
+): boolean {
+  return Boolean(
+    recordedAdaptiveRequirements(session.educationDraft).educational_goal ||
+    session.candidates.length ||
+    session.adaptation ||
+    session.preview,
+  );
 }
 
 export interface AdaptiveBaseSelection {
@@ -181,6 +232,7 @@ export type AdaptiveCreationChange =
       type: 'turn';
       revision: number;
       instruction: string;
+      clientMessageId?: string;
       materials: AdaptiveMaterial[];
     }
   | {
@@ -240,8 +292,40 @@ export type AdaptiveCreationRequest =
 
 /** A checked execution choice remains valid only while its adopted rule is current. */
 export function getAdaptiveExecutionQuestion(session: AdaptiveCreationSession) {
-  if (session.creationQuestion?.impact === 'execution_rule')
-    return session.creationQuestion;
+  const question = session.creationQuestion;
+  if (question?.impact === 'execution_rule') {
+    // An inclusion question can cite the evidence verbatim even if the model
+    // omitted its structured option. Other questions still require a decision.
+    const trimCitation = (value: string) =>
+      value.trim().replace(/[。！？.!?]+$/u, '');
+    const quotes = [...question.text.matchAll(/「([^」]+)」|“([^”]+)”/gu)].map(
+      ([, cornerQuote, curlyQuote]) => trimCitation(cornerQuote ?? curlyQuote),
+    );
+    const cited =
+      !question.options?.length &&
+      /(?:这|该)条做法(?:是否|要不要)(?:写入|纳入|加入)\s*Skill[？?]\s*$/u.test(
+        question.text,
+      )
+        ? session.candidates.filter(({ quote }) =>
+            quotes.includes(trimCitation(quote)),
+          )
+        : [];
+    if (cited.length !== 1) return question;
+    const candidate = cited[0]!;
+    if (candidate.status !== 'accepted') {
+      return {
+        ...question,
+        options: [
+          {
+            candidateId: candidate.id,
+            rule: candidate.rule,
+            sourceId: candidate.sourceId,
+            quote: candidate.quote,
+          },
+        ],
+      };
+    }
+  }
   return session.executionRuleDecisions?.find(
     ({ candidateId, rule }) =>
       !session.candidates.some(

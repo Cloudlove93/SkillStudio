@@ -1,36 +1,36 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type {
   GuidedCreationDocument,
   GuidedCreationSessionDetail,
   GuidedCreationStage,
+  GuidedEducationDimension,
 } from '@educlaw/shared';
 import {
-  ArrowLeft,
-  ArrowUp,
   BookOpenCheck,
   Check,
   ChevronDown,
   FileText,
   Loader2,
   Layers3,
-  Paperclip,
   RotateCcw,
   Sparkles,
-  X,
 } from 'lucide-react';
 import { educationScenarios } from './education-scenarios';
 import {
   shouldDisplayPendingGuidedMessage,
   type PendingGuidedMessage,
 } from './guided-optimistic-message';
-import { ConversationTurnNavigation } from './ConversationTurnNavigation';
 import { collectConversationTurns } from './conversation-turn-navigation';
 import { MarkdownContent } from '../lite/lite-rendering';
 import {
   deriveGuidedCreationProgress,
   GUIDED_CREATION_STEP_DEFINITIONS,
 } from './guided-creation-progress';
-import { useConversationAutoScroll } from './use-conversation-auto-scroll';
+import {
+  GuidedAssistantMessage,
+  GuidedConfirmationFrame,
+  GuidedConversationFrame,
+} from './GuidedConversationFrame';
 
 type Props = {
   session: GuidedCreationSessionDetail | null;
@@ -46,6 +46,23 @@ type Props = {
   onRetry: () => void;
   onFiles: (files: FileList) => void;
   onRemoveDocument: (index: number) => void;
+  adaptive?: {
+    input: string;
+    onInput: (value: string) => void;
+    documents: readonly { name: string }[];
+    canSend: boolean;
+    canAttach: boolean;
+    canSummarize: boolean;
+    hasPreview?: boolean;
+    inputLocked?: boolean;
+    focusDimension?: GuidedEducationDimension;
+    currentAssistantPrompt?: string;
+    composerPlaceholder?: string;
+    fileTypes: string;
+    conversationTools: ReactNode;
+    conversationResult?: ReactNode;
+    resultScrollKey?: string;
+  };
 };
 
 const phaseSteps = [
@@ -64,12 +81,16 @@ const guidedStageLabels: Record<GuidedCreationStage, string> = {
 };
 
 export function GuidedSkillCreationPanel(props: Props) {
-  const [input, setInput] = useState('');
+  const [localInput, setLocalInput] = useState('');
   const [showConversation, setShowConversation] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const messageListRef = useRef<HTMLDivElement>(null);
+  const { adaptive } = props;
+  const input = adaptive?.input ?? localInput;
+  const setInput = adaptive?.onInput ?? setLocalInput;
+  const canSend = adaptive?.canSend ?? Boolean(input.trim());
   const isConfirmation = props.session?.status === 'ready_for_confirmation';
-  const documentsLocked = Boolean(props.session);
+  const documentsLocked = adaptive
+    ? !adaptive.canAttach
+    : Boolean(props.session);
   const isFinalizing = Boolean(
     props.busy &&
     ['generating', 'validating', 'saving'].includes(props.phase || ''),
@@ -97,18 +118,23 @@ export function GuidedSkillCreationPanel(props: Props) {
     [props.pendingMessage, props.session?.messages, showPendingMessage],
   );
   const latestMessage = props.session?.messages.at(-1);
+  const latestAssistant = props.session?.messages
+    .filter(({ role }) => role === 'assistant')
+    .at(-1);
   const conversationScrollKey = [
     props.session?.id ?? 'new',
     props.session?.messages.length ?? 0,
     latestMessage?.id ?? '',
     latestMessage?.content.length ?? 0,
     latestMessage?.content.slice(-32) ?? '',
-    showPendingMessage ? props.pendingMessage?.clientMessageId ?? 'pending' : '',
-    showPendingMessage ? props.pendingMessage?.content.length ?? 0 : 0,
+    showPendingMessage
+      ? (props.pendingMessage?.clientMessageId ?? 'pending')
+      : '',
+    showPendingMessage ? (props.pendingMessage?.content.length ?? 0) : 0,
     props.busy ? 'busy' : 'idle',
+    adaptive?.resultScrollKey ?? '',
     showConversation ? 'conversation' : 'summary',
   ].join('|');
-  useConversationAutoScroll(messageListRef, conversationScrollKey);
   const guidedStage =
     props.session &&
     props.session.flow_version === 2 &&
@@ -118,7 +144,7 @@ export function GuidedSkillCreationPanel(props: Props) {
   const educationProgress =
     props.session &&
     (props.session.flow_version >= 3 || Boolean(props.session.education_draft))
-      ? deriveGuidedCreationProgress(props.session)
+      ? deriveGuidedCreationProgress(props.session, adaptive?.focusDimension)
       : null;
   const guidedStageProgress =
     guidedStage && props.session
@@ -131,8 +157,8 @@ export function GuidedSkillCreationPanel(props: Props) {
 
   const send = () => {
     const value = input.trim();
-    if (!value || props.busy) return;
-    setInput('');
+    if (!canSend || props.busy) return;
+    if (!adaptive) setInput('');
     props.onSend(value);
   };
 
@@ -193,79 +219,87 @@ export function GuidedSkillCreationPanel(props: Props) {
     );
   }
 
-  if (isConfirmation && !showConversation) {
+  if (isConfirmation && !adaptive && !showConversation) {
     return (
-      <main className="skill-center skill-confirmation-view">
-        <div className="skill-confirmation-page skill-view-enter">
+      <GuidedConfirmationFrame
+        onBack={() => setShowConversation(true)}
+        subtitle="确认后会创建 Skill v1，当前对话和草案都会继续保留。"
+      >
+        <div className="skill-confirm-grid">
+          {props.session?.confirmation?.sections.map((section) => (
+            <section key={section.key}>
+              <span>
+                <Check size={13} />
+              </span>
+              <div>
+                <h3>{section.title}</h3>
+                <p>{section.content}</p>
+              </div>
+            </section>
+          ))}
+        </div>
+        {props.error && (
+          <InlineError error={props.error} onRetry={props.onRetry} />
+        )}
+        <div className="skill-confirm-actions">
           <button
-            className="skill-text-button"
+            className="skill-secondary-button"
             onClick={() => setShowConversation(true)}
           >
-            <ArrowLeft size={15} />
-            返回对话补充
+            继续修改
           </button>
-          <span className="skill-eyebrow">生成前确认</span>
-          <h1>确认这个 Skill 的工作方式</h1>
-          <p className="skill-page-subtitle">
-            确认后会创建 Skill v1，当前对话和草案都会继续保留。
-          </p>
-          <div className="skill-confirm-grid">
-            {props.session?.confirmation?.sections.map((section) => (
-              <section key={section.key}>
-                <span>
-                  <Check size={13} />
-                </span>
-                <div>
-                  <h3>{section.title}</h3>
-                  <p>{section.content}</p>
-                </div>
-              </section>
-            ))}
-          </div>
-          {props.error && (
-            <InlineError error={props.error} onRetry={props.onRetry} />
-          )}
-          <div className="skill-confirm-actions">
-            <button
-              className="skill-secondary-button"
-              onClick={() => setShowConversation(true)}
-            >
-              继续修改
-            </button>
-            <button
-              className="skill-primary-button"
-              onClick={props.onConfirm}
-              disabled={props.busy}
-            >
-              {props.busy ? (
-                <Loader2 size={16} className="spin" />
-              ) : (
-                <Sparkles size={16} />
-              )}
-              确认并生成 Skill
-            </button>
-          </div>
+          <button
+            className="skill-primary-button"
+            onClick={props.onConfirm}
+            disabled={props.busy}
+          >
+            {props.busy ? (
+              <Loader2 size={16} className="spin" />
+            ) : (
+              <Sparkles size={16} />
+            )}
+            确认并生成 Skill
+          </button>
         </div>
-      </main>
+      </GuidedConfirmationFrame>
     );
   }
 
   return (
-    <main className="skill-center">
-      <div
-        className="skill-conversation-shell skill-view-enter"
-        onDragOver={(event) => {
-          if (!documentsLocked) event.preventDefault();
-        }}
-        onDrop={(event) => {
-          if (documentsLocked) return;
-          event.preventDefault();
-          if (event.dataTransfer.files.length) {
-            props.onFiles(event.dataTransfer.files);
-          }
-        }}
-      >
-        {isConfirmation && (
+    <GuidedConversationFrame
+      turns={conversationTurns}
+      scrollKey={conversationScrollKey}
+      sessionId={props.session?.id}
+      hasConversation={hasConversation}
+      busy={props.busy}
+      input={input}
+      onInput={setInput}
+      onSend={send}
+      canSend={canSend}
+      inputLocked={adaptive?.inputLocked}
+      placeholder={
+        adaptive?.composerPlaceholder ??
+        (props.session
+          ? '补充你的想法，或选择上方建议…'
+          : '描述你想创建的 Skill…')
+      }
+      documents={adaptive?.documents ?? props.documents}
+      fileTypes={adaptive?.fileTypes}
+      onFiles={documentsLocked ? undefined : props.onFiles}
+      onRemoveDocument={documentsLocked ? undefined : props.onRemoveDocument}
+      onSummarize={
+        props.session &&
+        !isConfirmation &&
+        (!adaptive || (adaptive.canSummarize && !adaptive.hasPreview))
+          ? () => {
+              setShowConversation(false);
+              props.onSummarize();
+            }
+          : undefined
+      }
+      conversationStatus={
+        !adaptive &&
+        isConfirmation && (
           <div className="skill-conversation-status">
             <span>需求已经整理完成</span>
             <button
@@ -275,98 +309,15 @@ export function GuidedSkillCreationPanel(props: Props) {
               查看确认页
             </button>
           </div>
-        )}
-
-        <div className="skill-message-scroll-region">
-          <ConversationTurnNavigation
-            containerRef={messageListRef}
-            turns={conversationTurns}
-          />
-          <div
-            ref={messageListRef}
-            className={`skill-message-list ${hasConversation ? '' : 'is-empty'}`}
-          >
-            {!hasConversation ? (
-              <div className="skill-empty-conversation">
-                <div className="skill-empty-icon">
-                  <Sparkles size={24} aria-hidden="true" />
-                </div>
-                <h2>从一个教学目标开始</h2>
-                <p>描述你的教学目标，我会协助梳理需求并生成可运行的 Skill。</p>
-                <div className="skill-starter-section">
-                  <span>精选教学场景</span>
-                  <div className="skill-starter-chips">
-                    {educationScenarios.map((scenario) => {
-                      const ScenarioIcon =
-                        scenario.tone === 'codex-orange'
-                          ? BookOpenCheck
-                          : Layers3;
-                      return (
-                        <button
-                          key={scenario.id}
-                          className={`skill-starter-card is-${scenario.tone}`}
-                          onClick={() => setInput(scenario.prompt)}
-                        >
-                          <span className="skill-starter-card-icon">
-                            <ScenarioIcon size={20} aria-hidden="true" />
-                          </span>
-                          <span className="skill-starter-card-copy">
-                            <strong>{scenario.label}</strong>
-                            <small>{scenario.description}</small>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <>
-                {props.session?.messages.map((message) => (
-                  <MessageBubble
-                    key={message.id}
-                    message={message}
-                    turnId={
-                      message.role === 'user'
-                        ? `guided-turn-${message.id}`
-                        : undefined
-                    }
-                    onOption={(option) => {
-                      if (educationProgress) {
-                        if (!props.busy) props.onSend(option);
-                      } else {
-                        // Preserve the legacy V1/V2 option behavior: users can
-                        // edit a suggested answer before sending it.
-                        setInput(option);
-                      }
-                    }}
-                  />
-                ))}
-                {showPendingMessage && props.pendingMessage && (
-                  <div
-                    id={`guided-turn-${props.pendingMessage.clientMessageId}`}
-                    className="skill-user-message is-pending"
-                  >
-                    {props.pendingMessage.content}
-                  </div>
-                )}
-              </>
-            )}
-            {props.busy && !isFinalizing && (
-              <div className="skill-assistant-message is-thinking">
-                <span />
-                <span />
-                <span />
-              </div>
-            )}
-          </div>
-        </div>
-
-        {props.error && (
+        )
+      }
+      error={
+        props.error && (
           <InlineError error={props.error} onRetry={props.onRetry} />
-        )}
-
-        <div className="skill-composer-wrap">
+        )
+      }
+      composerLead={
+        <>
           {educationProgress ? (
             <div className="skill-guided-progress" aria-label="共创进度">
               <span>共创进度</span>
@@ -380,22 +331,26 @@ export function GuidedSkillCreationPanel(props: Props) {
                   : educationProgress.completedStepCount ===
                       educationProgress.totalStepCount
                     ? '全部步骤已完成'
-                    : '等待确认下一步'}
+                    : adaptive
+                      ? null
+                      : '等待确认下一步'}
               </small>
             </div>
           ) : guidedStageProgress ? (
             <div className="skill-guided-progress" aria-label="共创进度">
               <span>共创进度</span>
               <strong>
-                已完成 {guidedStageProgress.completed}/{guidedStageProgress.total}
+                已完成 {guidedStageProgress.completed}/
+                {guidedStageProgress.total}
               </strong>
-              <small>
-                当前：{guidedStageProgress.currentLabel}
-              </small>
+              <small>当前：{guidedStageProgress.currentLabel}</small>
             </div>
           ) : null}
           {educationProgress && props.session && (
-            <nav className="skill-interview-steps" aria-label="Skill 引导阶段">
+            <nav
+              className={`skill-interview-steps${adaptive ? ' is-adaptive' : ''}`}
+              aria-label="Skill 引导阶段"
+            >
               {GUIDED_CREATION_STEP_DEFINITIONS.map((step, index) => {
                 const progressStep = educationProgress?.steps[index];
                 const completed = progressStep?.status === 'completed';
@@ -414,111 +369,98 @@ export function GuidedSkillCreationPanel(props: Props) {
               })}
             </nav>
           )}
-          {props.documents.length > 0 && (
-            <div className="skill-document-row">
-              {props.documents.map((document, index) => (
-                <span key={`${document.name}-${index}`}>
-                  <FileText size={13} />
-                  {document.name}
-                  {!documentsLocked && (
-                    <button
-                      type="button"
-                      onClick={() => props.onRemoveDocument(index)}
-                      aria-label={`移除 ${document.name}`}
-                    >
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  )}
-                </span>
-              ))}
-            </div>
-          )}
-          <div className="skill-composer">
-            <textarea
-              aria-label="共创建议与补充说明"
-              name="guided-skill-message"
-              autoComplete="off"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey) {
-                  event.preventDefault();
-                  send();
-                }
-              }}
-              placeholder={
-                props.session
-                  ? '补充你的想法，或选择上方建议…'
-                  : '描述你想创建的 Skill…'
-              }
-              rows={2}
-            />
-            <div className="skill-composer-actions">
-              <input
-                ref={fileInputRef}
-                name="guided-skill-materials"
-                hidden
-                type="file"
-                multiple
-                accept=".txt,.md,.docx,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                onChange={(event) => {
-                  if (event.target.files?.length) {
-                    props.onFiles(event.target.files);
-                  }
-                  event.target.value = '';
-                }}
-              />
-              {!documentsLocked && (
-                <button
-                  className="skill-material-icon-button"
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  title="添加教学材料"
-                  aria-label="添加教学材料"
-                >
-                  <Paperclip size={16} aria-hidden="true" />
-                </button>
-              )}
-              <span>Enter 发送 · Shift + Enter 换行</span>
-              {props.session && !isConfirmation && (
-                <button
-                  type="button"
-                  className="skill-summarize-button"
-                  onClick={props.onSummarize}
-                  disabled={props.busy}
-                  title="我已经说得差不多了，先整理成方案"
-                  aria-label="整理总结并确认"
-                >
-                  整理总结
-                </button>
-              )}
-              <button
-                type="button"
-                className="skill-send-button"
-                onClick={send}
-                disabled={!input.trim() || props.busy}
-                aria-label="发送共创消息"
-              >
-                {props.busy ? (
-                  <Loader2 size={16} className="spin" aria-hidden="true" />
-                ) : (
-                  <ArrowUp size={16} aria-hidden="true" />
-                )}
-              </button>
+        </>
+      }
+    >
+      {!hasConversation ? (
+        <div className="skill-empty-conversation">
+          <div className="skill-empty-icon">
+            <Sparkles size={24} aria-hidden="true" />
+          </div>
+          <h2>从一个教学目标开始</h2>
+          <p>描述你的教学目标，我会协助梳理需求并生成可运行的 Skill。</p>
+          <div className="skill-starter-section">
+            <span>精选教学场景</span>
+            <div className="skill-starter-chips">
+              {educationScenarios.map((scenario) => {
+                const ScenarioIcon =
+                  scenario.tone === 'codex-orange' ? BookOpenCheck : Layers3;
+                return (
+                  <button
+                    key={scenario.id}
+                    className={`skill-starter-card is-${scenario.tone}`}
+                    onClick={() => setInput(scenario.prompt)}
+                  >
+                    <span className="skill-starter-card-icon">
+                      <ScenarioIcon size={20} aria-hidden="true" />
+                    </span>
+                    <span className="skill-starter-card-copy">
+                      <strong>{scenario.label}</strong>
+                      <small>{scenario.description}</small>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
-      </div>
-    </main>
+      ) : (
+        <>
+          {props.session?.messages.map((message) => (
+            <MessageBubble
+              key={message.id}
+              message={
+                adaptive?.currentAssistantPrompt &&
+                message.id === latestMessage?.id &&
+                message.role === 'assistant'
+                  ? { ...message, content: adaptive.currentAssistantPrompt }
+                  : message
+              }
+              followup={
+                adaptive && message.id === latestAssistant?.id
+                  ? adaptive.conversationTools
+                  : undefined
+              }
+              turnId={
+                message.role === 'user'
+                  ? `guided-turn-${message.id}`
+                  : undefined
+              }
+              onOption={(option) => {
+                if (educationProgress && !adaptive) {
+                  if (!props.busy) props.onSend(option);
+                } else {
+                  // Preserve the legacy V1/V2 option behavior: users can
+                  // edit a suggested answer before sending it.
+                  setInput(option);
+                }
+              }}
+            />
+          ))}
+          {adaptive && !latestAssistant && adaptive.conversationTools}
+          {adaptive?.conversationResult}
+          {showPendingMessage && props.pendingMessage && (
+            <div
+              id={`guided-turn-${props.pendingMessage.clientMessageId}`}
+              className="skill-user-message is-pending"
+            >
+              {props.pendingMessage.content}
+            </div>
+          )}
+        </>
+      )}
+    </GuidedConversationFrame>
   );
 }
 
 function MessageBubble({
   message,
+  followup,
   turnId,
   onOption,
 }: {
   message: GuidedCreationSessionDetail['messages'][number];
+  followup?: ReactNode;
   turnId?: string;
   onOption: (option: string) => void;
 }) {
@@ -529,32 +471,44 @@ function MessageBubble({
       : [];
   }, [message.metadata]);
   if (message.role === 'user') {
+    const entries = message.metadata.adaptive_materials;
+    const materials = Array.isArray(entries)
+      ? [
+          ...new Set(
+            entries.flatMap((entry) =>
+              entry && typeof entry.name === 'string' ? [entry.name] : [],
+            ),
+          ),
+        ]
+      : [];
     return (
       <div id={turnId} className="skill-user-message">
         {message.content}
+        {materials.length > 0 && (
+          <div className="skill-message-materials">{materials.join('、')}</div>
+        )}
       </div>
     );
   }
   return (
-    <div className="skill-assistant-block">
-      <div className="skill-assistant-avatar">
-        <Sparkles size={14} />
-      </div>
-      <div>
-        <div className="skill-assistant-message">
-          <MarkdownContent content={message.content} />
-        </div>
-        {options.length > 0 && (
-          <div className="skill-option-row">
-            {options.map((option) => (
-              <button key={option} onClick={() => onOption(option)}>
-                {option}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+    <GuidedAssistantMessage
+      followup={
+        <>
+          {options.length > 0 && (
+            <div className="skill-option-row">
+              {options.map((option) => (
+                <button key={option} onClick={() => onOption(option)}>
+                  {option}
+                </button>
+              ))}
+            </div>
+          )}
+          {followup}
+        </>
+      }
+    >
+      <MarkdownContent content={message.content} />
+    </GuidedAssistantMessage>
   );
 }
 

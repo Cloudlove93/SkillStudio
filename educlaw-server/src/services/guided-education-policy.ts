@@ -1,4 +1,4 @@
-import { GUIDED_EDUCATION_LABELS } from '@educlaw/shared';
+import { GUIDED_EDUCATION_LABELS, recordedAdaptiveRequirements } from '@educlaw/shared';
 import type {
   GuidedConfirmationCard,
   GuidedCreationStep,
@@ -361,6 +361,12 @@ export function buildEducationConfirmationCard(
             : draft[dimension]!.content.trim(),
     })),
   };
+}
+
+export function buildAdaptiveConfirmationCard(draft: GuidedEducationDraft): GuidedConfirmationCard {
+  const recorded = recordedAdaptiveRequirements(draft);
+  const card = buildEducationConfirmationCard(recorded);
+  return { ...card, sections: card.sections.filter(({ key }) => Object.hasOwn(recorded, key)) };
 }
 
 export function educationDraftToGenerationBrief(

@@ -877,6 +877,11 @@
   line-height: 1.6;
   white-space: pre-wrap;
 }
+.skill-message-materials {
+  margin-top: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 .skill-assistant-block {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
@@ -1073,6 +1078,10 @@
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.skill-interview-steps.is-adaptive .skill-interview-step em {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .skill-interview-step.is-complete,
 .skill-interview-step.is-active {

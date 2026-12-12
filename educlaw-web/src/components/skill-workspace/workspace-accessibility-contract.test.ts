@@ -30,7 +30,7 @@ describe('workspace accessibility contract', () => {
   });
 
   it('labels the main conversation composers for assistive technology', () => {
-    const guided = read('./GuidedSkillCreationPanel.tsx');
+    const guided = read('./GuidedConversationFrame.tsx');
     const run = read('./SkillRunWorkspace.tsx');
     const arena = read('./SkillArenaWorkspace.tsx');
 

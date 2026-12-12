@@ -6,32 +6,43 @@ import {
   type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { GuidedCreationDocument } from '@educlaw/shared';
 import {
   ArrowUp,
   FileText,
-  FileVideo2,
   MessageCircle,
   Plus,
   Sparkles,
   X,
 } from 'lucide-react';
 
-type SkillCreationHomeProps = {
-  documents: GuidedCreationDocument[];
+export type SkillCreationHomeProps = {
+  documents: readonly (GuidedCreationDocument | { name: string })[];
   busy: boolean;
   onSend: (content: string) => void;
   onFiles: (files: FileList) => void | Promise<void>;
   onRemoveDocument: (index: number) => void;
-  onOpenMultimodal: () => void;
   onOpenManual: () => void;
   onOpenDocument?: (instruction: string) => void;
   onOpenImport?: () => void;
   onOpenRepository: () => void;
   selectedMethodIndex?: number;
   onSelectedMethodChange?: (index: number) => void;
+  hideCreationMethods?: boolean;
+  adaptive?: {
+    instruction: string;
+    onChange: (value: string) => void;
+    onSubmit: () => void;
+    onSelectBase?: () => void;
+    onAuthor?: () => void;
+    intro?: string;
+    notice?: string;
+    blocked?: boolean;
+  };
+  feedback?: ReactNode;
 };
 
 type CreationMethod = {
@@ -63,22 +74,6 @@ const CREATION_METHODS: CreationMethod[] = [
       title: '先描述一个教学场景',
       message: '请直接说出您的需求，想要做一个什么场景的教育Skill',
       hint: '点击高亮输入框即可开始描述',
-      action: '我知道了',
-    },
-  },
-  {
-    state: '行为态 · 实践',
-    name: '行为归纳',
-    color: '#b97c28',
-    color2: '#dda94f',
-    description: '从真实行为证据中归纳可复用的方法。',
-    placeholder: '完成一次任务后，让系统把过程归纳成可复用的 Skill',
-    guide: {
-      target: 'composer',
-      title: '先完成任务，再归纳方法',
-      message:
-        '请先执行一遍您的任务，得到满意的结果之后再输入“请将上述生成过程总结归纳成一个Skill”',
-      hint: '点击高亮输入框即可开始',
       action: '我知道了',
     },
   },
@@ -144,12 +139,14 @@ export function SkillCreationHome({
   onSend,
   onFiles,
   onRemoveDocument,
-  onOpenMultimodal,
   onOpenManual,
   onOpenDocument,
   onOpenImport,
   selectedMethodIndex,
   onSelectedMethodChange,
+  hideCreationMethods,
+  adaptive,
+  feedback,
 }: SkillCreationHomeProps) {
   const [input, setInput] = useState('');
   const [dragActive, setDragActive] = useState(false);
@@ -166,9 +163,18 @@ export function SkillCreationHome({
   const attachmentWrapRef = useRef<HTMLDivElement>(null);
   const guideCardRef = useRef<HTMLElement>(null);
   const methodButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const methodIndex = selectedMethodIndex ?? internalMethodIndex;
+  const showCreationMethods = !adaptive && !hideCreationMethods;
+  const methodIndex = showCreationMethods
+    ? (selectedMethodIndex ?? internalMethodIndex)
+    : 0;
   const method = CREATION_METHODS[methodIndex];
-  const guideMethod = guideIndex === null ? null : CREATION_METHODS[guideIndex];
+  const guideMethod =
+    showCreationMethods && guideIndex !== null
+      ? CREATION_METHODS[guideIndex]
+      : null;
+  const sendLabel = showCreationMethods ? `开始${method.name}` : '发送创建需求';
+  const message = adaptive?.instruction ?? input;
+  const hasInput = Boolean(message.trim() || documents.length);
 
   const closeGuide = useCallback(
     (restoreFocus = false) => {
@@ -287,7 +293,7 @@ export function SkillCreationHome({
   };
 
   const acceptFiles = (files: FileList) => {
-    if (!files.length) return;
+    if (!files.length || (adaptive && busy)) return;
     setAttachmentMenuOpen(false);
     void onFiles(files);
   };
@@ -298,27 +304,29 @@ export function SkillCreationHome({
   };
 
   const runAttachmentAction = () => {
-    if (methodIndex === 1) return onOpenMultimodal();
-    if (methodIndex === 2) return openDocumentPicker();
-    if (methodIndex === 3) return onOpenImport?.();
-    if (methodIndex === 4) return onOpenManual();
+    if (method.name === '材料提炼') return openDocumentPicker();
+    if (method.name === '改编迁移') return onOpenImport?.();
+    if (method.name === '专家编写') return onOpenManual();
     setAttachmentMenuOpen((open) => !open);
   };
 
   const submit = () => {
     if (busy) return;
+    if (!showCreationMethods) {
+      if (adaptive && hasInput && !adaptive.blocked) adaptive.onSubmit();
+      return;
+    }
     const value = input.trim();
-    if (methodIndex === 0) {
+    if (method.name === '对话萃取') {
       if (value) onSend(value);
       return;
     }
-    if (methodIndex === 1) return onOpenMultimodal();
-    if (methodIndex === 2) {
+    if (method.name === '材料提炼') {
       if (documents.length === 0) return;
       onOpenDocument?.(value);
       return;
     }
-    if (methodIndex === 3) return onOpenImport?.();
+    if (method.name === '改编迁移') return runAttachmentAction();
     onOpenManual();
   };
 
@@ -334,24 +342,18 @@ export function SkillCreationHome({
     setDragActive(false);
     const files = event.dataTransfer.files;
     if (!files.length) return;
-    if (
-      Array.from(files).some((file) =>
-        /\.(mp4|mov|mkv|avi|mp3|wav|m4a|aac)$/i.test(file.name),
-      )
-    ) {
-      onOpenMultimodal();
-      return;
-    }
     acceptFiles(files);
   };
 
   const canSubmit =
     !busy &&
-    (methodIndex === 0
-      ? Boolean(input.trim())
-      : methodIndex === 2
-        ? documents.length > 0
-        : true);
+    (!showCreationMethods
+      ? Boolean(adaptive && hasInput && !adaptive.blocked)
+      : method.name === '对话萃取'
+        ? Boolean(input.trim())
+        : method.name === '材料提炼'
+          ? documents.length > 0
+          : true);
   const spectrumStyle = {
     '--skill-spectrum-active': method.color,
     '--skill-spectrum-active-2': method.color2,
@@ -445,6 +447,9 @@ export function SkillCreationHome({
         <h1>
           想把哪段<span>教学经验</span>，蒸馏成可复用的 Skill？
         </h1>
+        {adaptive?.intro && (
+          <p className="skill-home-adaptive-intro">{adaptive.intro}</p>
+        )}
 
         <div className="skill-home-composer-zone">
           <div
@@ -466,7 +471,7 @@ export function SkillCreationHome({
               hidden
               multiple
               type="file"
-              accept=".txt,.md,.docx,.csv,.json,.yaml,.yml,.js,.ts,.py,.html,.css,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept={`${adaptive ? '.pdf,.zip,' : ''}.txt,.md,.docx,.csv,.json,.yaml,.yml,.js,.ts,.py,.html,.css,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document`}
               onChange={(event) => {
                 if (event.target.files) acceptFiles(event.target.files);
                 event.target.value = '';
@@ -478,6 +483,7 @@ export function SkillCreationHome({
                 type="button"
                 className="skill-home-attach"
                 onClick={runAttachmentAction}
+                disabled={!showCreationMethods && busy}
                 aria-label="添加素材"
                 title="添加素材"
                 aria-expanded={attachmentMenuOpen}
@@ -493,36 +499,87 @@ export function SkillCreationHome({
                   >
                     <FileText size={17} aria-hidden="true" />
                     <span>
-                      <b>教案 / 课例 / 反思文档</b>
-                      <small>提取方法与步骤，生成候选草案后确认</small>
+                      <b>
+                        {adaptive
+                          ? '教学材料 / Skill ZIP'
+                          : '教案 / 课例 / 反思文档'}
+                      </b>
+                      <small>
+                        {adaptive
+                          ? '添加 PDF、Word、文本材料或 ZIP 底稿'
+                          : '提取方法与步骤，生成候选草案后确认'}
+                      </small>
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setAttachmentMenuOpen(false);
-                      onOpenMultimodal();
-                    }}
-                  >
-                    <FileVideo2 size={17} aria-hidden="true" />
-                    <span>
-                      <b>课堂音视频</b>
-                      <small>进入实录蒸馏工作台，提炼真实行为经验</small>
-                    </span>
-                  </button>
+                  {adaptive?.onSelectBase && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachmentMenuOpen(false);
+                        adaptive.onSelectBase?.();
+                      }}
+                    >
+                      <FileText size={17} aria-hidden="true" />
+                      <span>
+                        <b>从 Skill 库选择底稿</b>
+                      </span>
+                    </button>
+                  )}
+                  {adaptive?.onAuthor && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachmentMenuOpen(false);
+                        adaptive.onAuthor?.();
+                      }}
+                    >
+                      <FileText size={17} aria-hidden="true" />
+                      <span>
+                        <b>校验已有 SKILL.md</b>
+                      </span>
+                    </button>
+                  )}
+                  {adaptive && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachmentMenuOpen(false);
+                        onOpenManual();
+                      }}
+                    >
+                      <FileText size={17} aria-hidden="true" />
+                      <span>
+                        <b>打开结构化编辑器</b>
+                      </span>
+                    </button>
+                  )}
                 </div>
               ) : null}
             </div>
             <textarea
               ref={textareaRef}
               rows={1}
-              value={input}
+              value={message}
               name="skill-creation-home-message"
-              aria-label={`${method.name}输入`}
+              aria-label={
+                showCreationMethods ? `${method.name}输入` : '创建 Skill 输入'
+              }
               autoComplete="off"
-              placeholder={method.placeholder}
-              onChange={(event) => setInput(event.target.value)}
+              placeholder={
+                showCreationMethods
+                  ? method.placeholder
+                  : '描述你想创建的 Skill，或添加教学材料…'
+              }
+              readOnly={!showCreationMethods && busy}
+              aria-describedby={
+                adaptive?.notice ? 'skill-home-adaptive-notice' : undefined
+              }
+              onChange={(event) =>
+                (adaptive?.onChange ?? setInput)(event.target.value)
+              }
               onKeyDown={handleComposerKeyDown}
             />
             <button
@@ -530,8 +587,8 @@ export function SkillCreationHome({
               className="skill-home-send"
               onClick={submit}
               disabled={!canSubmit}
-              aria-label={`开始${method.name}`}
-              title={`开始${method.name}`}
+              aria-label={sendLabel}
+              title={sendLabel}
             >
               <ArrowUp size={18} strokeWidth={2.5} aria-hidden="true" />
             </button>
@@ -546,6 +603,7 @@ export function SkillCreationHome({
                   <button
                     type="button"
                     onClick={() => onRemoveDocument(index)}
+                    disabled={Boolean(adaptive && busy)}
                     aria-label={`移除 ${document.name}`}
                   >
                     <X size={12} aria-hidden="true" />
@@ -555,84 +613,98 @@ export function SkillCreationHome({
             </div>
           ) : null}
 
-          <div className="skill-home-composer-sub">
-            <button
-              type="button"
-              className="skill-home-mode-chip"
-              onClick={() => setGuideIndex(methodIndex)}
-              aria-label={`查看${method.name}操作提示`}
+          {showCreationMethods && (
+            <div className="skill-home-composer-sub">
+              <button
+                type="button"
+                className="skill-home-mode-chip"
+                onClick={() => setGuideIndex(methodIndex)}
+                aria-label={`查看${method.name}操作提示`}
+              >
+                <MessageCircle size={15} aria-hidden="true" />
+                {method.name} · {methodIndex === 0 ? '默认方式' : '已选方式'}
+              </button>
+              <span>{method.description}</span>
+            </div>
+          )}
+          {adaptive?.notice && (
+            <p
+              id="skill-home-adaptive-notice"
+              className="skill-home-adaptive-notice"
+              role="status"
             >
-              <MessageCircle size={15} aria-hidden="true" />
-              {method.name} · {methodIndex === 0 ? '默认方式' : '已选方式'}
-            </button>
-            <span>{method.description}</span>
-          </div>
+              {adaptive.notice}
+            </p>
+          )}
         </div>
 
-        <section
-          className="skill-home-spectrum"
-          style={spectrumStyle}
-          aria-label="五种 Skill 创建方式"
-        >
-          <div className="skill-home-spectrum-scroll">
-            <div className="skill-home-spectrum-inner">
-              <div className="skill-home-spectrum-axis">
-                <span>隐性 · 诱导与归纳</span>
-                <span>知识显性化光谱</span>
-                <span>显性 · 提炼与加工</span>
-              </div>
-              <div className="skill-home-spectrum-control">
-                <div
-                  className="skill-home-spectrum-glider"
-                  aria-hidden="true"
-                />
-                {CREATION_METHODS.map((item, index) => (
-                  <button
-                    key={item.name}
-                    ref={(node) => {
-                      methodButtonRefs.current[index] = node;
-                    }}
-                    type="button"
-                    className={`skill-home-spectrum-option ${index === methodIndex ? 'is-active' : ''}`}
-                    aria-label={`选择${item.name}`}
-                    aria-pressed={index === methodIndex}
-                    onClick={() => selectMethod(index)}
-                  >
-                    <span>{item.state}</span>
-                    <b>{item.name}</b>
-                  </button>
-                ))}
-              </div>
-              <div className="skill-home-spectrum-range-row">
-                <span>头脑</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={CREATION_METHODS.length - 1}
-                  step={1}
-                  value={methodIndex}
-                  aria-label="知识显性化光谱：切换 Skill 创建方式"
-                  aria-valuetext={`${method.state}，${method.name}`}
-                  onChange={(event) =>
-                    selectMethod(Number(event.currentTarget.value), false)
-                  }
-                  onPointerUp={(event) =>
-                    selectMethod(Number(event.currentTarget.value), true)
-                  }
-                  onKeyUp={(event) => {
-                    if (
-                      ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(
-                        event.key,
+        {showCreationMethods && (
+          <section
+            className="skill-home-spectrum"
+            style={spectrumStyle}
+            aria-label="五种 Skill 创建方式"
+          >
+            <div className="skill-home-spectrum-scroll">
+              <div className="skill-home-spectrum-inner">
+                <div className="skill-home-spectrum-axis">
+                  <span>隐性 · 诱导与归纳</span>
+                  <span>知识显性化光谱</span>
+                  <span>显性 · 提炼与加工</span>
+                </div>
+                <div className="skill-home-spectrum-control">
+                  <div
+                    className="skill-home-spectrum-glider"
+                    aria-hidden="true"
+                  />
+                  {CREATION_METHODS.map((item, index) => (
+                    <button
+                      key={item.name}
+                      ref={(node) => {
+                        methodButtonRefs.current[index] = node;
+                      }}
+                      type="button"
+                      className={`skill-home-spectrum-option ${index === methodIndex ? 'is-active' : ''}`}
+                      aria-label={`选择${item.name}`}
+                      aria-pressed={index === methodIndex}
+                      onClick={() => selectMethod(index)}
+                    >
+                      <span>{item.state}</span>
+                      <b>{item.name}</b>
+                    </button>
+                  ))}
+                </div>
+                <div className="skill-home-spectrum-range-row">
+                  <span>头脑</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={CREATION_METHODS.length - 1}
+                    step={1}
+                    value={methodIndex}
+                    aria-label="知识显性化光谱：切换 Skill 创建方式"
+                    aria-valuetext={`${method.state}，${method.name}`}
+                    onChange={(event) =>
+                      selectMethod(Number(event.currentTarget.value), false)
+                    }
+                    onPointerUp={(event) =>
+                      selectMethod(Number(event.currentTarget.value), true)
+                    }
+                    onKeyUp={(event) => {
+                      if (
+                        ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(
+                          event.key,
+                        )
                       )
-                    )
-                      setGuideIndex(Number(event.currentTarget.value));
-                  }}
-                />
-                <span>需求</span>
+                        setGuideIndex(Number(event.currentTarget.value));
+                    }}
+                  />
+                  <span>需求</span>
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
+        {feedback}
       </div>
       {guide}
     </main>

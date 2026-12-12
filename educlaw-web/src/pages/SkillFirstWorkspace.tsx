@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useReducer,
   useRef,
   useState,
@@ -67,6 +68,7 @@ import { useSkillVersions } from '../components/skill-workspace/use-skill-versio
 import { useSkillAnswerRerun } from '../components/skill-workspace/use-skill-answer-rerun';
 import {
   readSkillConversationId,
+  readGuidedDraftId,
   writeSkillConversationSearch,
   parseSkillWorkspaceSearch,
   writeSkillWorkspaceSearch,
@@ -75,7 +77,10 @@ import {
   hasMultimodalResumeState,
   MULTIMODAL_RESUME_KEY,
 } from '../components/skill-workspace/multimodal-guided-creation-state';
-import { SkillCreationHome } from '../components/skill-workspace/SkillCreationHome';
+import {
+  SkillCreationHome,
+  type SkillCreationHomeProps,
+} from '../components/skill-workspace/SkillCreationHome';
 import {
   emptyStructuredSkillDraft,
   hasStructuredSkillInput,
@@ -158,6 +163,10 @@ function createRequestId(prefix: string) {
   if (typeof crypto !== 'undefined' && crypto.randomUUID)
     return crypto.randomUUID();
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function canDockGuidedSummary() {
+  return !window.matchMedia?.('(max-width: 767px)').matches;
 }
 
 export default function SkillFirstWorkspace() {
@@ -373,6 +382,7 @@ function SkillFirstWorkspaceContent() {
       skillKey: string | null,
       clearInspector = false,
       replace = false,
+      guidedDraftId?: string,
     ) => {
       let baseSearch = location.search;
       if (clearInspector) {
@@ -385,6 +395,7 @@ function SkillFirstWorkspaceContent() {
         view,
         skillKey,
         repositoryQuery: search,
+        guidedDraftId,
       });
       if (nextSearch === location.search) return;
       navigate(
@@ -405,10 +416,17 @@ function SkillFirstWorkspaceContent() {
       skillKey: string | null = activeSkillKey,
       clearInspector = false,
       replace = false,
+      guidedDraftId?: string,
     ) => {
       const normalizedView = view === 'test' ? 'run' : view;
       dispatchWorkspace({ type: 'navigate', view: normalizedView });
-      replaceWorkspaceRoute(normalizedView, skillKey, clearInspector, replace);
+      replaceWorkspaceRoute(
+        normalizedView,
+        skillKey,
+        clearInspector,
+        replace,
+        guidedDraftId,
+      );
     },
     [activeSkillKey, replaceWorkspaceRoute],
   );
@@ -1021,13 +1039,22 @@ function SkillFirstWorkspaceContent() {
             actionLabel: '查看 Skill',
           });
         } else {
-          navigateWorkspaceView('create', null);
-          publishUpdate({
-            id: 'creation-updated',
-            title: '创建草案已更新',
-            message: '新的需求信息已保存，右侧栏同步整理当前确认状态。',
-            actionLabel: '查看创建状态',
-          });
+          navigateWorkspaceView(
+            'create',
+            null,
+            false,
+            false,
+            next.adaptive_session_id ? next.id : undefined,
+          );
+          publishUpdate(
+            {
+              id: 'creation-updated',
+              title: '创建草案已更新',
+              message: '新的需求信息已保存，右侧栏同步整理当前确认状态。',
+              actionLabel: '查看创建状态',
+            },
+            !next.adaptive_session_id,
+          );
         }
       } else if (next.status === 'completed' && next.skill_id) {
         toast.success('Skill 已生成完成', {
@@ -1191,26 +1218,47 @@ function SkillFirstWorkspaceContent() {
     void action();
   };
 
-  const summarize = () => {
-    if (!session) return;
-    openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
+  const summarize = async () => {
+    if (!session) return false;
+    if (!session.adaptive_session_id) {
+      openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
+    }
     const sessionId = session.id;
     const revisionNo = session.revision_no;
-    const action = () =>
-      runStream(
-        (onEvent) =>
-          liteApi.summarizeGuidedCreationStream(
+    const action = async () => {
+      let summarized = false;
+      await runStream(
+        async (onEvent) => {
+          let currentRevision = revisionNo;
+          if (session.adaptive_session_id) {
+            const latest = await liteApi.getGuidedCreationDetail(token, {
+              session_id: sessionId,
+            });
+            if (selectedRef.current !== sessionId) return;
+            currentRevision = latest.revision_no;
+            mergeSession(latest);
+            setSession(latest);
+          }
+          await liteApi.summarizeGuidedCreationStream(
             token,
-            { session_id: sessionId, revision_no: revisionNo },
-            onEvent,
-          ),
+            { session_id: sessionId, revision_no: currentRevision },
+            (event) => {
+              onEvent(event);
+              if (event.event === 'done') {
+                summarized = event.data.session.status === 'ready_for_confirmation';
+              }
+            },
+          );
+        },
         sessionId,
       );
+      return summarized && selectedRef.current === sessionId;
+    };
     lastActionRef.current = action;
-    void action();
+    return action();
   };
 
-  const openSession = async (summary: GuidedCreationSession) => {
+  const openSession = async (summary: Pick<GuidedCreationSession, 'id'>) => {
     activeRunRef.current = null;
     setGenerationHistory(null);
     openingSessionRef.current = { id: summary.id, search: location.search };
@@ -1275,7 +1323,16 @@ function SkillFirstWorkspaceContent() {
         ) {
           openingSessionRef.current = null;
         }
-        navigateWorkspaceView('create', null);
+        if (detail.adaptive_session_id && canDockGuidedSummary()) {
+          openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
+        }
+        navigateWorkspaceView(
+          'create',
+          null,
+          false,
+          false,
+          detail.adaptive_session_id ? detail.id : undefined,
+        );
       }
     } catch (loadError) {
       if (openingSessionRef.current?.id === summary.id)
@@ -1283,6 +1340,60 @@ function SkillFirstWorkspaceContent() {
       toast.error(
         loadError instanceof Error ? loadError.message : '内容加载失败',
       );
+    }
+  };
+
+  const restoreGuidedDraft = useEffectEvent(() => {
+    const id = readGuidedDraftId(location.search);
+    if (id) {
+      if (token && selectedRef.current !== id) void openSession({ id });
+      return;
+    }
+    if (
+      parseSkillWorkspaceSearch(location.search).view === 'create' &&
+      session?.adaptive_session_id &&
+      !openingSessionRef.current
+    ) {
+      // A browser Back to the blank creation URL must leave the linked draft.
+      activeRunRef.current = null;
+      selectedRef.current = null;
+      setSelectedSessionId(null);
+      setSession(null);
+      setDocuments([]);
+      setBusy(false);
+      setError(null);
+    }
+  });
+  useEffect(() => {
+    restoreGuidedDraft();
+  }, [location.search, token]);
+
+  const applyAdaptiveGuidedDetail = (
+    detail: GuidedCreationSessionDetail,
+    visible: boolean,
+  ) => {
+    mergeSession(detail);
+    if (!visible) return;
+    const opening = selectedRef.current !== detail.id;
+    selectedRef.current = detail.id;
+    setSelectedSessionId(detail.id);
+    setSelectedRepositorySkill(null);
+    setCreateMode('conversation');
+    setSession(detail);
+    if (detail.status === 'completed' && detail.package_id && detail.skill_id) {
+      const key = `${detail.package_id}:${detail.skill_id}`;
+      void refreshRepository()
+        .then(() => {
+          if (selectedRef.current !== detail.id) return;
+          closeInspector({ force: true });
+          navigateWorkspaceView('run', key);
+        })
+        .catch(() => toast.error('Skill 已保存，仓库列表暂未同步。'));
+    } else if (opening) {
+      if (canDockGuidedSummary()) {
+        openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
+      }
+      navigateWorkspaceView('create', null, false, false, detail.id);
     }
   };
 
@@ -2202,33 +2313,34 @@ function SkillFirstWorkspaceContent() {
     });
   };
 
-  const legacyCreationEntry = (
-    <SkillCreationHome
-      documents={documents}
-      busy={busy}
-      onSend={send}
-      onFiles={addCreationHomeFiles}
-      onRemoveDocument={removeCreationHomeDocument}
-      onOpenMultimodal={() => newSkill('multimodal')}
-      onOpenManual={() => newSkill('manual')}
-      onOpenDocument={(instruction) =>
-        newSkill('document', {
-          preserveDocuments: true,
-          documentInstruction: instruction,
-        })
-      }
-      onOpenImport={() => newSkill('import')}
-      onOpenRepository={openRepository}
-      selectedMethodIndex={creationMethodIndex}
-      onSelectedMethodChange={setCreationMethodIndex}
-    />
-  );
+  const creationHomeProps: SkillCreationHomeProps = {
+    documents,
+    busy,
+    onSend: send,
+    onFiles: addCreationHomeFiles,
+    onRemoveDocument: removeCreationHomeDocument,
+    onOpenManual: () => newSkill('manual'),
+    onOpenDocument: (instruction) => newSkill('document', {
+      preserveDocuments: true,
+      documentInstruction: instruction,
+    }),
+    onOpenImport: () => newSkill('import'),
+    onOpenRepository: openRepository,
+    selectedMethodIndex: creationMethodIndex,
+    onSelectedMethodChange: setCreationMethodIndex,
+  };
   const creationEntry = user ? (
     <AdaptiveSkillCreationEntry
       key={user.id}
       token={token}
       userId={user.id}
-      legacy={legacyCreationEntry}
+      home={creationHomeProps}
+      guided={session?.adaptive_session_id ? session : null}
+      onGuidedUpdate={applyAdaptiveGuidedDetail}
+      summarizeGuided={summarize}
+      guidedBusy={busy}
+      guidedError={error}
+      onGuidedRetry={() => lastActionRef.current?.()}
       repositorySkills={repositorySkills}
       onOpenRepository={() => {
         openRepository();
@@ -2237,7 +2349,7 @@ function SkillFirstWorkspaceContent() {
         });
       }}
     />
-  ) : legacyCreationEntry;
+  ) : <SkillCreationHome {...creationHomeProps} />;
 
   return (
     <div
@@ -2430,6 +2542,8 @@ function SkillFirstWorkspaceContent() {
                       : null
                   }
                 />
+              ) : session?.adaptive_session_id ? (
+                creationEntry
               ) : session &&
                 !(
                   createMode === 'manual' &&

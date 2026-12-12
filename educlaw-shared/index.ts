@@ -547,6 +547,7 @@ export interface GuidedCreationMessage {
 
 export interface GuidedCreationSession {
   id: string;
+  adaptive_session_id?: string;
   /** Whether this row has a persisted creation session or is a legacy asset summary. */
   history_kind?: 'session' | 'legacy_asset';
   history_available?: boolean;

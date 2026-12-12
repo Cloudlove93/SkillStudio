@@ -1,0 +1,75 @@
+# 2026-12-11 五态创建接手走查记录
+
+接手人按 [HANDOFF.md](../HANDOFF.md) 第 2 步搭了一套与 8081 隔离的最新预览，并用真实浏览器从「对话共创」入口走通主路径。本记录只描述本次实际执行过的动作和看到的界面文字，便于后续接手人复查。
+
+## 环境
+
+| 项 | 值 |
+| --- | --- |
+| 源码 | 工作树 `C:/Users/19118/.codex/worktrees/235b/EduSkill`，分支 `codex/innoskill-adaptive-creation`，HEAD `593351aa998d089e3ec4ddba139d384f48629b5f` + 未提交改动 |
+| 镜像 | 由该工作树构建：`educlaw-server:handoff-20261211`、`educlaw-web:handoff-20261211`（内容与 2026-12-04 构建的同源码镜像一致，BuildKit 命中全部缓存） |
+| 栈 | Docker Compose 项目 `educlaw-handoff`：PostgreSQL 17（127.0.0.1:55433）、SeaweedFS、API、Nginx Web（127.0.0.1:8082）、模型镜像服务 |
+| 数据 | 独立库 `innoskill_handoff` 与独立卷，不读写 8081 预览的库 |
+| 身份 | 合成教师 `handoff-teacher`：本地 Nginx 向 `/api` 注入 `X-User-Id`，`/auth/me` 返回固定用户；未接入 Kong/Zitadel |
+| 模型 | 复用 8081 栈已配置的 ECNU 网关凭据（`chat.ecnu.edu.cn/open/api/v1`，模型 `ecnu-max`），通过仅本机使用的 TLS 镜像服务把代码里硬编码的 `https://api.deepseek.com` + `deepseek-flash` 映射到该网关 |
+
+与生产链路的差异只有身份和模型入口两处，页面、API、SSE、数据库、对象存储、Pi 运行均为当前源码镜像。镜像服务和合成身份脚本都在 `C:/Users/19118/AppData/Local/EduSkill/handoff-20261211/`，不属于仓库产物。
+
+## 走查结果
+
+| 步骤 | 界面可核对内容 | 截图 |
+| --- | --- | --- |
+| 打开创建入口 | 首页保留「新建 Skill / 我的 Skill」、原对话输入框与素材入口，未出现五态按钮墙 | `flow2-00-home.png`、`walk-01-home.png` |
+| 模糊目标首轮 | 只输入「我想做一个帮助初二学生整理错题、安排复习的 Skill。」；系统回显目标与对象，追问一个具体问题「错题整理以哪些科目或哪些错题为主？复习安排想覆盖多长的时间范围？」，共创进度 1/5，当前环节「经验与依据」 | `flow2-01-turn1.png`、`walk-02-turn1-vague-goal.png` |
+| 教师实践归纳 | 教师描述课堂做法后，系统提示「我整理了几条可能用得上的做法。你可以先看它们的出处，再决定采纳哪一条。」，列出 2 条候选，每条带「出处 · 老师输入」与「采纳 / 搁置 / 其他决定」 | `flow4-02-teacher-practice.png` |
+| 候选采纳 | 点「采纳」后该条进入「已处理的做法」，教育策略维度出现该条原文，进度更新为 2/5 | `flow4-03-candidate-adopted.png` |
+| 引导详略切换 | 教师说「接下来请简短一点，一次只问最关键的问题。」后，输入框占位文案从「可以先讲一个课堂例子，或添加参考材料…」变为「补充要求、例外或参考材料…」；会话详情 `guidanceStyle` 为 `concise` | `flow4-04-guidance-concise.png` |
+| 整理总结 | 点「整理总结」进入确认视图，显示「已整理需求。请检查教学目标、材料和已采纳的做法。」，列出共创要点与待确认候选，并提示「还有 2 条做法待你核对。可以先采纳，也可以按现有内容生成预览。」 | `flow4-05-summary-confirmation.png` |
+| 生成预览 | 第一次点「生成预览」只提示「还有候选做法待你决定。继续生成会使用已采纳的做法。」，第二次点「继续生成预览」才生成；生成完成得到 `初二数学错题整理与复习`，可查看全文 | `flow4-06-preview-generated.png`、`flow6-01-preview-panel.png` |
+| 保存版本 | 在预览侧栏点「保存为正式版本」，跳转到 Skill 调试页，显示当前版本 v1、版本来源「首次生成」、创建时间 2026-12-11 11:18 | `flow6-02-saved.png` |
+| 重开与仓库 | 重新打开草稿仍是已保存态；`我的 Skill` 仓库显示「已创建 1 / 未完成草稿 2」，卡片为 `初二数学错题整理与复习`、最新版本 v1、含自动生成的描述 | `flow7-01-draft-after-save.png`、`flow7-02-repository.png`、`flow7-03-saved-skill.png` |
+| 固定版本 Pi Run | 从 Skill 主页点「调试 Skill」，运行页显示「本对话固定使用 v1」；提交任务后模型按 v1 的 Workflow 指出「只给数量、没给题目内容」并要求补充，回复标注「由 v1 生成」 | `flow9-01-debug-view.png`、`flow9-02-run-result.png` |
+
+预览的 SKILL.md 结构与教师输入对应：Instructions 写明适用与跳过条件、采纳规则，Workflow 7 步，Output Format 4 段，Examples 两例，Common Issues 4 条；「每类重做 3 道」「一周后抽查」固定口径写入规则。
+
+走查中的界面全文（逐步骤 innerText）和截图都在 `C:/Users/19118/AppData/Local/EduSkill/handoff-20261211/browser/`，文件名前缀与上表一致（`flow*.txt` / `flow*.png`）。自动化脚本为同目录 `flow4.js`、`flow6.js`、`flow7.js`、`flow9.js`，用 Playwright 驱动本机 Edge，不写入仓库。
+
+## 2026-12-11 四态调整（取消行为态）
+
+产品决定：不再保留「行为态 · 实践」。做法：
+
+- 移除创建首页的「行为归纳」方式卡及其操作提示，创建方式由五种变为四种：对话萃取、材料提炼、改编迁移、专家编写；相关入口判断从数组下标改为按方式名判断，避免再次调整顺序时错位。
+- 创建 Harness 提示词改为：只有材料或课堂案例中的可复用做法才列为候选；教师叙述自己平时怎么做时不再归纳成候选。
+- 候选采纳机制保留给材料/底稿来源；已有草稿中的历史候选仍可打开和决定。
+- 素材菜单移除「课堂音视频 · 进入实录蒸馏工作台，提炼真实行为经验」入口（该路径未做好）。媒体面板与已有媒体任务代码保留，创建首页不再出现该入口，拖入音视频也不再跳转实录蒸馏。
+
+验证（同一 8082 预览，重建镜像后）：
+
+| 场景 | 结果 | 截图/文本 |
+| --- | --- | --- |
+| 仅描述课堂做法（未上传材料） | 不出现「待你确认的做法」 | `flow10-03-practice-no-candidates.txt` |
+| 上传 `material.txt`（校本错题整理材料）并请提炼 | 出现 4 条候选，出处均为 `material.txt` | `flow11-01-material-derived-candidates.txt` |
+| 材料候选已列出后再补一句课堂做法 | 不新增候选，只追问「这个做法这次要写进 Skill 里吗？」 | `flow11-02-practice-no-new-candidates.txt` |
+
+同一轮复跑交接稿 53 项定向测试通过，`pnpm check:types` 新增诊断 0；创建方式/引导相关测试 12 项通过。
+
+## 同步核对
+
+- 交接稿两组定向测试复跑通过：后端 22 项、前端 31 项，合计 53 项，与交接稿一致。
+- 另用本次预览的 PostgreSQL 17 建独立库 `innoskill_adaptive_test`，跑通了默认跳过的数据库门禁套件 `adaptive-creation-service.integration.test.ts`：35 项全部通过。实测需要同时设置 `TEST_ADAPTIVE_DATABASE_URL` 与 `DATABASE_URL`（同值），只设前者会在 `initDbSchema` 阶段连到默认 5432 失败；交接稿里只写了前者，后续按此补全环境变量。
+- `pnpm check:types` 接手时为**红**：新增 1 条诊断 `GuidedSkillCreationPanel.tsx(2339): Property 'hasPreview' does not exist`。原因是 panel 的 `adaptive` 属性类型漏了 `hasPreview`，而调用方也未传。已补 `hasPreview?: boolean` 并在 `AdaptiveSkillCreationEntry` 传入 `Boolean(preview)`；复跑后 `addedDiagnostics: 0`，相关前端单测（4 个文件 71 项）仍通过。这是本次对源码的唯一改动（2 行）。
+- 未跑全量 `pnpm test`、`pnpm build`、lint，也未在真实网关/正式环境复核。
+
+## 需要后续处理的差异
+
+1. **模型入口硬编码**：`educlaw-server/src/services/personal-key.ts` 把 `providerBaseUrl`/`providerModel` 固定为 `https://api.deepseek.com` 与 `deepseek-flash`，而部署环境用 `LLM_BASE_URL`/`LLM_MODEL` 指向 ECNU 网关。个人 Key 流程在该部署下会 401。本次用本地 TLS 镜像服务绕过，生产需决定是改配置读取还是要求 DeepSeek 官方 Key。
+2. **重复候选**：同一教师做法在后续分析中被再次提出（「如果同一知识点错两次，就再加练一组」与「同一知识点错两次时，追加一组同类练习」），需要教师二次决定，候选去重值得补。
+3. **两段式预览**：点一次「生成预览」只提示候选未核对，需再点「继续生成预览」；符合「先提醒再采纳」的设计，但按钮文案切换依赖候选状态，验收时要区分这两种点击。
+4. **未跟踪源码仍是构建硬依赖**：`GuidedConversationFrame.tsx` 未纳入 git，只转交 `git diff` 会得到不可编译的工作树。
+
+## 打开与停止
+
+- 预览地址：<http://127.0.0.1:8082/skills>（仅本机，合成教师身份，勿对外暴露）。
+- 启动：`& C:\Users\19118\AppData\Local\EduSkill\handoff-20261211\start.ps1`（会从 8081 栈读取模型与内部 token 到进程环境，不落盘）。
+- 停止：`docker compose -p educlaw-handoff -f C:\Users\19118\AppData\Local\EduSkill\handoff-20261211\compose.yml down`。
+- 注意：API 容器重建后需 `docker restart educlaw-handoff-educlaw-web-1`，Nginx 在启动时解析上游地址。

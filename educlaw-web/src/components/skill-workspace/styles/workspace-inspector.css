@@ -930,6 +930,15 @@
   display: grid;
   padding: 0 10px 3px 43px;
 }
+.skill-guided-summary-dimensions.is-adaptive {
+  padding: 0;
+}
+.skill-guided-summary-dimensions.is-adaptive article:first-child {
+  border-top: 0;
+}
+.skill-guided-summary-dimensions.is-adaptive article.is-missing strong {
+  color: var(--workspace-muted);
+}
 .skill-guided-summary-dimensions article {
   min-width: 0;
   border-top: 1px solid var(--workspace-border);
@@ -1662,8 +1671,8 @@
   .workspace-inspector.is-open .workspace-inspector-panel,
   .workspace-inspector.is-fullscreen .workspace-inspector-panel {
     position: fixed;
-    inset: auto 0 0 0;
-    width: 100%;
+    inset: auto 0 0 var(--skill-sidebar-current);
+    width: auto;
     height: min(78dvh, 720px);
     border-top: 1px solid var(--workspace-border);
     border-left: 0;

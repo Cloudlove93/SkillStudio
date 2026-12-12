@@ -1,17 +1,26 @@
+import {
+  GUIDED_EDUCATION_LABELS,
+  recordedAdaptiveRequirements,
+} from '@educlaw/shared';
 import type {
   AdaptiveCreationQuestion,
   AdaptiveCreationSession,
   AdaptiveEvidence,
   GuidedEducationDimension,
+  GuidedEducationDraft,
   GuidedEducationDraftOp,
 } from '@educlaw/shared';
 import {
   applyEducationOperations,
+  GUIDED_EDUCATION_DIMENSIONS,
   isClearStageConfirmation,
+  normalizeEducationEvidence,
   sanitizeEducationOperations,
 } from './guided-education-policy.js';
 
 export interface AdaptiveCognitionProposal {
+  guidanceStyle?: AdaptiveCreationSession['guidanceStyle'];
+  guidanceExample?: string;
   observations: {
     dimension: GuidedEducationDimension;
     op: GuidedEducationDraftOp;
@@ -20,6 +29,91 @@ export interface AdaptiveCognitionProposal {
   }[];
   question?: AdaptiveCreationQuestion | null;
   answer?: { sourceId: string; quote: string } | null;
+}
+
+export function confirmedAdaptiveRequirements(
+  session: AdaptiveCreationSession,
+): GuidedEducationDraft {
+  const unadopted = session.candidates
+    .filter(({ status }) => status !== 'accepted')
+    .map(({ quote }) => normalizeEducationEvidence(quote))
+    .filter(Boolean);
+  const draft: GuidedEducationDraft = {};
+  for (const dimension of GUIDED_EDUCATION_DIMENSIONS) {
+    const evidence =
+      session.educationDraft?.[dimension]?.evidence.flatMap((item) => {
+        if (item.source !== 'user_explicit' || !item.quote) return [];
+        const normalized = normalizeEducationEvidence(item.quote);
+        return normalized &&
+          !unadopted.some(
+            (pending) =>
+              normalized.includes(pending) || pending.includes(normalized),
+          )
+          ? [{ ...item, quote: item.quote }]
+          : [];
+      }) ?? [];
+    if (evidence.length) {
+      draft[dimension] = {
+        content: [...new Set(evidence.map(({ quote }) => quote))].join('\n'),
+        evidence,
+      };
+    }
+  }
+  return draft;
+}
+
+export function acceptedAdaptiveRules(draft: AdaptiveCreationSession) {
+  return draft.candidates
+    .filter(({ status }) => status === 'accepted')
+    .map(({ rule }) => rule);
+}
+
+export function describeAdaptiveRevision(
+  previous: AdaptiveCreationSession,
+  current: AdaptiveCreationSession,
+) {
+  const before = recordedAdaptiveRequirements(previous.educationDraft);
+  const after = recordedAdaptiveRequirements(current.educationDraft);
+  return GUIDED_EDUCATION_DIMENSIONS.flatMap((dimension) => {
+    const oldValue = before[dimension]?.content;
+    const newValue = after[dimension]?.content;
+    if (oldValue === newValue) return [];
+    const label = GUIDED_EDUCATION_LABELS[dimension];
+    if (!newValue) {
+      return current.educationWithdrawn?.includes(dimension)
+        ? [`- **${label}**  已移除这项要求。`]
+        : [];
+    }
+    const previousLines = new Set(oldValue?.split('\n'));
+    const added = newValue
+      .split('\n')
+      .filter((line) => !previousLines.has(line));
+    return [`- **${label}**  ${added.length ? added.join(' ') : newValue}`];
+  });
+}
+
+export function adaptiveGuidedSummary(
+  session: AdaptiveCreationSession,
+): GuidedEducationDraft {
+  const draft = confirmedAdaptiveRequirements(session);
+  const materials = session.evidence
+    .filter(({ kind }) => kind === 'material')
+    .map(({ name }) => name);
+  const additions = [
+    ['input_evidence', materials, 'user_explicit'],
+    ['teaching_strategy', acceptedAdaptiveRules(session), 'user_adopted'],
+  ] as const;
+  for (const [dimension, lines, source] of additions) {
+    if (!lines.length) continue;
+    const existing = draft[dimension];
+    draft[dimension] = {
+      content: [
+        ...new Set([...(existing?.content.split('\n') ?? []), ...lines]),
+      ].join('\n'),
+      evidence: [...(existing?.evidence ?? []), { source }],
+    };
+  }
+  return draft;
 }
 
 function isAcknowledgement(text: string) {
@@ -122,8 +216,19 @@ export function applyAdaptiveCognition(
     bareAcknowledgement
       ? previous
       : proposal.question;
+  const dimension = question?.dimension;
+  const clarifiedRepeat =
+    previous?.impact === 'deliverable' &&
+    question?.impact === 'deliverable' &&
+    dimension === previous.dimension &&
+    normalizeEducationEvidence(question.text) ===
+      normalizeEducationEvidence(previous.text) &&
+    Boolean(educationDraft[dimension]?.content) &&
+    educationDraft[dimension]?.content !==
+      session.educationDraft?.[dimension]?.content;
   const creationQuestion =
     question?.text.trim() &&
+    !clarifiedRepeat &&
     !(question.impact === 'base_version' && session.adaptation)
       ? { ...question, text: question.text.trim() }
       : null;

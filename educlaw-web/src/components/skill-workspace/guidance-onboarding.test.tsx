@@ -33,7 +33,6 @@ describe('new creation method onboarding', () => {
       onSend: vi.fn(),
       onFiles: vi.fn(),
       onRemoveDocument: vi.fn(),
-      onOpenMultimodal: vi.fn(),
       onOpenManual: vi.fn(),
       onOpenDocument: vi.fn(),
       onOpenImport: vi.fn(),
@@ -50,7 +49,7 @@ describe('new creation method onboarding', () => {
     )!;
   }
 
-  it('opens a composer spotlight for conversation and behavior guidance', () => {
+  it('opens a composer spotlight for conversation guidance', () => {
     renderHome();
 
     act(() => button('选择对话萃取').click());
@@ -61,11 +60,6 @@ describe('new creation method onboarding', () => {
       document.querySelector('.skill-create-guide-spotlight.is-circle'),
     ).toBeNull();
     act(() => button('关闭操作提示').click());
-
-    act(() => button('选择行为归纳').click());
-    expect(document.body.textContent).toContain(
-      '请将上述生成过程总结归纳成一个Skill',
-    );
   });
 
   it('highlights the attachment button for material and ZIP flows', () => {
@@ -109,7 +103,7 @@ describe('new creation method onboarding', () => {
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
-    for (const name of ['行为归纳', '材料提炼', '改编迁移', '专家编写']) {
+    for (const name of ['材料提炼', '改编迁移', '专家编写']) {
       act(() => button(`选择${name}`).click());
       act(() => button('关闭操作提示').click());
     }

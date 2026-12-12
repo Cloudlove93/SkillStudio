@@ -1,11 +1,21 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type {
+  AdaptiveArtifactList,
+  AdaptiveCreationSession,
+} from '@educlaw/shared';
 
 const api = vi.hoisted(() => ({
   adaptiveCreationCapability: vi.fn(async () => ({ enabled: false })),
+  startAdaptiveCreation: vi.fn(),
+  startGuidedAdaptiveCreation: vi.fn(),
+  adaptiveCreationSession: vi.fn(),
+  summarizeGuidedCreationStream: vi.fn(),
+  changeAdaptiveCreation: vi.fn(),
+  adaptiveCreationArtifacts: vi.fn(),
   listRepositorySkills: vi.fn(),
   listGuidedCreations: vi.fn(),
   getGuidedCreationDetail: vi.fn(),
@@ -123,6 +133,14 @@ let container: HTMLDivElement;
 function RouteEvidence() {
   return <output data-route>{useLocation().search}</output>;
 }
+function BrowserBack() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate(-1)}>
+      浏览器后退
+    </button>
+  );
+}
 function button(label: string) {
   return [...container.querySelectorAll('button')].find(
     (item) =>
@@ -148,6 +166,7 @@ function deferred<T>() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  api.adaptiveCreationCapability.mockResolvedValue({ enabled: false });
   localStorage.clear();
   localStorage.setItem('educlaw:workspace-skills', JSON.stringify(['7:11']));
   api.listRepositorySkills.mockResolvedValue({
@@ -209,6 +228,441 @@ async function configureUnfinishedDraft() {
     import('../components/skill-workspace/SkillInspectorContent'),
   ]);
 }
+
+it('continues adaptive creation in the guided conversation and leaves adoption to the teacher', async () => {
+  const initial: AdaptiveCreationSession = {
+    id: 'adaptive-draft',
+    guidedSessionId: '37',
+    workspaceId: 'adaptive-workspace',
+    revision: 0,
+    goal: '',
+    candidates: [],
+    evidence: [],
+    generating: false,
+    preview: null,
+    saved: null,
+  };
+  const analyzed: AdaptiveCreationSession = {
+    ...initial,
+    revision: 1,
+    goal: '课堂评分',
+    evidence: [
+      {
+        id: 't1',
+        kind: 'teacher',
+        name: '老师输入',
+        content: '做一个课堂评分 Skill',
+      },
+      {
+        id: 'source',
+        kind: 'material',
+        name: '评分表.md',
+        content: '漏写单位先提醒',
+      },
+    ],
+    creationQuestion: {
+      dimension: 'audience_context',
+      impact: 'deliverable',
+      text: '这份评分反馈是直接给学生，还是供老师备课使用？',
+    },
+    candidates: [
+      {
+        id: 'rule',
+        sourceId: 'source',
+        quote: '漏写单位先提醒',
+        rule: '漏写单位先提醒学生',
+        status: 'pending',
+      },
+    ],
+  };
+  api.adaptiveCreationCapability.mockResolvedValue({ enabled: true });
+  api.startGuidedAdaptiveCreation.mockResolvedValue(initial);
+  api.adaptiveCreationArtifacts.mockResolvedValue({
+    id: initial.workspaceId!,
+    revision: 1,
+    artifacts: [
+      { id: initial.id, revision: 1, name: '课堂评分', saved: false },
+    ],
+  } satisfies AdaptiveArtifactList);
+  const adopted: AdaptiveCreationSession = {
+    ...analyzed,
+    revision: 2,
+    candidates: analyzed.candidates.map((rule) => ({
+      ...rule,
+      status: 'accepted',
+    })),
+  };
+  const followedUp = {
+    ...adopted,
+    revision: 3,
+    guidanceStyle: 'concise' as const,
+    creationQuestion: null,
+    evidence: [
+      ...adopted.evidence,
+      {
+        id: 't3',
+        kind: 'teacher',
+        name: '老师输入',
+        content: '反馈直接给学生',
+      },
+    ],
+  } satisfies AdaptiveCreationSession;
+  const previewSource = [
+    '---',
+    'name: 课堂评分',
+    'description: 给学生课堂练习反馈',
+    '---',
+    '# 课堂评分',
+    '## 执行说明',
+    '<!-- innoskill-rule:rule -->',
+    '漏写单位先提醒学生',
+    '<!-- /innoskill-rule:rule -->',
+  ].join('\n');
+  const withPreview: AdaptiveCreationSession = {
+    ...followedUp,
+    revision: 4,
+    preview: {
+      name: '课堂评分',
+      skillMd: previewSource,
+      hash: 'preview-1',
+      stale: false,
+    },
+  };
+  const revisionInstruction = '每句上限改为 20 字';
+  const revised: AdaptiveCreationSession = {
+    ...withPreview,
+    revision: 5,
+    preview: { ...withPreview.preview!, stale: true },
+  };
+  const revisedPreview: AdaptiveCreationSession = {
+    ...revised,
+    revision: 6,
+    preview: {
+      ...revised.preview!,
+      hash: 'preview-2',
+      skillMd: `${previewSource}\n每句最多 20 字。`,
+      stale: false,
+    },
+  };
+  let adaptiveDraft = initial;
+  let summarized = false;
+  let backgroundRevision = 0;
+  const linkedDetail = () => ({
+    ...unfinishedGuidedDraft,
+    id: '37',
+    adaptive_session_id: initial.id,
+    display_name: '课堂评分',
+    revision_no:
+      adaptiveDraft.revision + Number(summarized) + backgroundRevision,
+    status: summarized ? 'ready_for_confirmation' : 'collecting',
+    confirmation: summarized
+      ? {
+          title: '共创要点',
+          sections: [
+            {
+              key: 'completion_evidence',
+              title: '完成与证据',
+              content:
+                adaptiveDraft.revision >= 5
+                  ? revisionInstruction
+                  : '反馈直接给学生',
+            },
+          ],
+        }
+      : null,
+    messages: [
+      { role: 'user', content: '做一个课堂评分 Skill' },
+      { role: 'assistant', content: analyzed.creationQuestion!.text },
+      ...(adaptiveDraft.revision >= 3
+        ? [
+            { role: 'user', content: '反馈直接给学生' },
+            { role: 'assistant', content: '我记下了。' },
+          ]
+        : []),
+      ...(adaptiveDraft.revision >= 5
+        ? [
+            { role: 'user', content: revisionInstruction },
+            { role: 'assistant', content: '本轮调整：每句上限改为 20 字。' },
+          ]
+        : []),
+    ].map((message, index) => ({
+      ...message,
+      id: String(index + 1),
+      metadata: {},
+      message_no: index + 1,
+    })),
+  });
+  api.adaptiveCreationSession.mockImplementation(async () => adaptiveDraft);
+  api.getGuidedCreationDetail.mockImplementation(async () => linkedDetail());
+  api.changeAdaptiveCreation
+    .mockImplementationOnce(async () => (adaptiveDraft = analyzed))
+    .mockImplementationOnce(async () => (adaptiveDraft = adopted))
+    .mockImplementationOnce(async () => (adaptiveDraft = followedUp))
+    .mockImplementationOnce(async () => (adaptiveDraft = withPreview))
+    .mockImplementationOnce(async () => {
+      summarized = false;
+      return (adaptiveDraft = revised);
+    })
+    .mockImplementationOnce(async () => (adaptiveDraft = revisedPreview));
+  api.summarizeGuidedCreationStream.mockImplementation(
+    async (_token, _request, onEvent) => {
+      summarized = true;
+      onEvent({ event: 'done', data: { session: linkedDetail() } });
+    },
+  );
+
+  await import('../components/skill-workspace/AdaptiveSkillCreationEntry');
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/skills?view=home']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(
+      container.querySelector<HTMLInputElement>(
+        '.skill-creation-home input[type="file"]',
+      )?.accept,
+    ).toContain('.pdf');
+  });
+  const home = container.querySelector('.skill-creation-home')!;
+  expect(home.querySelector('h1')?.textContent).toContain('想把哪段教学经验');
+  expect(home.querySelector('.skill-home-spectrum')).toBeNull();
+  expect(home.querySelector('.skill-home-mode-chip')).toBeNull();
+  expect(container.querySelector('#adaptive-instruction')).toBeNull();
+  expect(api.startGuidedAdaptiveCreation).not.toHaveBeenCalled();
+
+  const file = Object.assign(new File(['漏写单位先提醒'], '评分表.md'), {
+    text: async () => '漏写单位先提醒',
+  });
+  const upload = home.querySelector<HTMLInputElement>('input[type="file"]')!;
+  expect(upload.accept).toContain('.pdf');
+  Object.defineProperty(upload, 'files', { value: [file] });
+  await act(async () =>
+    upload.dispatchEvent(new Event('change', { bubbles: true })),
+  );
+  expect(home.textContent).toContain('评分表.md');
+  const input = home.querySelector<HTMLTextAreaElement>(
+    'textarea[name="skill-creation-home-message"]',
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(input, '做一个课堂评分 Skill');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () =>
+    home.querySelector<HTMLButtonElement>('.skill-home-send')!.click(),
+  );
+  expect(api.startGuidedAdaptiveCreation).toHaveBeenCalledTimes(1);
+  expect(api.getGuidedCreationDetail).toHaveBeenCalledWith('test-token', {
+    session_id: '37',
+  });
+  expect(api.changeAdaptiveCreation).toHaveBeenCalledTimes(1);
+  expect(api.changeAdaptiveCreation).toHaveBeenCalledWith(
+    'test-token',
+    initial.id,
+    {
+      type: 'turn',
+      revision: 0,
+      instruction: '做一个课堂评分 Skill',
+      clientMessageId: expect.any(String),
+      materials: [
+        expect.objectContaining({
+          name: '评分表.md',
+          content: '漏写单位先提醒',
+        }),
+      ],
+    },
+  );
+  const conversation = container.querySelector('.skill-conversation-shell');
+  expect(conversation).not.toBeNull();
+  expect(conversation?.textContent).not.toContain('查看材料、底稿与草稿');
+  expect(
+    conversation?.querySelector('[aria-label="当前创建会话的产物"]'),
+  ).toBeNull();
+  expect(
+    conversation?.querySelector('[aria-label="已提交材料和教学要求"]'),
+  ).toBeNull();
+  expect(
+    conversation?.querySelector('.skill-user-message')?.textContent,
+  ).toContain('做一个课堂评分 Skill');
+  expect(
+    conversation?.querySelector('.skill-assistant-message')?.textContent,
+  ).toContain(analyzed.creationQuestion?.text);
+  expect(
+    conversation?.querySelector('textarea[name="guided-skill-message"]'),
+  ).not.toBeNull();
+  expect(container.querySelector('.skill-home-spectrum')).toBeNull();
+  expect(
+    conversation
+      ?.querySelector('.adaptive-candidate-source')
+      ?.hasAttribute('open'),
+  ).toBe(false);
+  await act(async () => button('采纳')!.click());
+  expect(api.changeAdaptiveCreation).toHaveBeenLastCalledWith(
+    'test-token',
+    initial.id,
+    expect.objectContaining({
+      type: 'adopt',
+      revision: 1,
+      candidateId: 'rule',
+    }),
+  );
+  expect(
+    conversation
+      ?.querySelector('.adaptive-candidate-history')
+      ?.hasAttribute('open'),
+  ).toBe(false);
+  const reply = conversation?.querySelector<HTMLTextAreaElement>(
+    'textarea[name="guided-skill-message"]',
+  )!;
+  expect(reply.placeholder).toContain('课堂例子');
+  const secondFile = Object.assign(new File(['反馈面向学生'], '反馈说明.md'), {
+    text: async () => '反馈面向学生',
+  });
+  const guidedUpload = conversation?.querySelector<HTMLInputElement>(
+    'input[name="guided-skill-materials"]',
+  )!;
+  Object.defineProperty(guidedUpload, 'files', { value: [secondFile] });
+  await act(async () =>
+    guidedUpload.dispatchEvent(new Event('change', { bubbles: true })),
+  );
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(reply, '反馈直接给学生');
+    reply.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () =>
+    conversation
+      ?.querySelector<HTMLButtonElement>('button[aria-label="发送共创消息"]')!
+      .click(),
+  );
+  expect(api.changeAdaptiveCreation).toHaveBeenLastCalledWith(
+    'test-token',
+    initial.id,
+    {
+      type: 'turn',
+      revision: 2,
+      instruction: '反馈直接给学生',
+      clientMessageId: expect.any(String),
+      materials: [
+        expect.objectContaining({
+          name: '反馈说明.md',
+          content: '反馈面向学生',
+        }),
+      ],
+    },
+  );
+  expect(conversation?.textContent).toContain('反馈直接给学生');
+  expect(conversation?.textContent).toContain(analyzed.creationQuestion?.text);
+  expect(reply.placeholder).toBe('补充要求、例外或参考材料…');
+  backgroundRevision = 1;
+  await act(async () => button('整理总结')!.click());
+  expect(api.summarizeGuidedCreationStream).toHaveBeenCalledWith(
+    'test-token',
+    expect.objectContaining({ session_id: '37', revision_no: 4 }),
+    expect.any(Function),
+  );
+  expect(container.querySelector('.skill-conversation-shell')).toBe(
+    conversation,
+  );
+  expect(container.querySelector('.skill-confirmation-view')).toBeNull();
+  expect(
+    conversation?.querySelector('.adaptive-conversation-summary')?.textContent,
+  ).toContain('反馈直接给学生');
+  expect(api.changeAdaptiveCreation).toHaveBeenCalledTimes(3);
+  await act(async () => button('生成预览')!.click());
+  expect(container.querySelector('.skill-conversation-shell')).toBe(
+    conversation,
+  );
+  expect(
+    conversation?.querySelector('.adaptive-conversation-preview')?.textContent,
+  ).toContain('课堂评分');
+  expect(window.document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => button('查看预览')!.click());
+  const previewDocument = window.document.querySelector(
+    '.adaptive-preview-document',
+  );
+  expect(previewDocument?.textContent).toContain('漏写单位先提醒学生');
+  expect(previewDocument?.textContent).not.toContain('innoskill-rule');
+  expect(previewDocument?.querySelector('h1')).toBeNull();
+  const editor =
+    window.document.querySelector<HTMLTextAreaElement>('#adaptive-skill-md');
+  expect(editor?.value).toBe(previewSource);
+  expect(editor?.closest('details')?.open).toBe(false);
+  const dialog = window.document.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('保存为正式版本');
+  const returnButton = [...dialog!.querySelectorAll('button')].find(
+    (node) => node.textContent?.trim() === '返回对话',
+  )!;
+  await act(async () => returnButton.click());
+  expect(container.querySelector('.skill-conversation-shell')).toBe(
+    conversation,
+  );
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(reply, revisionInstruction);
+    reply.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () =>
+    conversation
+      ?.querySelector<HTMLButtonElement>('button[aria-label="发送共创消息"]')!
+      .click(),
+  );
+  expect(conversation?.textContent).toContain('本轮调整：每句上限改为 20 字。');
+  expect(button('保存为正式版本')).toBeUndefined();
+  await act(async () => button('更新预览')!.click());
+  expect(api.summarizeGuidedCreationStream).toHaveBeenCalledTimes(2);
+  expect(api.changeAdaptiveCreation).toHaveBeenLastCalledWith(
+    'test-token',
+    initial.id,
+    expect.objectContaining({ type: 'preview', revision: revised.revision }),
+  );
+  expect(button('查看预览')).toBeDefined();
+  const restoredSearch = container.querySelector('[data-route]')?.textContent;
+  expect(restoredSearch).toContain('draft=37');
+  await act(async () => root.unmount());
+  localStorage.clear();
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <MemoryRouter
+        initialEntries={['/skills?view=create', `/skills${restoredSearch}`]}
+        initialIndex={1}
+      >
+        <SkillFirstWorkspace />
+        <BrowserBack />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(button('查看预览')).toBeDefined();
+  });
+  expect(
+    container.querySelector('.skill-conversation-shell')?.textContent,
+  ).toContain(analyzed.creationQuestion?.text);
+  expect(api.startGuidedAdaptiveCreation).toHaveBeenCalledTimes(1);
+  await act(async () => button('浏览器后退')!.click());
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(container.querySelector('.skill-conversation-shell')).toBeNull();
+    expect(container.querySelector('.skill-creation-home')).not.toBeNull();
+    expect(container.querySelector('[data-route]')?.textContent).toBe(
+      '?view=create',
+    );
+  });
+}, 15_000);
 
 it('keeps material extraction selected and carries its file and text into document generation', async () => {
   const pendingHistoryRefresh = deferred<{ items: never[] }>();

@@ -155,7 +155,7 @@ describe('Skill-first workspace UI contract', () => {
     const css = workspaceCss();
 
     expect(source).toContain('skill-guided-progress');
-    expect(source).toContain('deriveGuidedCreationProgress(props.session)');
+    expect(source).toContain('deriveGuidedCreationProgress(props.session, adaptive?.focusDimension)');
     expect(source).toContain('educationProgress.completedStepCount');
     expect(source).toContain('educationProgress.totalStepCount');
     expect(source).toContain(
@@ -283,13 +283,15 @@ describe('Skill-first workspace UI contract', () => {
 
   it('keeps teaching material upload as a compact reference attachment', () => {
     const source = read('./GuidedSkillCreationPanel.tsx');
+    const conversation = read('./GuidedConversationFrame.tsx');
 
-    expect(source).not.toContain('skill-conversation-header');
-    expect(source).toContain('skill-material-icon-button');
-    expect(source).toContain('title="添加教学材料"');
+    expect(source).toContain('<GuidedConversationFrame');
+    expect(conversation).not.toContain('skill-conversation-header');
+    expect(conversation).toContain('skill-material-icon-button');
+    expect(conversation).toContain('title="添加教学材料"');
     expect(source).not.toContain('<strong>{props.createMode');
     expect(source).not.toContain('DOCX、Markdown、TXT，也可拖入');
-    expect(source).toContain('onDrop');
+    expect(conversation).toContain('onDrop');
   });
 
   it('renders document generation as a separate creation mode', () => {
@@ -404,14 +406,16 @@ describe('Skill-first workspace UI contract', () => {
 
   it('uses theme-aware clickable turn navigation instead of a native chat scrollbar', () => {
     const guided = read('./GuidedSkillCreationPanel.tsx');
+    const guidedConversation = read('./GuidedConversationFrame.tsx');
     const run = read('./SkillRunWorkspace.tsx');
     const arena = read('./SkillArenaWorkspace.tsx');
     const optimize = read('./SkillOptimizeWorkspace.tsx');
     const navigation = read('./ConversationTurnNavigation.tsx');
     const css = workspaceCss();
 
-    expect(guided).toContain('<ConversationTurnNavigation');
-    expect(guided).toContain('containerRef={messageListRef}');
+    expect(guided).toContain('<GuidedConversationFrame');
+    expect(guidedConversation).toContain('<ConversationTurnNavigation');
+    expect(guidedConversation).toContain('containerRef={messageListRef}');
     expect(guided).toContain('guided-turn-');
     expect(run).toContain('<ConversationTurnNavigation');
     expect(arena).toContain('<ConversationTurnNavigation');
