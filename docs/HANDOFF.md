@@ -124,7 +124,7 @@ pnpm --filter educlaw-web exec vitest run src/components/skill-workspace/guided-
 
 后续默认由接手 AI 继续负责这个仓库。每次新会话先读本节和 [走查记录](acceptance/2026-12-11-innoskill-handoff-walkthrough.md)，再动代码；本节随状态更新。
 
-- 工作树/分支/HEAD 同上表；未提交状态：无（2026-12-12 已提交并推送）。分支 `codex/innoskill-adaptive-creation` 已推送到 `Cloudlove93/SkillStudio`，PR 入口：https://github.com/Cloudlove93/SkillStudio/pull/new/codex/innoskill-adaptive-creation
+- 工作树/分支/HEAD 同上表；未提交状态：无（2026-12-12 已提交并推送）。分支 `codex/innoskill-adaptive-creation` 已推送到 `Cloudlove93/SkillStudio`，PR：https://github.com/Cloudlove93/SkillStudio/pull/10（目标 `main`，未合并）
 - 2026-12-12 验收：`pnpm check:types` 新增诊断 0；`pnpm lint` 通过；`pnpm test`（脚本/服务端/前端/media worker）通过；`pnpm build` 通过；数据库门禁 51 项通过；引导分级评测 24 例 exact 96%、adjacent 100%、stability 92%。
 - 2026-12-11 产品决定：取消行为态，保留对话萃取、材料提炼、改编迁移、专家编写四个能力；候选采纳只保留材料/底稿来源。已改 `SkillCreationHome` 方法列表、创建 Harness 候选提示词，并更新对应测试。
 - 同轮决定：素材菜单移除「课堂音视频 · 进入实录蒸馏工作台」入口（该路径未做好，不再作为创建入口）；媒体面板与已有媒体任务代码保留，不影响独立媒体路径。
