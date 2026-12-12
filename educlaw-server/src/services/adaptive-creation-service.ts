@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   ADAPTIVE_TEACHING_TASK_QUESTION,
   adaptiveGuidanceStyle,
+  explicitGuidancePreference,
   getAdaptiveExecutionQuestion,
   hasAdaptiveCreationTask,
   recordedAdaptiveRequirements,
@@ -1072,9 +1073,13 @@ export function createAdaptiveCreationService(
       return persist(
         {
           ...cognition,
-          guidanceStyle: teacherTurns.length
-            ? proposed.cognition?.guidanceStyle
-            : draft.guidanceStyle,
+          guidanceStyle:
+            explicitGuidancePreference(
+              teacherTurns.map(({ content }) => content),
+            ) ??
+            (teacherTurns.length
+              ? proposed.cognition?.guidanceStyle
+              : draft.guidanceStyle),
           ...(draft.guidedSessionId &&
           !hasTask &&
           !analysedDraft.creationQuestion

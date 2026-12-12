@@ -178,6 +178,24 @@ export function adaptiveGuidanceStyle(
     : 'guided';
 }
 
+const WANTS_HAND_HOLDING =
+  /(不熟悉|不太懂|不懂|第一次做|第一次用|没做过|新手|小白|菜鸟|傻子|笨蛋|带着我|一步步|手把手|详细(?:一点|点|讲|说|带)|慢慢来)/;
+const WANTS_BREVITY =
+  /(很熟悉|熟悉|有经验|老手|高手|专家|直接(?:给|说|来|上)|简短|简洁|不用解释|少说|直奔主题)/;
+
+/**
+ * Teachers sometimes state how much guidance they want ("第一次做" / "我是老手").
+ * Honour that explicit preference instead of leaving it to model variance.
+ */
+export function explicitGuidancePreference(
+  texts: readonly string[],
+): NonNullable<AdaptiveCreationSession['guidanceStyle']> | null {
+  const joined = texts.join('\n');
+  if (WANTS_HAND_HOLDING.test(joined)) return 'guided';
+  if (WANTS_BREVITY.test(joined)) return 'concise';
+  return null;
+}
+
 export function hasAdaptiveCreationTask(
   session: AdaptiveCreationSession,
 ): boolean {

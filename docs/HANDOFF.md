@@ -127,6 +127,7 @@ pnpm --filter educlaw-web exec vitest run src/components/skill-workspace/guided-
 - 工作树/分支/HEAD 同上表；未提交状态：37 个已跟踪改动 + 2 个未跟踪源码 + 本稿 + 走查记录。没有提交、没有合流。
 - 2026-12-11 产品决定：取消行为态，保留对话萃取、材料提炼、改编迁移、专家编写四个能力；候选采纳只保留材料/底稿来源。已改 `SkillCreationHome` 方法列表、创建 Harness 候选提示词，并更新对应测试。
 - 同轮决定：素材菜单移除「课堂音视频 · 进入实录蒸馏工作台」入口（该路径未做好，不再作为创建入口）；媒体面板与已有媒体任务代码保留，不影响独立媒体路径。
+- 2026-12-12 修复：老师明确自述「第一次做/不熟悉」或「很熟悉/直接给结论」时，引导详略现在稳定生效（guided 给例子、concise 直接问），由共享 `explicitGuidancePreference` 决定并在服务端覆盖模型缺省；回复不再复述自谦/自夸措辞。8082 两轮实测均一致。
 - 已验证：交接稿定向 53 项通过；数据库门禁 `adaptive-creation-service.integration.test.ts` 35 项通过（共 88 项）。`pnpm check:types` 新增诊断 0。四态改动后复跑 53 项仍通过，并新增 12 项创建方式/引导测试。
 - 浏览器复核（8082）：仅描述课堂做法时不再出现候选；上传 `material.txt` 后出现 4 条候选，出处均为 `material.txt`；教师追问“要不要写进 Skill”时系统反问而不自动生成候选。
 - 隔离预览仍在运行：`http://127.0.0.1:8082/skills`（合成教师身份 + 本机模型镜像，仅本机，勿对外）。走查文本与截图在 `C:/Users/19118/AppData/Local/EduSkill/handoff-20261211/browser/`，栈配置在同目录。
