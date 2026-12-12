@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  explicitGuidanceLevel,
   explicitGuidancePreference,
   inferGuidanceLevel,
+  resolveGuidanceLevel,
 } from '@educlaw/shared';
 
 describe('explicitGuidancePreference', () => {
@@ -20,6 +22,42 @@ describe('explicitGuidancePreference', () => {
       explicitGuidancePreference(['做一个初二数学错题整理 Skill']),
     ).toBeNull();
     expect(explicitGuidancePreference([])).toBeNull();
+  });
+});
+
+describe('resolveGuidanceLevel', () => {
+  it('trusts the model judgement when the teacher gave no explicit instruction', () => {
+    expect(resolveGuidanceLevel(undefined, 'expert', ['帮我备一节初二数学课'])).toBe(
+      'expert',
+    );
+  });
+
+  it('lets an explicit teacher instruction override the model', () => {
+    expect(
+      resolveGuidanceLevel(undefined, 'expert', ['我什么都不懂，说人话，别用术语']),
+    ).toBe('beginner');
+  });
+
+  it('falls back to rules only when the model omits a level', () => {
+    expect(
+      resolveGuidanceLevel(undefined, undefined, [
+        '我要做逆向设计的单元整体教学，包含形成性评价量规',
+      ]),
+    ).toBe('expert');
+    expect(resolveGuidanceLevel('expert', undefined, ['好的'])).toBe('expert');
+  });
+
+  it('promotes clear expert evidence even if the model under-rates it', () => {
+    expect(
+      resolveGuidanceLevel(undefined, 'intermediate', [
+        '基于逆向设计做一份含形成性评价量规和分层任务的复习 Skill',
+      ]),
+    ).toBe('expert');
+    expect(
+      resolveGuidanceLevel(undefined, 'intermediate', [
+        '我做过三次同课异构，想把这套复习流程做成能复用的 Skill',
+      ]),
+    ).toBe('expert');
   });
 });
 

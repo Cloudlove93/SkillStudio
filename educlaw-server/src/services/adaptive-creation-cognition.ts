@@ -20,6 +20,7 @@ import {
 
 export interface AdaptiveCognitionProposal {
   guidanceStyle?: AdaptiveCreationSession['guidanceStyle'];
+  guidanceLevel?: AdaptiveCreationSession['guidanceLevel'];
   guidanceExample?: string;
   observations: {
     dimension: GuidedEducationDimension;

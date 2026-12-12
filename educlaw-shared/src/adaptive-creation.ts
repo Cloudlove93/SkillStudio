@@ -184,7 +184,7 @@ const WANTS_HAND_HOLDING =
 const WANTS_BREVITY =
   /(很熟悉|熟悉|有经验|老手|高手|专家|教研组长|骨干|做过多轮|直接(?:给|说|来|上)|简短|简洁|不用解释|少说|直奔主题|进阶|专业术语|专业一点)/;
 const EXPERT_TERMS =
-  /(核心素养|大概念|单元整体|逆向设计|UbD|形成性评价|表现性评价|量规|rubric|分层任务|差异化教学|认知负荷|SOLO|布鲁姆|Bloom|5E|PBL|项目式|学业质量|学习进阶|增值评价|元认知|脚手架|变式|学习迁移|跨学科|AI素养|数据驱动|教学评一致性)/gi;
+  /(核心素养|大概念|单元整体|逆向设计|UbD|形成性评价|表现性评价|量规|rubric|分层任务|差异化教学|认知负荷|SOLO|布鲁姆|Bloom|5E|PBL|项目式|学业质量|学习进阶|增值评价|元认知|脚手架|变式|学习迁移|跨学科|AI素养|数据驱动|教学评一致性|同课异构|公开课|课题研究|命题|双向细目表)/gi;
 
 export type AdaptiveGuidanceLevel = 'beginner' | 'intermediate' | 'expert';
 
@@ -223,6 +223,57 @@ export function inferGuidanceLevel(
   if (terms.size >= 2) return { level: 'expert', explicit: false };
   if (terms.size === 1) return { level: 'intermediate', explicit: false };
   return { level: previous ?? 'intermediate', explicit: false };
+}
+
+export function explicitGuidanceLevel(
+  texts: readonly string[],
+): Exclude<AdaptiveGuidanceLevel, 'intermediate'> | null {
+  for (let index = texts.length - 1; index >= 0; index -= 1) {
+    const text = texts[index];
+    if (WANTS_HAND_HOLDING.test(text)) return 'beginner';
+    if (WANTS_BREVITY.test(text)) return 'expert';
+  }
+  return null;
+}
+
+/** Objective clues handed to the model; the final judgement is still the model's. */
+export function summarizeGuidanceSignals(texts: readonly string[]): {
+  explicit: Exclude<AdaptiveGuidanceLevel, 'intermediate'> | null;
+  termCount: number;
+  experienced: boolean;
+} {
+  const joined = texts.join('\n');
+  const terms = new Set(
+    (joined.match(EXPERT_TERMS) ?? []).map((term) => term.toLowerCase()),
+  );
+  return {
+    explicit: explicitGuidanceLevel(texts),
+    termCount: terms.size,
+    experienced:
+      /(做过.{0,8}(次|轮|届|年)|带过.{0,6}(届|轮)|教龄|同课异构|公开课|课题研究|教研组长|骨干教师)/.test(
+        joined,
+      ),
+  };
+}
+
+/**
+ * Model judgement is the primary signal. Rule-based inference only fills the gap
+ * when the model omits a level, and a direct teacher instruction always wins.
+ */
+export function resolveGuidanceLevel(
+  current: AdaptiveCreationSession['guidanceLevel'],
+  proposed: AdaptiveCreationSession['guidanceLevel'],
+  texts: readonly string[],
+): AdaptiveGuidanceLevel {
+  const explicit = explicitGuidanceLevel(texts);
+  if (explicit) return explicit;
+  const signals = summarizeGuidanceSignals(texts);
+  // Guardrail only corrects obvious misses; otherwise the model stays the judge.
+  if (signals.termCount >= 2 || signals.experienced) return 'expert';
+  if (proposed === 'beginner' || proposed === 'intermediate' || proposed === 'expert') {
+    return proposed;
+  }
+  return inferGuidanceLevel(texts, current).level;
 }
 
 export function hasAdaptiveCreationTask(

@@ -5,8 +5,9 @@ import {
   explicitGuidancePreference,
   getAdaptiveExecutionQuestion,
   hasAdaptiveCreationTask,
-  inferGuidanceLevel,
+  resolveGuidanceLevel,
   recordedAdaptiveRequirements,
+  summarizeGuidanceSignals,
 } from '@educlaw/shared';
 import type {
   AdaptiveCandidate,
@@ -90,6 +91,11 @@ export interface AdaptiveCreationHarness {
       hasBase: boolean;
       question: AdaptiveCreationSession['creationQuestion'];
       guidanceLevel?: AdaptiveCreationSession['guidanceLevel'];
+      guidanceSignals?: {
+        explicit: 'beginner' | 'expert' | null;
+        termCount: number;
+        experienced: boolean;
+      };
     },
   ): Promise<{
     objective: string;
@@ -1013,12 +1019,9 @@ export function createAdaptiveCreationService(
     const work = (async () => {
       let proposed;
       const teacherTurns = pendingTeacherTurns(draft);
-      const guidanceLevel = inferGuidanceLevel(
-        draft.evidence
-          .filter(({ kind }) => kind === 'teacher')
-          .map(({ content }) => content),
-        draft.guidanceLevel,
-      ).level;
+      const teacherTexts = draft.evidence
+        .filter(({ kind }) => kind === 'teacher')
+        .map(({ content }) => content);
       const executionQuestion = getAdaptiveExecutionQuestion(draft);
       const question =
         executionQuestion ??
@@ -1041,7 +1044,8 @@ export function createAdaptiveCreationService(
           }),
           hasBase: Boolean(draft.adaptation),
           question,
-          guidanceLevel,
+          guidanceLevel: draft.guidanceLevel,
+          guidanceSignals: summarizeGuidanceSignals(teacherTexts),
         });
       } catch (error) {
         return persist({
@@ -1051,6 +1055,11 @@ export function createAdaptiveCreationService(
               : '暂时无法分析，可以重试。',
         });
       }
+      const guidanceLevel = resolveGuidanceLevel(
+        draft.guidanceLevel,
+        proposed.cognition?.guidanceLevel,
+        teacherTexts,
+      );
       const candidates = verifyProposals(
         draft.evidence,
         proposed.candidates,
