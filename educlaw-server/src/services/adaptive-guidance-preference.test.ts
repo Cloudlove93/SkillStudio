@@ -27,14 +27,15 @@ describe('explicitGuidancePreference', () => {
 
 describe('resolveGuidanceLevel', () => {
   it('trusts the model judgement when the teacher gave no explicit instruction', () => {
-    expect(resolveGuidanceLevel(undefined, 'expert', ['帮我备一节初二数学课'])).toBe(
-      'expert',
-    );
+    expect(
+      resolveGuidanceLevel(undefined, 'expert', ['帮我备一节初二数学课']).level,
+    ).toBe('expert');
   });
 
   it('lets an explicit teacher instruction override the model', () => {
     expect(
-      resolveGuidanceLevel(undefined, 'expert', ['我什么都不懂，说人话，别用术语']),
+      resolveGuidanceLevel(undefined, 'expert', ['我什么都不懂，说人话，别用术语'])
+        .level,
     ).toBe('beginner');
   });
 
@@ -42,22 +43,47 @@ describe('resolveGuidanceLevel', () => {
     expect(
       resolveGuidanceLevel(undefined, undefined, [
         '我要做逆向设计的单元整体教学，包含形成性评价量规',
-      ]),
+      ]).level,
     ).toBe('expert');
-    expect(resolveGuidanceLevel('expert', undefined, ['好的'])).toBe('expert');
+    expect(resolveGuidanceLevel('expert', undefined, ['好的']).level).toBe(
+      'expert',
+    );
   });
 
   it('promotes clear expert evidence even if the model under-rates it', () => {
     expect(
       resolveGuidanceLevel(undefined, 'intermediate', [
         '基于逆向设计做一份含形成性评价量规和分层任务的复习 Skill',
-      ]),
+      ]).level,
     ).toBe('expert');
     expect(
       resolveGuidanceLevel(undefined, 'intermediate', [
         '我做过三次同课异构，想把这套复习流程做成能复用的 Skill',
-      ]),
+      ]).level,
     ).toBe('expert');
+  });
+
+  it('requires two consecutive low-confidence flips before changing level', () => {
+    const first = resolveGuidanceLevel('intermediate', 'beginner', ['帮我备一节课'], {
+      confidence: 0.4,
+    });
+    expect(first.level).toBe('intermediate');
+    expect(first.pending).toEqual({ level: 'beginner', count: 1 });
+
+    const second = resolveGuidanceLevel('intermediate', 'beginner', ['帮我备一节课'], {
+      confidence: 0.4,
+      pending: first.pending,
+    });
+    expect(second.level).toBe('beginner');
+    expect(second.pending).toBeNull();
+  });
+
+  it('accepts confident flips immediately', () => {
+    const decision = resolveGuidanceLevel('intermediate', 'beginner', ['我不太懂'], {
+      confidence: 0.9,
+    });
+    expect(decision.level).toBe('beginner');
+    expect(decision.pending).toBeNull();
   });
 });
 

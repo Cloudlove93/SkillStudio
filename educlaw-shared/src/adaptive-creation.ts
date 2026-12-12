@@ -110,6 +110,7 @@ export interface AdaptiveCreationSession {
   educationDraft?: GuidedEducationDraft;
   guidanceStyle?: 'guided' | 'concise';
   guidanceLevel?: AdaptiveGuidanceLevel;
+  guidanceLevelPending?: { level: AdaptiveGuidanceLevel; count: number } | null;
   educationThrough?: string;
   educationWithdrawn?: GuidedEducationDimension[];
   creationQuestion?: AdaptiveCreationQuestion | null;
@@ -180,7 +181,7 @@ export function adaptiveGuidanceStyle(
 }
 
 const WANTS_HAND_HOLDING =
-  /(不熟悉|不太懂|不懂|不太会|不会用|不会弄|第一次做|第一次用|没做过|新手|小白|菜鸟|傻子|笨蛋|零基础|从零开始|带着我|一步一步|一步步|手把手|详细(?:一点|点|讲|说|带)|慢慢来|说人话|别用术语|不要术语|通俗|怎么弄|怎么开始|教我)/;
+  /(不熟悉|不太懂|不懂|不太会|不会用|不会弄|第一次做|第一次用|没做过|新手|小白|菜鸟|傻子|笨蛋|零基础|从零开始|带着我|一步一步|一步步|手把手|详细(?:一点|点|讲|说|带)|慢慢来|说人话|大白话|直白|简单(?:点|说|讲)|别用术语|不要术语|通俗|怎么弄|怎么开始|教我)/;
 const WANTS_BREVITY =
   /(很熟悉|熟悉|有经验|老手|高手|专家|教研组长|骨干|做过多轮|直接(?:给|说|来|上)|简短|简洁|不用解释|少说|直奔主题|进阶|专业术语|专业一点)/;
 const EXPERT_TERMS =
@@ -240,6 +241,7 @@ export function explicitGuidanceLevel(
 export function summarizeGuidanceSignals(texts: readonly string[]): {
   explicit: Exclude<AdaptiveGuidanceLevel, 'intermediate'> | null;
   termCount: number;
+  strongTerm: boolean;
   experienced: boolean;
 } {
   const joined = texts.join('\n');
@@ -249,6 +251,8 @@ export function summarizeGuidanceSignals(texts: readonly string[]): {
   return {
     explicit: explicitGuidanceLevel(texts),
     termCount: terms.size,
+    strongTerm:
+      /(SOLO|UbD|逆向设计|教学评一致性|表现性评价|形成性评价|量规)/i.test(joined),
     experienced:
       /(做过.{0,8}(次|轮|届|年)|带过.{0,6}(届|轮)|教龄|同课异构|公开课|课题研究|教研组长|骨干教师)/.test(
         joined,
@@ -260,20 +264,41 @@ export function summarizeGuidanceSignals(texts: readonly string[]): {
  * Model judgement is the primary signal. Rule-based inference only fills the gap
  * when the model omits a level, and a direct teacher instruction always wins.
  */
+export interface GuidanceLevelDecision {
+  level: AdaptiveGuidanceLevel;
+  pending: { level: AdaptiveGuidanceLevel; count: number } | null;
+}
+
+/**
+ * Model judgement is the primary signal. Guardrails correct obvious misses and
+ * low-confidence flips need confirmation on two consecutive turns.
+ */
 export function resolveGuidanceLevel(
   current: AdaptiveCreationSession['guidanceLevel'],
   proposed: AdaptiveCreationSession['guidanceLevel'],
   texts: readonly string[],
-): AdaptiveGuidanceLevel {
+  options: {
+    confidence?: number;
+    pending?: AdaptiveCreationSession['guidanceLevelPending'];
+  } = {},
+): GuidanceLevelDecision {
   const explicit = explicitGuidanceLevel(texts);
-  if (explicit) return explicit;
+  if (explicit) return { level: explicit, pending: null };
   const signals = summarizeGuidanceSignals(texts);
-  // Guardrail only corrects obvious misses; otherwise the model stays the judge.
-  if (signals.termCount >= 2 || signals.experienced) return 'expert';
-  if (proposed === 'beginner' || proposed === 'intermediate' || proposed === 'expert') {
-    return proposed;
+  if (signals.termCount >= 2 || signals.strongTerm || signals.experienced) {
+    return { level: 'expert', pending: null };
   }
-  return inferGuidanceLevel(texts, current).level;
+  if (proposed === 'beginner' || proposed === 'intermediate' || proposed === 'expert') {
+    if (!current || proposed === current) return { level: proposed, pending: null };
+    if (options.confidence !== undefined && options.confidence >= 0.65) {
+      return { level: proposed, pending: null };
+    }
+    const count = options.pending?.level === proposed ? options.pending.count + 1 : 1;
+    return count >= 2
+      ? { level: proposed, pending: null }
+      : { level: current, pending: { level: proposed, count } };
+  }
+  return { level: inferGuidanceLevel(texts, current).level, pending: null };
 }
 
 export function hasAdaptiveCreationTask(

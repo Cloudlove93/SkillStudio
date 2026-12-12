@@ -21,6 +21,8 @@ import {
 export interface AdaptiveCognitionProposal {
   guidanceStyle?: AdaptiveCreationSession['guidanceStyle'];
   guidanceLevel?: AdaptiveCreationSession['guidanceLevel'];
+  guidanceConfidence?: number;
+  taskPresent?: boolean;
   guidanceExample?: string;
   observations: {
     dimension: GuidedEducationDimension;

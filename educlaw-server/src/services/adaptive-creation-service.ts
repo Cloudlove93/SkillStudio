@@ -94,6 +94,7 @@ export interface AdaptiveCreationHarness {
       guidanceSignals?: {
         explicit: 'beginner' | 'expert' | null;
         termCount: number;
+        strongTerm: boolean;
         experienced: boolean;
       };
     },
@@ -1055,11 +1056,17 @@ export function createAdaptiveCreationService(
               : '暂时无法分析，可以重试。',
         });
       }
-      const guidanceLevel = resolveGuidanceLevel(
+      const guidanceDecision = resolveGuidanceLevel(
         draft.guidanceLevel,
         proposed.cognition?.guidanceLevel,
         teacherTexts,
+        {
+          confidence: proposed.cognition?.guidanceConfidence,
+          pending: draft.guidanceLevelPending,
+        },
       );
+      const guidanceLevel = guidanceDecision.level;
+      const taskPresent = proposed.cognition?.taskPresent === true;
       const candidates = verifyProposals(
         draft.evidence,
         proposed.candidates,
@@ -1092,6 +1099,7 @@ export function createAdaptiveCreationService(
         {
           ...cognition,
           guidanceLevel,
+          guidanceLevelPending: guidanceDecision.pending,
           guidanceStyle:
             explicitGuidancePreference(
               teacherTurns.map(({ content }) => content),
@@ -1101,7 +1109,8 @@ export function createAdaptiveCreationService(
               : draft.guidanceStyle),
           ...(draft.guidedSessionId &&
           !hasTask &&
-          !analysedDraft.creationQuestion
+          !analysedDraft.creationQuestion &&
+          !taskPresent
             ? {
                 creationQuestion: {
                   dimension: 'educational_goal',
@@ -1117,9 +1126,11 @@ export function createAdaptiveCreationService(
             ),
           }),
           goal: draft.guidedSessionId
-            ? !hasTask
-              ? ''
-              : (taskGoal ?? (proposed.objective.trim() || draft.goal))
+            ? hasTask
+              ? (taskGoal ?? (proposed.objective.trim() || draft.goal))
+              : taskPresent
+                ? proposed.objective.trim() || draft.goal
+                : ''
             : draft.goal ||
               proposed.objective.trim() ||
               '为老师创建一个教学 Skill。',
