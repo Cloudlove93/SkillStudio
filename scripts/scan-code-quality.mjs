@@ -119,7 +119,7 @@ for (const project of projects) {
       );
       if (match && targetNames.has(match[1]))
         targetComplexity.push({
-          file: relative(root, item.filePath),
+          file: relative(root, item.filePath).replaceAll('\\', '/'),
           function: match[1],
           complexity: Number(match[2]),
         });

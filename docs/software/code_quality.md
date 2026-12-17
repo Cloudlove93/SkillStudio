@@ -140,6 +140,32 @@ pnpm quality:report
 
 截图是已提交目录中的 PNG；重新扫描或更改汇总页之后，需重新用浏览器打开对应 `report.html` 截图。原始报告、截图和文档应保持同一版本。
 
-## 6. 遗留项
+## 6. 遗留项与最新复扫记录（2026-12-17）
 
-当前仍有 186 个复杂度超标函数、8 处深层嵌套、2 个 Hooks 依赖警告及历史类型诊断。本次完成基本任务所选的 5 项，不通过关规则、隐藏文件或降低阈值消除历史问题。评审记录见 [code_review.md](code_review.md)。
+2026-12-17 在提交 `9fff3d5e5374affdaf4c3184aace5ac327bfb47a` 基础上对工作流模块（[workflow-service.ts](../../educlaw-server/src/services/workflow-service.ts) 与 [WorkflowDemo.tsx](../../educlaw-web/src/pages/WorkflowDemo.tsx)）进行了复杂度与嵌套深度重构，并重新执行了单元测试、前后端构建、`pnpm quality:scan after` 与 `pnpm quality:report`，已更新 [after/summary.json](evidence/code-quality/after/summary.json) 与 [after/report.html](evidence/code-quality/after/report.html)：
+
+- **后端拆分**（`workflow-service.ts`）：从 `validateWorkflowForPackage`（复杂度 21 → ≤15）提取 `needsExternalSkillResolution`、`resolveExternalSkillBinding`；从 `runWorkflow`（复杂度 40 → **15**，3 处 `max-depth` 5 → **0**）提取 `findExistingWorkflowRun`、`reorderTraceToExecutionOrder`、`isNodeBlockedByUnavailableUpstream`、`executeNodeWithRetry`、`findNextWorkflowNode`、`finalizeFailedWorkflowReport`。
+- **前端拆分**（`WorkflowDemo.tsx`）：从 `NodeConfigPanel`（复杂度 22 → ≤15）提取 `initialTemplateField`、`TemplateParameterField`、`NodeInputFields`、`AdvancedNodeSettings`；从 `WorkflowDemo`（复杂度 37 → ≤15）提取 `WorkflowHeader`、`WorkflowNodeLibrary`、`WorkflowCanvasOverlays`、`computeWorkspaceGridClass`、`applyWorkflowConnection`，并将 `traceByNode` 移入 `useMemo` 消除 1 条 `react-hooks/exhaustive-deps` 警告。
+
+| 指标 | 重构前基线 (`57d8705`) | 11-25 重构后 | 12-17 工作流优化前 (`9fff3d5`) | 12-17 工作流优化后 |
+| --- | ---: | ---: | ---: | ---: |
+| 扫描文件数（ESLint） | 315 | 315 | 319 | 319 |
+| Bug 指标 | 0 | 0 | 0 | **0** |
+| lint 错误 | 1 | 0 | 0 | **0** |
+| Code Smell 指标 | 199 | 196 | 201 | **193** |
+| 圈复杂度 > 15 的函数 | 188 | 186 | 188 | **184** |
+| 嵌套深度 > 4 的位置 | 8 | 8 | 11 | **8** |
+| 重复代码块 / 重复行数 | 37 / 822 | 37 / 822 | 38 / 820 | 38 / 820 |
+| 重复率 | 1.19% | 1.19% | 1.16% | **1.15%** |
+
+重点关注函数最新复杂度：
+
+- `runWorkflow`（`workflow-service.ts`）：32 → 19 → 40 → **15**（达标）
+- `collectRubricBlock`（`package-service.ts`）：20 → **7**
+- `isSkillConversationThread`（`skill-conversation-list.ts`）：18 → **11**
+- `execute`（`WorkflowDemo.tsx`）：9 → **10**
+- `parseStagePhrasing` / `parseEducationPhrasing`：27 → **26**、30 → **29**
+
+> 注：[after/scan.png](evidence/code-quality/after/scan.png) 为 11-25 旧截图；如需同步更新图片，请在浏览器打开最新的 [after/report.html](evidence/code-quality/after/report.html) 重新截图替换。
+
+当前仍存在历史复杂度超标函数、深层嵌套及历史类型诊断。评审记录见 [code_review.md](code_review.md)。
