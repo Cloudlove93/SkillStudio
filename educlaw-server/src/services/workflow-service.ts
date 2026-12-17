@@ -125,31 +125,52 @@ export function validateWorkflowForSnapshot(
   return parsed;
 }
 
+function needsExternalSkillResolution(
+  params: WorkflowSkillNodeParams,
+  snapshot: AgentPackageDetail['snapshot'],
+): boolean {
+  const { packageId, skillVersionId, skillId, skillDirName } = params;
+  if (skillVersionId || packageId) return true;
+  return Boolean(skillId && !skillDirName && !snapshot.skills.some(s => s.id === skillId));
+}
+
+async function resolveExternalSkillBinding(
+  userId: string,
+  params: WorkflowSkillNodeParams,
+): Promise<PackageSkill> {
+  const { packageId, skillVersionId, skillId } = params;
+  let ownerPackage = packageId;
+  if (!ownerPackage) {
+    const table = skillVersionId ? 'agent_skill_versions' : 'agent_package_skills';
+    const result = await query<{ package_id: string }>(
+      `select s.package_id from ${table} s join agent_packages p on p.id=s.package_id where s.id=$1 and p.user_id=$2`,
+      [skillVersionId || skillId, userId],
+    );
+    ownerPackage = result.rows[0]?.package_id;
+  }
+  if (!ownerPackage) throw new Error();
+
+  let versionId = skillVersionId;
+  if (!versionId && skillId) {
+    versionId = (await listSkillVersions({ authUserId: userId, packageId: ownerPackage, skillId, limit: 1 })).currentVersionId || undefined;
+  }
+  if (!versionId) throw new Error();
+
+  const version = await getSkillVersionDetail({ authUserId: userId, packageId: String(ownerPackage), versionId });
+  if (version.status !== 'active' || (skillId && version.skillId !== skillId)) throw new Error();
+  return version.skill;
+}
+
 // Resolve external references before inserting a run or invoking a model.
 export async function validateWorkflowForPackage(userId: string, definition: unknown, snapshot: AgentPackageDetail['snapshot'], requireSkillBindings = false) {
   const parsed = validateWorkflowForSnapshot(definition, snapshot, { requireSkillBindings });
   const bindings = new Map<string, PackageSkill>();
-  for (const node of parsed.nodes.filter(n => n.type === 'skill')) {
-    const { packageId, skillVersionId, skillId, skillDirName } = node.params as WorkflowSkillNodeParams;
-    if (!skillVersionId && !packageId && (!skillId || skillDirName || snapshot.skills.some(s => s.id === skillId))) continue;
+  for (const node of parsed.nodes) {
+    if (node.type !== 'skill') continue;
+    const params = node.params as WorkflowSkillNodeParams;
+    if (!needsExternalSkillResolution(params, snapshot)) continue;
     try {
-      let ownerPackage = packageId;
-      if (!ownerPackage) {
-        const table = skillVersionId ? 'agent_skill_versions' : 'agent_package_skills';
-        const result = await query<{ package_id: string }>(
-          `select s.package_id from ${table} s join agent_packages p on p.id=s.package_id where s.id=$1 and p.user_id=$2`,
-          [skillVersionId || skillId, userId]);
-        ownerPackage = result.rows[0]?.package_id;
-      }
-      if (!ownerPackage) throw new Error();
-      let versionId = skillVersionId;
-      if (!versionId && skillId) {
-        versionId = (await listSkillVersions({ authUserId: userId, packageId: ownerPackage, skillId, limit: 1 })).currentVersionId || undefined;
-      }
-      if (!versionId) throw new Error();
-      const version = await getSkillVersionDetail({ authUserId: userId, packageId: String(ownerPackage), versionId });
-      if (version.status !== 'active' || (skillId && version.skillId !== skillId)) throw new Error();
-      bindings.set(node.id, version.skill);
+      bindings.set(node.id, await resolveExternalSkillBinding(userId, params));
     } catch {
       const error = new WorkflowServiceError('绑定的 Skill 版本不可用。', 'WORKFLOW_SKILL_UNAVAILABLE');
       throw Object.assign(error, { validationErrors: [{ code: error.code, message: error.message, nodeId: node.id }] });
@@ -275,6 +296,129 @@ async function executeWorkflowNode(node: WorkflowNode, context: WorkflowExecutio
   };
 }
 
+async function findExistingWorkflowRun(
+  userId: string,
+  packageId: string,
+  sessionId: string,
+): Promise<WorkflowRunReport | null> {
+  const existing = await query<{ report_json: unknown }>(
+    `select r.report_json from arena_runs r
+       join agent_packages p on p.id = r.package_id
+      where r.package_id = $1 and p.user_id = $2 and r.target_kind = 'workflow' and r.session_id = $3
+      order by r.id desc limit 1`,
+    [packageId, userId, sessionId],
+  );
+  return dbReport(existing.rows[0]?.report_json);
+}
+
+function reorderTraceToExecutionOrder(traces: WorkflowNodeTrace[], currentTrace: WorkflowNodeTrace) {
+  // Move visited nodes to execution order, keeping untaken branches at the end.
+  const firstQueuedIndex = traces.findIndex(t => t.status === 'queued');
+  const currentIndex = traces.indexOf(currentTrace);
+  if (firstQueuedIndex >= 0 && firstQueuedIndex < currentIndex) {
+    traces.splice(currentIndex, 1);
+    traces.splice(firstQueuedIndex, 0, currentTrace);
+  }
+}
+
+function isNodeBlockedByUnavailableUpstream(node: WorkflowNode, unavailable: Set<string>): boolean {
+  const templates = node.type === 'condition'
+    ? [node.params.left, node.params.right]
+    : [node.params.promptTemplate, node.params.inputTemplate, node.params.outputTemplate];
+  return templates.some(
+    t => typeof t === 'string' && [...t.matchAll(/{{\s*\$node\.([A-Za-z0-9_-]+)\.output(?:\.(?:text|passed))?\s*}}/g)].some(m => unavailable.has(m[1])),
+  );
+}
+
+function isConfigurableRetryNode(node: WorkflowNode): boolean {
+  return node.type === 'llm' || node.type === 'skill' || node.type === 'loop';
+}
+
+function resolveNodeRetries(node: WorkflowNode): number {
+  if (!isConfigurableRetryNode(node)) return 0;
+  return Math.min(3, Math.max(0, Math.trunc(Number(node.params.retryCount) || 0)));
+}
+
+function recordContinuableNodeFailure(
+  node: WorkflowNode,
+  currentTrace: WorkflowNodeTrace,
+  caught: unknown,
+  report: WorkflowRunReport,
+  unavailable: Set<string>,
+) {
+  const error = caught instanceof WorkflowServiceError
+    ? caught
+    : new WorkflowServiceError('节点执行失败。', 'WORKFLOW_RUN_FAILED');
+  unavailable.add(node.id);
+  currentTrace.status = 'failed';
+  currentTrace.error = { code: error.code, message: error.message, retryable: !(caught instanceof WorkflowServiceError) };
+  report.error ??= { code: error.code, message: error.message };
+}
+
+async function executeNodeWithRetry(
+  node: WorkflowNode,
+  currentTrace: WorkflowNodeTrace,
+  context: Omit<WorkflowExecutionContext, 'recordInput'>,
+  report: WorkflowRunReport,
+  unavailable: Set<string>,
+): Promise<unknown> {
+  const configurable = isConfigurableRetryNode(node);
+  const retries = resolveNodeRetries(node);
+  for (let attempt = 0; ; attempt++) {
+    if (context.signal?.aborted) throw new WorkflowServiceError('试跑已停止或超时。', 'WORKFLOW_ABORTED');
+    try {
+      const output = await executeWorkflowNode(node, {
+        ...context,
+        recordInput: value => { currentTrace.input = clip(value); },
+      });
+      context.results.set(node.id, output);
+      currentTrace.output = clip(output);
+      currentTrace.status = 'succeeded';
+      return output;
+    } catch (caught) {
+      if (context.signal?.aborted) throw new WorkflowServiceError('试跑已停止或超时。', 'WORKFLOW_ABORTED');
+      if (attempt < retries && !(caught instanceof WorkflowServiceError)) continue;
+      if (!configurable || node.params.errorMode !== 'continue') throw caught;
+      recordContinuableNodeFailure(node, currentTrace, caught, report, unavailable);
+      return undefined;
+    }
+  }
+}
+
+function findNextWorkflowNode(
+  definition: WorkflowDefinition,
+  current: WorkflowNode,
+  output: unknown,
+): WorkflowNode {
+  const nextEdge = definition.edges.find(edge => edge.from === current.id && (
+    current.type !== 'condition' || edge.condition === String((output as { passed: boolean }).passed)
+  ));
+  if (!nextEdge) throw new WorkflowServiceError('工作流找不到下一节点。', 'WORKFLOW_INVALID');
+  return definition.nodes.find(node => node.id === nextEdge.to)!;
+}
+
+function markRemainingQueuedAsSkipped(traces: WorkflowNodeTrace[]) {
+  for (const item of traces) {
+    if (item.status === 'queued') item.status = 'skipped';
+  }
+}
+
+function finalizeFailedWorkflowReport(report: WorkflowRunReport, caught: unknown) {
+  const error = caught instanceof WorkflowServiceError
+    ? caught
+    : new WorkflowServiceError('工作流试跑失败，请检查节点配置或稍后重试。', 'WORKFLOW_RUN_FAILED', 502);
+  const active = report.traces.find(item => item.status === 'running');
+  if (active) {
+    active.status = 'failed';
+    active.endedAt = new Date().toISOString();
+    active.durationMs = Date.parse(active.endedAt) - Date.parse(active.startedAt!);
+    active.error = { code: error.code, message: error.message, retryable: error.code === 'WORKFLOW_RUN_FAILED' };
+  }
+  markRemainingQueuedAsSkipped(report.traces);
+  report.status = 'failed';
+  report.error = { code: error.code, message: error.message };
+}
+
 export async function runWorkflow(
   userId: string,
   packageId: string,
@@ -285,14 +429,7 @@ export async function runWorkflow(
     throw new WorkflowServiceError('requestId 和输入内容不能为空。', 'WORKFLOW_INVALID');
   }
   const sessionId = `workflow:${input.requestId}`;
-  const existing = await query<{ report_json: unknown }>(
-    `select r.report_json from arena_runs r
-       join agent_packages p on p.id = r.package_id
-      where r.package_id = $1 and p.user_id = $2 and r.target_kind = 'workflow' and r.session_id = $3
-      order by r.id desc limit 1`,
-    [packageId, userId, sessionId],
-  );
-  const previous = dbReport(existing.rows[0]?.report_json);
+  const previous = await findExistingWorkflowRun(userId, packageId, sessionId);
   if (previous) return previous;
 
   const version = await getVersion(userId, packageId, input.packageVersionId);
@@ -320,84 +457,46 @@ export async function runWorkflow(
   const unavailable = new Set<string>();
   const nodeResults = new Map<string, unknown>();
   const trace = (nodeId: string) => report.traces.find(item => item.nodeId === nodeId)!;
+
   try {
     let current = definition.nodes.find(node => node.type === 'start')!;
     while (current) {
       const currentTrace = trace(current.id);
       currentTrace.status = 'running';
       currentTrace.startedAt = new Date().toISOString();
-      // Move visited nodes to execution order, keeping untaken branches at the end.
-      const index = report.traces.findIndex(t => t.status === 'queued');
-      if (index >= 0 && index < report.traces.indexOf(currentTrace)) {
-        report.traces.splice(report.traces.indexOf(currentTrace), 1);
-        report.traces.splice(index, 0, currentTrace);
-      }
+      reorderTraceToExecutionOrder(report.traces, currentTrace);
       currentTrace.input = current.type === 'start' ? clip(input.content) : clip(current.params);
-      const templates = current.type === 'condition' ? [current.params.left, current.params.right] :
-        [current.params.promptTemplate, current.params.inputTemplate, current.params.outputTemplate];
-      const blocked = templates.some(t => typeof t === 'string' && [...t.matchAll(/{{\s*\$node\.([A-Za-z0-9_-]+)\.output(?:\.(?:text|passed))?\s*}}/g)].some(m => unavailable.has(m[1])));
-      if (blocked) {
+
+      if (isNodeBlockedByUnavailableUpstream(current, unavailable)) {
         unavailable.add(current.id);
         currentTrace.status = 'skipped';
         currentTrace.endedAt = currentTrace.startedAt;
         currentTrace.durationMs = 0;
         // An unavailable predicate cannot choose either branch.
         if (current.type === 'end' || current.type === 'condition') break;
-        const next = definition.edges.find(e => e.from === current.id)!;
-        current = definition.nodes.find(n => n.id === next.to)!;
+        current = findNextWorkflowNode(definition, current, undefined);
         continue;
       }
-      const configurable = ['llm', 'skill', 'loop'].includes(current.type);
-      const retries = configurable ? Math.min(3, Math.max(0, Math.trunc(Number(current.params.retryCount) || 0))) : 0;
-      let output: unknown;
-      for (let attempt = 0; ; attempt++) {
-        if (signal?.aborted) throw new WorkflowServiceError('试跑已停止或超时。', 'WORKFLOW_ABORTED');
-        try {
-          output = await executeWorkflowNode(current, { input, snapshot: version.snapshot, results: nodeResults, bindings, signal, recordInput: value => { currentTrace.input = clip(value); } });
-          nodeResults.set(current.id, output);
-          currentTrace.output = clip(output);
-          currentTrace.status = 'succeeded';
-          break;
-        } catch (caught) {
-          if (signal?.aborted) throw new WorkflowServiceError('试跑已停止或超时。', 'WORKFLOW_ABORTED');
-          if (attempt < retries && !(caught instanceof WorkflowServiceError)) continue;
-          if (!configurable || current.params.errorMode !== 'continue') throw caught;
-          const error = caught instanceof WorkflowServiceError ? caught : new WorkflowServiceError('节点执行失败。', 'WORKFLOW_RUN_FAILED');
-          unavailable.add(current.id);
-          currentTrace.status = 'failed';
-          currentTrace.error = { code: error.code, message: error.message, retryable: !(caught instanceof WorkflowServiceError) };
-          report.error ??= { code: error.code, message: error.message };
-          break;
-        }
-      }
+
+      const output = await executeNodeWithRetry(
+        current,
+        currentTrace,
+        { input, snapshot: version.snapshot, results: nodeResults, bindings, signal },
+        report,
+        unavailable,
+      );
       currentTrace.endedAt = new Date().toISOString();
       currentTrace.durationMs = Date.parse(currentTrace.endedAt) - Date.parse(currentTrace.startedAt!);
       if (current.type === 'end') {
         report.output = (output as { text: string }).text;
         break;
       }
-      const next = definition.edges.find(edge => edge.from === current.id && (
-        current.type !== 'condition' || edge.condition === String((output as { passed: boolean }).passed)
-      ));
-      if (!next) throw new WorkflowServiceError('工作流找不到下一节点。', 'WORKFLOW_INVALID');
-      current = definition.nodes.find(node => node.id === next.to)!;
+      current = findNextWorkflowNode(definition, current, output);
     }
     report.status = report.error ? 'failed' : 'succeeded';
-    for (const item of report.traces) if (item.status === 'queued') item.status = 'skipped';
+    markRemainingQueuedAsSkipped(report.traces);
   } catch (caught) {
-    const error = caught instanceof WorkflowServiceError
-      ? caught
-      : new WorkflowServiceError('工作流试跑失败，请检查节点配置或稍后重试。', 'WORKFLOW_RUN_FAILED', 502);
-    const active = report.traces.find(item => item.status === 'running');
-    if (active) {
-      active.status = 'failed';
-      active.endedAt = new Date().toISOString();
-      active.durationMs = Date.parse(active.endedAt) - Date.parse(active.startedAt!);
-      active.error = { code: error.code, message: error.message, retryable: error.code === 'WORKFLOW_RUN_FAILED' };
-    }
-    for (const item of report.traces) if (item.status === 'queued') item.status = 'skipped';
-    report.status = 'failed';
-    report.error = { code: error.code, message: error.message };
+    finalizeFailedWorkflowReport(report, caught);
   } finally {
     report.endedAt = new Date().toISOString();
     await query('update arena_runs set state = $1, report_json = $2, updated_at = $3 where id = $4', [

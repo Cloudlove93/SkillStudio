@@ -128,20 +128,20 @@
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async function 'mediaActionRequest' has a complexity of 17. Maximum allowed is 15.",
-          "line": 675,
+          "line": 676,
           "column": 1,
           "messageId": "complex",
-          "endLine": 675,
+          "endLine": 676,
           "endColumn": 37
         },
         {
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async function 'streamRequest' has a complexity of 16. Maximum allowed is 15.",
-          "line": 739,
+          "line": 740,
           "column": 1,
           "messageId": "complex",
-          "endLine": 739,
+          "endLine": 740,
           "endColumn": 37
         }
       ],
@@ -261,7 +261,7 @@
         {
           "ruleId": "complexity",
           "severity": 1,
-          "message": "Function 'AgentWorkspaceSession' has a complexity of 62. Maximum allowed is 15.",
+          "message": "Function 'AgentWorkspaceSession' has a complexity of 65. Maximum allowed is 15.",
           "line": 106,
           "column": 1,
           "messageId": "complex",
@@ -1669,10 +1669,10 @@
           "ruleId": "complexity",
           "severity": 1,
           "message": "Arrow function has a complexity of 17. Maximum allowed is 15.",
-          "line": 57,
+          "line": 67,
           "column": 37,
           "messageId": "complex",
-          "endLine": 57,
+          "endLine": 67,
           "endColumn": 39
         }
       ],
@@ -1851,11 +1851,11 @@
         {
           "ruleId": "complexity",
           "severity": 1,
-          "message": "Function 'SkillRunWorkspace' has a complexity of 46. Maximum allowed is 15.",
-          "line": 70,
+          "message": "Function 'SkillRunWorkspace' has a complexity of 61. Maximum allowed is 15.",
+          "line": 85,
           "column": 8,
           "messageId": "complex",
-          "endLine": 70,
+          "endLine": 85,
           "endColumn": 34
         }
       ],
@@ -1892,7 +1892,7 @@
         {
           "ruleId": "complexity",
           "severity": 1,
-          "message": "Function 'SkillVersionWorkspace' has a complexity of 19. Maximum allowed is 15.",
+          "message": "Function 'SkillVersionWorkspace' has a complexity of 20. Maximum allowed is 15.",
           "line": 68,
           "column": 8,
           "messageId": "complex",
@@ -2085,6 +2085,27 @@
       "errorCount": 0,
       "fatalErrorCount": 0,
       "warningCount": 0,
+      "fixableErrorCount": 0,
+      "fixableWarningCount": 0,
+      "usedDeprecatedRules": []
+    },
+    {
+      "filePath": "educlaw-web/src/components/skill-workspace/input-safety-check.ts",
+      "messages": [
+        {
+          "ruleId": "complexity",
+          "severity": 1,
+          "message": "Function 'formatFriendlyRunError' has a complexity of 19. Maximum allowed is 15.",
+          "line": 147,
+          "column": 8,
+          "messageId": "complex",
+          "endLine": 147,
+          "endColumn": 39
+        }
+      ],
+      "errorCount": 0,
+      "fatalErrorCount": 0,
+      "warningCount": 1,
       "fixableErrorCount": 0,
       "fixableWarningCount": 0,
       "usedDeprecatedRules": []
@@ -2300,11 +2321,11 @@
         {
           "ruleId": "complexity",
           "severity": 1,
-          "message": "Function 'skillRunReducer' has a complexity of 25. Maximum allowed is 15.",
-          "line": 75,
+          "message": "Function 'skillRunReducer' has a complexity of 41. Maximum allowed is 15.",
+          "line": 94,
           "column": 8,
           "messageId": "complex",
-          "endLine": 75,
+          "endLine": 94,
           "endColumn": 32
         }
       ],
@@ -2412,60 +2433,60 @@
           "ruleId": "complexity",
           "severity": 1,
           "message": "Function 'applySnapshot' has a complexity of 24. Maximum allowed is 15.",
-          "line": 84,
+          "line": 85,
           "column": 5,
           "messageId": "complex",
-          "endLine": 84,
+          "endLine": 85,
           "endColumn": 27
         },
         {
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async arrow function has a complexity of 26. Maximum allowed is 15.",
-          "line": 193,
+          "line": 194,
           "column": 30,
           "messageId": "complex",
-          "endLine": 193,
+          "endLine": 194,
           "endColumn": 32
         },
         {
           "ruleId": "max-depth",
           "severity": 1,
           "message": "Blocks are nested too deeply (5). Maximum allowed is 4.",
-          "line": 234,
+          "line": 235,
           "column": 15,
           "messageId": "tooDeeply",
-          "endLine": 234,
+          "endLine": 235,
           "endColumn": 17
         },
         {
           "ruleId": "max-depth",
           "severity": 1,
           "message": "Blocks are nested too deeply (5). Maximum allowed is 4.",
-          "line": 237,
+          "line": 238,
           "column": 15,
           "messageId": "tooDeeply",
-          "endLine": 237,
+          "endLine": 238,
           "endColumn": 17
         },
         {
           "ruleId": "max-depth",
           "severity": 1,
           "message": "Blocks are nested too deeply (6). Maximum allowed is 4.",
-          "line": 239,
+          "line": 240,
           "column": 17,
           "messageId": "tooDeeply",
-          "endLine": 239,
+          "endLine": 240,
           "endColumn": 19
         },
         {
           "ruleId": "complexity",
           "severity": 1,
-          "message": "Async arrow function has a complexity of 30. Maximum allowed is 15.",
-          "line": 382,
+          "message": "Async arrow function has a complexity of 33. Maximum allowed is 15.",
+          "line": 383,
           "column": 51,
           "messageId": "complex",
-          "endLine": 382,
+          "endLine": 383,
           "endColumn": 53
         }
       ],
@@ -2926,21 +2947,21 @@
         {
           "ruleId": "complexity",
           "severity": 1,
-          "message": "Function 'SkillFirstWorkspaceContent' has a complexity of 82. Maximum allowed is 15.",
-          "line": 154,
+          "message": "Function 'SkillFirstWorkspaceContent' has a complexity of 91. Maximum allowed is 15.",
+          "line": 160,
           "column": 1,
           "messageId": "complex",
-          "endLine": 154,
+          "endLine": 160,
           "endColumn": 36
         },
         {
           "ruleId": "complexity",
           "severity": 1,
           "message": "Arrow function has a complexity of 20. Maximum allowed is 15.",
-          "line": 686,
+          "line": 710,
           "column": 5,
           "messageId": "complex",
-          "endLine": 686,
+          "endLine": 710,
           "endColumn": 7
         }
       ],
@@ -2953,52 +2974,10 @@
     },
     {
       "filePath": "educlaw-web/src/pages/WorkflowDemo.tsx",
-      "messages": [
-        {
-          "ruleId": "complexity",
-          "severity": 1,
-          "message": "Function 'NodeConfigPanel' has a complexity of 25. Maximum allowed is 15.",
-          "line": 103,
-          "column": 1,
-          "messageId": "complex",
-          "endLine": 103,
-          "endColumn": 25
-        },
-        {
-          "ruleId": "complexity",
-          "severity": 1,
-          "message": "Function 'WorkflowDemo' has a complexity of 27. Maximum allowed is 15.",
-          "line": 143,
-          "column": 16,
-          "messageId": "complex",
-          "endLine": 143,
-          "endColumn": 37
-        },
-        {
-          "ruleId": "react-hooks/exhaustive-deps",
-          "severity": 1,
-          "message": "React Hook useMemo has a missing dependency: 'traceByNode'. Either include it or remove the dependency array.",
-          "line": 187,
-          "column": 226,
-          "endLine": 187,
-          "endColumn": 259,
-          "suggestions": [
-            {
-              "desc": "Update the dependencies array to be: [workflow.nodes, selectedId, traceByNode]",
-              "fix": {
-                "range": [
-                  20047,
-                  20080
-                ],
-                "text": "[workflow.nodes, selectedId, traceByNode]"
-              }
-            }
-          ]
-        }
-      ],
+      "messages": [],
       "errorCount": 0,
       "fatalErrorCount": 0,
-      "warningCount": 3,
+      "warningCount": 0,
       "fixableErrorCount": 0,
       "fixableWarningCount": 0,
       "usedDeprecatedRules": []
@@ -3010,17 +2989,17 @@
           "ruleId": "react-hooks/exhaustive-deps",
           "severity": 1,
           "message": "React Hook useEffect has a missing dependency: 'load'. Either include it or remove the dependency array.",
-          "line": 35,
+          "line": 49,
           "column": 37,
-          "endLine": 35,
+          "endLine": 49,
           "endColumn": 44,
           "suggestions": [
             {
               "desc": "Update the dependencies array to be: [load, token]",
               "fix": {
                 "range": [
-                  1032,
-                  1039
+                  2015,
+                  2022
                 ],
                 "text": "[load, token]"
               }
@@ -3031,6 +3010,26 @@
       "errorCount": 0,
       "fatalErrorCount": 0,
       "warningCount": 1,
+      "fixableErrorCount": 0,
+      "fixableWarningCount": 0,
+      "usedDeprecatedRules": []
+    },
+    {
+      "filePath": "educlaw-web/src/pages/WorkflowResults.tsx",
+      "messages": [],
+      "errorCount": 0,
+      "fatalErrorCount": 0,
+      "warningCount": 0,
+      "fixableErrorCount": 0,
+      "fixableWarningCount": 0,
+      "usedDeprecatedRules": []
+    },
+    {
+      "filePath": "educlaw-web/src/pages/WorkflowSkillPicker.tsx",
+      "messages": [],
+      "errorCount": 0,
+      "fatalErrorCount": 0,
+      "warningCount": 0,
       "fixableErrorCount": 0,
       "fixableWarningCount": 0,
       "usedDeprecatedRules": []
@@ -3248,7 +3247,7 @@
     }
   ],
   "metadata": {
-    "cwd": "/Users/hobzhao/Desktop/project/SkillStudio/educlaw-web",
+    "cwd": "E:\\code\\SkillStudio\\educlaw-web",
     "rulesMeta": {
       "complexity": {
         "type": "suggestion",

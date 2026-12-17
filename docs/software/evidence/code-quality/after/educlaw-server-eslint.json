@@ -270,10 +270,10 @@
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async function 'streamArenaMessage' has a complexity of 23. Maximum allowed is 15.",
-          "line": 249,
+          "line": 266,
           "column": 1,
           "messageId": "complex",
-          "endLine": 249,
+          "endLine": 266,
           "endColumn": 34
         }
       ],
@@ -709,80 +709,80 @@
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async function 'evaluateMultimodalSkillPackDraft' has a complexity of 18. Maximum allowed is 15.",
-          "line": 854,
+          "line": 859,
           "column": 8,
           "messageId": "complex",
-          "endLine": 854,
+          "endLine": 859,
           "endColumn": 55
         },
         {
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async function 'resolveThreadRuntime' has a complexity of 19. Maximum allowed is 15.",
-          "line": 1275,
+          "line": 1283,
           "column": 1,
           "messageId": "complex",
-          "endLine": 1275,
+          "endLine": 1283,
           "endColumn": 36
         },
         {
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async function 'createArenaThread' has a complexity of 16. Maximum allowed is 15.",
-          "line": 1556,
+          "line": 1564,
           "column": 8,
           "messageId": "complex",
-          "endLine": 1556,
+          "endLine": 1564,
           "endColumn": 40
         },
         {
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async arrow function has a complexity of 22. Maximum allowed is 15.",
-          "line": 1613,
+          "line": 1621,
           "column": 41,
           "messageId": "complex",
-          "endLine": 1613,
+          "endLine": 1621,
           "endColumn": 43
         },
         {
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async generator function 'streamMessage' has a complexity of 102. Maximum allowed is 15.",
-          "line": 1868,
+          "line": 1876,
           "column": 8,
           "messageId": "complex",
-          "endLine": 1868,
+          "endLine": 1876,
           "endColumn": 37
         },
         {
           "ruleId": "complexity",
           "severity": 1,
-          "message": "Async arrow function has a complexity of 45. Maximum allowed is 15.",
-          "line": 2055,
+          "message": "Async arrow function has a complexity of 46. Maximum allowed is 15.",
+          "line": 2063,
           "column": 111,
           "messageId": "complex",
-          "endLine": 2055,
+          "endLine": 2063,
           "endColumn": 113
         },
         {
           "ruleId": "max-depth",
           "severity": 1,
           "message": "Blocks are nested too deeply (5). Maximum allowed is 4.",
-          "line": 2138,
+          "line": 2155,
           "column": 13,
           "messageId": "tooDeeply",
-          "endLine": 2138,
+          "endLine": 2155,
           "endColumn": 15
         },
         {
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async arrow function has a complexity of 38. Maximum allowed is 15.",
-          "line": 2261,
+          "line": 2278,
           "column": 62,
           "messageId": "complex",
-          "endLine": 2261,
+          "endLine": 2278,
           "endColumn": 64
         }
       ],
@@ -1770,30 +1770,30 @@
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async function 'applyManualMarkdownEdit' has a complexity of 20. Maximum allowed is 15.",
-          "line": 3119,
+          "line": 3122,
           "column": 8,
           "messageId": "complex",
-          "endLine": 3119,
+          "endLine": 3122,
           "endColumn": 46
         },
         {
           "ruleId": "complexity",
           "severity": 1,
           "message": "Function 'computeDiff' has a complexity of 17. Maximum allowed is 15.",
-          "line": 3265,
+          "line": 3268,
           "column": 1,
           "messageId": "complex",
-          "endLine": 3265,
+          "endLine": 3268,
           "endColumn": 21
         },
         {
           "ruleId": "complexity",
           "severity": 1,
           "message": "Async function 'compareVersions' has a complexity of 21. Maximum allowed is 15.",
-          "line": 3397,
+          "line": 3400,
           "column": 8,
           "messageId": "complex",
-          "endLine": 3397,
+          "endLine": 3400,
           "endColumn": 38
         }
       ],
@@ -1806,6 +1806,16 @@
     },
     {
       "filePath": "educlaw-server/src/services/ria-skill-markdown.ts",
+      "messages": [],
+      "errorCount": 0,
+      "fatalErrorCount": 0,
+      "warningCount": 0,
+      "fixableErrorCount": 0,
+      "fixableWarningCount": 0,
+      "usedDeprecatedRules": []
+    },
+    {
+      "filePath": "educlaw-server/src/services/safety-guardrail.ts",
       "messages": [],
       "errorCount": 0,
       "fatalErrorCount": 0,
@@ -1899,21 +1909,10 @@
     },
     {
       "filePath": "educlaw-server/src/services/workflow-service.ts",
-      "messages": [
-        {
-          "ruleId": "complexity",
-          "severity": 1,
-          "message": "Async function 'runWorkflow' has a complexity of 19. Maximum allowed is 15.",
-          "line": 228,
-          "column": 8,
-          "messageId": "complex",
-          "endLine": 228,
-          "endColumn": 34
-        }
-      ],
+      "messages": [],
       "errorCount": 0,
       "fatalErrorCount": 0,
-      "warningCount": 1,
+      "warningCount": 0,
       "fixableErrorCount": 0,
       "fixableWarningCount": 0,
       "usedDeprecatedRules": []
@@ -1980,7 +1979,7 @@
     }
   ],
   "metadata": {
-    "cwd": "/Users/hobzhao/Desktop/project/SkillStudio/educlaw-server",
+    "cwd": "E:\\code\\SkillStudio\\educlaw-server",
     "rulesMeta": {
       "complexity": {
         "type": "suggestion",
