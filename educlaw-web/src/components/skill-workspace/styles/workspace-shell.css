@@ -11,6 +11,8 @@
   position: relative;
   display: grid;
   grid-template-columns: var(--skill-sidebar-current) minmax(0, 1fr);
+  /* 固定行高为视口高度：内容再长也只在内部滚动，不能把底部输入区/侧栏用户区挤出视口。 */
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--skill-gap);
   width: 100vw;
   height: 100vh;
@@ -1926,5 +1928,15 @@
   .skill-context-progress-track span {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* 移动端：左上角固定导航按钮会与调试页返回按钮重叠，给带侧栏的页面让出位置。 */
+@media (max-width: 767px) {
+  .skill-workspace-root:not(.is-focus-page) .skill-home-back {
+    margin-left: 44px;
+  }
+  .skill-workspace-root:not(.is-focus-page) .skill-debug-run-toolbar {
+    padding-left: 56px;
   }
 }

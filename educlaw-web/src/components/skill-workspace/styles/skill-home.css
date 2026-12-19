@@ -352,6 +352,11 @@
   display: none;
 }
 
+/* 聚焦页（概览/版本/设置/对比）不显示右侧收起条，页面用满整个宽度。 */
+.skill-workspace-root.is-focus-page .workspace-inspector:not(.is-open) {
+  display: none;
+}
+
 .skill-content-page {
   width: 100%;
   padding: 36px clamp(28px, 4vw, 48px) 80px;

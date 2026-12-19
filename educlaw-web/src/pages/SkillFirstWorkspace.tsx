@@ -2391,7 +2391,7 @@ function SkillFirstWorkspaceContent() {
         {
           '--skill-context-current': inspectorState.open
             ? `${inspectorWidth}px`
-            : isSkillHomeView
+            : isSkillHomeView || isSkillFocusPage
               ? '0px'
               : '46px',
         } as React.CSSProperties
