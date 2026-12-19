@@ -19,6 +19,7 @@ export const ARENA_ROUTES = {
 
 export const ANSWER_SKILL_OPTIMIZATION_ROUTES = {
   CREATE: '/arena/answer-optimizations',
+  HISTORY: '/arena/answer-optimizations/history',
   RESOLVE: '/arena/answer-optimizations/resolve',
   SUGGESTIONS: '/arena/answer-optimizations/suggestions',
   DETAIL: '/arena/answer-optimizations/:optimizationId',
@@ -68,12 +69,45 @@ export interface UserSummary {
   username: string;
 }
 
+export interface SkillBundleFile {
+  /** Path relative to the Skill directory; SKILL.md is stored separately. */
+  path: string;
+  purpose: string;
+  content: string;
+}
+
+export interface SkillBundle {
+  formatVersion: 1;
+  files: SkillBundleFile[];
+  /** Partial-generation notes, never raw provider errors or prompts. */
+  warnings?: string[];
+}
+
+/** A proposed edit relative to one fixed Skill draft; omitted files are preserved. */
+export interface SkillFileChange {
+  path: string;
+  operation: 'create' | 'update' | 'delete';
+  reason: string;
+  content?: string;
+  purpose?: string;
+}
+
+export interface SkillFileDiff {
+  path: string;
+  operation: SkillFileChange['operation'];
+  reason: string;
+  before: string;
+  after: string;
+}
+
 export interface PackageSkill {
   id: string;
   dirName: string;
   name: string;
   description: string;
   skillMd: string;
+  /** Optional for legacy Skills and other creation methods. */
+  bundle?: SkillBundle;
   /** Agent 包内标记该 Skill 是否启用；缺省视为启用。 */
   enabled?: boolean;
   /** 跨包副本的原始归属；名称不能用作资源标识。 */
@@ -711,6 +745,7 @@ export interface OptimizationResult {
 
 export type GuidedCreationAction =
   | 'SkillGuidedCreationStart'
+  | 'SkillGuidedCreationDraftSave'
   | 'SkillGuidedCreationList'
   | 'SkillGuidedCreationDetail'
   | 'SkillGuidedCreationMessage'
@@ -841,11 +876,21 @@ export interface GuidedCreationMessage {
 
 export interface GuidedCreationSession {
   id: string;
+  adaptive_session_id?: string;
+  /** Whether this row has a persisted creation session or is a legacy asset summary. */
+  history_kind?: 'session' | 'legacy_asset';
+  history_available?: boolean;
   display_name: string | null;
   deleted_at: string | null;
   status: GuidedCreationStatus;
   model: string | null;
+  /** How this completed Skill was originally created. Older rows default to conversation. */
+  creation_source?: 'conversation' | 'structured' | 'document';
   documents: GuidedCreationDocument[];
+  /** Original structured form values, retained for generation-history playback. */
+  structured_fields?: StructuredGuidedInput;
+  /** Optional instruction submitted with document-based generation. */
+  generation_instruction?: string;
   draft: GuidedSkillDraft;
   field_states: Record<GuidedDraftField, GuidedFieldState>;
   education_draft?: GuidedEducationDraft;
@@ -876,6 +921,14 @@ export interface GuidedCreationStartPayload {
   model?: string;
   documents?: GuidedCreationDocument[];
   structured_fields?: StructuredGuidedInput;
+}
+
+export interface GuidedCreationDraftSavePayload {
+  session_id: string | null;
+  revision_no: number;
+  client_draft_id: string;
+  structured_fields: StructuredGuidedInput;
+  documents?: GuidedCreationDocument[];
 }
 
 export interface StructuredGuidedInput {
@@ -945,3 +998,4 @@ export type GuidedCreationStreamEvent =
   | { type: 'stream_end' };
 export * from './src/multimodal-contract.js';
 export * from './src/document-content-quality.js';
+export * from './src/adaptive-creation.js';

@@ -17,8 +17,14 @@ vi.mock('sonner', () => ({
 }));
 // The canvas is unrelated to execution feedback; exercise the real page, form and API handler.
 vi.mock('@xyflow/react', () => ({
-  ReactFlow: (props: any) => <div data-canvas onDrop={props.onDrop}>{props.nodes.map((n: any) =>
-    <button key={n.id} data-node={n.id} onClick={() => props.onNodeClick(null, n)}>{n.data.node.name}</button>)}</div>,
+  ReactFlow: (props: {
+    onDrop?: (event: unknown) => void;
+    nodes: Array<{ id: string; data: { node: { name: string } } }>;
+    onNodeClick: (event: unknown, node: unknown) => void;
+  }) => (
+    <div data-canvas onDrop={props.onDrop}>{props.nodes.map((n) =>
+      <button key={n.id} data-node={n.id} onClick={() => props.onNodeClick(null, n)}>{n.data.node.name}</button>)}</div>
+  ),
   Background: () => null,
   BaseEdge: () => null,
   Controls: () => null,

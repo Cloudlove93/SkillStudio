@@ -70,6 +70,9 @@ export function startProductionMultimodalPipelineRuntimeIfEnabled(
   options: StartProductionMultimodalPipelineRuntimeIfEnabledOptions,
 ) {
   if (!options.enabled) {
+    getLogger({ component: 'multimodal-pipeline-runtime' }).warn(
+      'MULTIMODAL_PIPELINE_RUNNER_ENABLED=false：多模态管线不会推进，媒体会话将无法完成',
+    );
     return null;
   }
 

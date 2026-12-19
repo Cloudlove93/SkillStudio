@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import {
   canonicalQualityCheckOutputJson,
   computeQualityCheckResultHash,
+  normalizeMediaContentType,
   parseQualityCheckInputManifest,
   parseQualityCheckOutputManifest,
   type QualityCheckOutputManifest,
@@ -150,6 +151,28 @@ describe('parseQualityCheckInputManifest', () => {
     expect(result.expectedContentType).toBe('video/mp4');
     expect(result.uploadMode).toBe('single_put');
   });
+
+  it('normalizes equivalent browser MIME aliases in expectedContentType', () => {
+    const result = parseQualityCheckInputManifest({
+      ...makeValidInput(),
+      mediaKind: 'audio',
+      expectedContentType: 'audio/x-m4a; codecs=mp4a.40.2',
+    });
+    expect(result.expectedContentType).toBe('audio/mp4');
+  });
+});
+
+describe('normalizeMediaContentType', () => {
+  it.each([
+    ['audio/x-m4a', 'audio/mp4'],
+    ['audio/mp3', 'audio/mpeg'],
+    ['audio/x-wav', 'audio/wav'],
+    ['video/quicktime', 'video/mp4'],
+    ['video/x-m4v', 'video/mp4'],
+    ['video/mp4', 'video/mp4'],
+  ])('normalizes %s to %s', (input, expected) => {
+    expect(normalizeMediaContentType(input)).toBe(expected);
+  });
 });
 
 describe('parseQualityCheckOutputManifest', () => {
@@ -176,6 +199,19 @@ describe('parseQualityCheckOutputManifest', () => {
 
   it('rejects non-object', () => {
     expect(() => parseQualityCheckOutputManifest(null)).toThrow('must be a plain object');
+  });
+
+  it('normalizes equivalent MIME aliases in sourceAsset.mimeType', () => {
+    const output = {
+      ...makeValidOutput(),
+      sourceAsset: {
+        ...makeValidOutput().sourceAsset,
+        mimeType: 'video/quicktime',
+      },
+    };
+    expect(parseQualityCheckOutputManifest(output).sourceAsset.mimeType).toBe(
+      'video/mp4',
+    );
   });
 
   it('rejects unknown keys', () => {

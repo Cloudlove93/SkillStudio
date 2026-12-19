@@ -94,7 +94,7 @@ describe('Skill export dialog', () => {
         ),
       );
     await render(skill);
-    const exportButton = [...container.querySelectorAll('button')].find((b) =>
+    const exportButton = [...document.body.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('导出所选版本'),
     )!;
     await act(async () => {
@@ -104,10 +104,10 @@ describe('Skill export dialog', () => {
     expect(download).toHaveBeenCalledTimes(1);
     await render(null);
     await render(skill);
-    expect(container.textContent).not.toContain('正在导出…');
+    expect(document.body.textContent).not.toContain('正在导出…');
     await act(async () => resolveExport('old.zip'));
     expect(onClose).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
   it('does not describe active versions as published and excludes discarded versions', async () => {
@@ -123,9 +123,33 @@ describe('Skill export dialog', () => {
         <SkillExportDialog token="token" skill={skill} onClose={() => {}} />,
       ),
     );
-    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(1);
-    expect(container.textContent).not.toContain('已发布');
-    expect(container.textContent).toContain('正常版本');
+    expect(document.body.querySelectorAll('input[type="radio"]')).toHaveLength(1);
+    expect(document.body.textContent).not.toContain('已发布');
+    expect(document.body.textContent).toContain('正常版本');
+  });
+
+  it('shows the selected fixed-version file list and partial-generation notes', async () => {
+    const latest = version('82', 2);
+    latest.skill.bundle = {
+      formatVersion: 1,
+      files: [{ path: 'assets/feedback-template.md', purpose: '课堂反馈模板', content: '# 模板' }],
+      warnings: ['一个可选示例未生成，已保留基础资料。'],
+    };
+    vi.spyOn(liteApi, 'listSkillVersions').mockResolvedValue({
+      items: [latest, version('81', 1)], nextCursor: null,
+      currentVersionId: '82', currentPackageVersionId: '62',
+    });
+    await act(async () => root.render(
+      <SkillExportDialog token="token" skill={skill} onClose={() => {}} />,
+    ));
+    expect(document.body.textContent).toContain('assets/feedback-template.md');
+    expect(document.body.textContent).toContain('一个可选示例未生成');
+    expect(document.body.textContent).toContain('references/、assets/、scripts/');
+    const historical = document.body.querySelector<HTMLInputElement>('input[value="81"]')!;
+    await act(async () => historical.click());
+    expect(document.body.textContent).not.toContain('assets/feedback-template.md');
+    expect(document.body.textContent).not.toContain('一个可选示例未生成');
+    expect(document.body.textContent).toContain('references/、assets/、scripts/');
   });
 
   it('defaults to the latest version and can export an explicitly selected v1', async () => {
@@ -147,7 +171,7 @@ describe('Skill export dialog', () => {
     });
     await act(async () => Promise.resolve());
 
-    const radios = container.querySelectorAll<HTMLInputElement>(
+    const radios = document.body.querySelectorAll<HTMLInputElement>(
       'input[name="skill-export-version"]',
     );
     expect(radios).toHaveLength(2);
@@ -155,7 +179,7 @@ describe('Skill export dialog', () => {
     expect(radios[0]?.checked).toBe(true);
 
     await act(async () => radios[1]?.click());
-    const exportButton = [...container.querySelectorAll('button')].find(
+    const exportButton = [...document.body.querySelectorAll('button')].find(
       (button) => button.textContent?.includes('导出所选版本'),
     );
     await act(async () => exportButton?.click());
@@ -188,12 +212,12 @@ describe('Skill export dialog', () => {
       );
     });
     await act(async () => Promise.resolve());
-    const exportButton = [...container.querySelectorAll('button')].find(
+    const exportButton = [...document.body.querySelectorAll('button')].find(
       (button) => button.textContent?.includes('导出所选版本'),
     );
     await act(async () => exportButton?.click());
 
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
       '没有权限导出该版本',
     );
     expect(onClose).not.toHaveBeenCalled();
@@ -216,7 +240,7 @@ describe('Skill export dialog', () => {
         <SkillExportDialog token="token" skill={skill} onClose={onClose} />,
       ),
     );
-    const exportButton = [...container.querySelectorAll('button')].find((b) =>
+    const exportButton = [...document.body.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('导出所选版本'),
     )!;
     expect(exportButton.disabled).toBe(true);
@@ -229,12 +253,12 @@ describe('Skill export dialog', () => {
       }),
     );
     await act(async () => exportButton.click());
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
       '先恢复再导出',
     );
     expect(exportButton.disabled).toBe(false);
     await act(async () => exportButton.click());
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -271,7 +295,7 @@ describe('Skill export dialog', () => {
       }),
     );
     expect(
-      container.querySelector<HTMLInputElement>('input[type="radio"]')?.value,
+      document.body.querySelector<HTMLInputElement>('input[type="radio"]')?.value,
     ).toBe('91');
   });
 
@@ -291,14 +315,14 @@ describe('Skill export dialog', () => {
         ),
       );
     await render(skill);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
       '版本列表暂时不可用',
     );
     await render(null);
     await render(skill);
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
     expect(
-      container.querySelector<HTMLInputElement>('input[type="radio"]')?.checked,
+      document.body.querySelector<HTMLInputElement>('input[type="radio"]')?.checked,
     ).toBe(true);
   });
 
@@ -318,7 +342,7 @@ describe('Skill export dialog', () => {
         <SkillExportDialog token="token" skill={skill} onClose={close} />,
       ),
     );
-    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(document.activeElement).toBe(dialog);
     const last = [...dialog.querySelectorAll('button')].at(-1)!;
     last.focus();
@@ -331,7 +355,9 @@ describe('Skill export dialog', () => {
         }),
       ),
     );
-    expect(document.activeElement).toBe(dialog.querySelector('input'));
+    expect(document.activeElement).toBe(
+      dialog.querySelector('[aria-label="关闭导出"]'),
+    );
     await act(async () =>
       dialog.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),

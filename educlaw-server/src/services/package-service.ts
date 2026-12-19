@@ -1,4 +1,5 @@
 import AdmZip, { type IZipEntry } from 'adm-zip';
+import { addSkillBundleToZip, normalizeSkillBundle } from './skill-bundle.js';
 import { classifyGenerationFailure } from './generation-failure.js';
 import type {
   AgentPackageDetail,
@@ -35,6 +36,7 @@ import {
 } from '../prompts/package-generation.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { config } from '../config.js';
+import type { SkillCreatorMethod } from '../prompts/skill-creator.js';
 import { query, withTransaction, type Queryable } from './db.js';
 import type { DbRowPackage, DbRowPackageVersion } from '../types.js';
 import { parseDbJson } from '../utils/json.js';
@@ -183,6 +185,70 @@ function ensureSkillIds(snapshot: AgentPackageSnapshot): AgentPackageSnapshot {
       };
     }),
   };
+}
+
+type ForcedSkillVersion = {
+  source: PackageVersion['source'];
+  basedOnVersionId: string;
+  note?: string;
+};
+
+function skillSnapshotChanged(previous: PackageSkill, next: PackageSkill) {
+  return (
+    String(previous.dirName || '').trim() !==
+      String(next.dirName || '').trim() ||
+    String(previous.name || '').trim() !== String(next.name || '').trim() ||
+    String(previous.description || '').trim() !==
+      String(next.description || '').trim() ||
+    String(previous.skillMd || '').trim() !== String(next.skillMd || '').trim() ||
+    JSON.stringify(
+      previous.bundle ? normalizeSkillBundle(previous.bundle) : null,
+    ) !==
+      JSON.stringify(next.bundle ? normalizeSkillBundle(next.bundle) : null)
+  );
+}
+
+/**
+ * Carry the current SkillVersion as provenance only for changed Skills.
+ * Unchanged Skills must keep reusing their existing version instead of
+ * receiving a duplicate version on every package-level optimization.
+ */
+export function buildForcedSkillVersionsForSnapshot(
+  source: PackageVersion['source'],
+  note: string | undefined,
+  currentSnapshot: AgentPackageSnapshot,
+  nextSnapshot: AgentPackageSnapshot,
+  currentSkillVersionIds: ReadonlyMap<string, string>,
+): Map<string, ForcedSkillVersion> | undefined {
+  if (
+    source !== 'optimized' &&
+    source !== 'interactive' &&
+    source !== 'manual'
+  ) {
+    return undefined;
+  }
+
+  const previousById = new Map(
+    (Array.isArray(currentSnapshot.skills) ? currentSnapshot.skills : []).map(
+      (skill) => [String(skill.id), skill] as const,
+    ),
+  );
+  const forced = new Map<string, ForcedSkillVersion>();
+  for (const skill of Array.isArray(nextSnapshot.skills)
+    ? nextSnapshot.skills
+    : []) {
+    const previous = previousById.get(String(skill.id));
+    const baseVersionId = currentSkillVersionIds.get(String(skill.id));
+    if (!previous || !baseVersionId || !skillSnapshotChanged(previous, skill)) {
+      continue;
+    }
+    forced.set(String(skill.id), {
+      source,
+      basedOnVersionId: baseVersionId,
+      note,
+    });
+  }
+  return forced.size ? forced : undefined;
 }
 
 function slugify(value: string) {
@@ -2302,6 +2368,7 @@ export async function createPackageVersionWithSnapshotTx(
     snapshot: AgentPackageSnapshot;
     source: PackageVersion['source'];
     note?: string;
+    skillLineage?: { skillUid: string; basedOnSkillVersionId: string };
     model?: string;
   },
 ): Promise<CreatedPackageSnapshotIds> {
@@ -2344,6 +2411,40 @@ export async function createPackageVersionWithSnapshotTx(
     description: input.snapshot.description ?? pkg.description,
     versionLabel: `v${nextVersionNumber}`,
   });
+  const currentSkillVersionResult = await client.query<{
+    skill_uid: string;
+    skill_version_id: string;
+  }>(
+    `select aps.skill_uid, apvs.skill_version_id
+       from agent_package_version_skills apvs
+       join agent_package_skills aps
+         on aps.id = apvs.skill_id
+        and aps.package_id = apvs.package_id
+      where apvs.package_version_id = $1
+        and apvs.package_id = $2`,
+    [currentVersion.id, input.packageId],
+  );
+  const currentSkillVersionIds = new Map(
+    currentSkillVersionResult.rows.map((row) => [
+      String(row.skill_uid),
+      String(row.skill_version_id),
+    ]),
+  );
+  let forcedSkillVersions = buildForcedSkillVersionsForSnapshot(
+    input.source,
+    input.note,
+    currentSnapshot,
+    fixedSnapshot,
+    currentSkillVersionIds,
+  );
+  if (input.skillLineage) {
+    forcedSkillVersions ??= new Map();
+    forcedSkillVersions.set(input.skillLineage.skillUid, {
+      source: input.source,
+      basedOnVersionId: input.skillLineage.basedOnSkillVersionId,
+      note: input.note,
+    });
+  }
   const versionResult = await client.query<{ id: number }>(
     'insert into agent_package_versions (package_id, version_number, source, snapshot_json, note, created_at) values ($1, $2, $3, $4, $5, $6) returning id',
     [
@@ -2363,6 +2464,7 @@ export async function createPackageVersionWithSnapshotTx(
     source: input.source,
     snapshot: fixedSnapshot,
     note: input.note,
+    forcedSkillVersions,
   });
   await client.query(
     `update agent_packages
@@ -2405,11 +2507,14 @@ export async function buildGeneratedPackageSnapshot(input: {
   instruction: string;
   model?: string;
   documents?: Array<{ name: string; content: string }>;
+  creator_method?: SkillCreatorMethod;
   max_skills?: number;
   onPreview?: (preview: PackageGeneratePreview) => void;
   onPreviewDelta?: (delta: PackageGeneratePreviewDelta) => void;
 }): Promise<AgentPackageSnapshot> {
   const { instruction, model, documents, onPreview, onPreviewDelta } = input;
+  const creatorMethod =
+    input.creator_method ?? (documents?.length ? 'material' : 'dialogue');
   const maxSkills = Math.min(
     MAX_GENERATED_SKILLS,
     Math.max(1, Math.trunc(input.max_skills ?? MAX_GENERATED_SKILLS)),
@@ -2456,7 +2561,7 @@ export async function buildGeneratedPackageSnapshot(input: {
     const baseJson = await generateJson<Partial<PackageBaseGenerationResult>>({
       model,
       systemPrompt: [
-        buildBaseMetadataSystemPrompt(),
+        buildBaseMetadataSystemPrompt(creatorMethod),
         ...(maxSkills === 1
           ? [
               '本次只生成一个完整教学任务的 Skill，skills 数组恰好一项；将材料中的诊断、设计、支架与复核组织为同一工作流程，不要拆分成多个 Skill。',
@@ -2509,13 +2614,13 @@ export async function buildGeneratedPackageSnapshot(input: {
     await collectStreamedText(
       {
         model,
-        systemPrompt: buildAgentSystemPrompt(),
+        systemPrompt: buildAgentSystemPrompt(creatorMethod),
         userPrompt: buildAgentUserPrompt({
           packageName: base.name,
           packageDescription: base.description,
           skillMetasJson: JSON.stringify(skillMetas, null, 2),
-          hasInstruction,
-          sourceContext: hasInstruction ? instruction : docParts,
+          instruction,
+          documentContext: docParts,
         }),
         temperature: 0.35,
         maxTokens: 3500,
@@ -2554,13 +2659,14 @@ export async function buildGeneratedPackageSnapshot(input: {
       const skillMdRaw = await collectStreamedText(
         {
           model,
-          systemPrompt: buildSkillSystemPrompt(),
+          systemPrompt: buildSkillSystemPrompt(creatorMethod),
           userPrompt: buildSkillUserPrompt({
             packageName: base.name,
             packageDescription: base.description,
             agentExcerpt: agentMd.slice(0, 1800),
             rubricExcerpt: resolvedRubricMd.slice(0, 1200),
             documentContext: skillDocParts,
+            instruction,
             skillMetaJson: JSON.stringify(skillMeta),
             siblingSkillsJson: JSON.stringify(
               skillMetas.filter((meta) => meta.dirName !== skillMeta.dirName),
@@ -2681,6 +2787,7 @@ export async function generatePackage(
     instruction,
     model,
     documents,
+    creator_method: documents?.length ? 'material' : 'dialogue',
     onPreview,
     onPreviewDelta,
     max_skills: maxSkills,
@@ -2937,6 +3044,9 @@ export async function exportPackageZip(userId: string, packageId: string) {
   zip.addFile('rubric.md', Buffer.from(pkg.snapshot.rubricMd));
   for (const skill of pkg.snapshot.skills) {
     zip.addFile(`skills/${skill.dirName}/SKILL.md`, Buffer.from(skill.skillMd));
+    if (skill.bundle) {
+      addSkillBundleToZip(zip, skill.bundle, `skills/${skill.dirName}/`);
+    }
   }
 
   if (versions.length > 0) {

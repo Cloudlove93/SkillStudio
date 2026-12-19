@@ -926,7 +926,7 @@ function AgentWorkspaceSession({
                       type="button"
                       disabled={saving || starting}
                       onClick={() =>
-                        setDraft(agent ? draftFrom(agent) : emptyDraft())
+                        setDraft(agent ? inputOf(agent) : emptyInput())
                       }
                       title={
                         agent ? '恢复为已保存的默认配置' : '清空表单恢复默认设置'

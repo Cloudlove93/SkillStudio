@@ -23,74 +23,136 @@ describe('SkillCreationHome', () => {
     container.remove();
   });
 
-  function renderHome(overrides: Partial<Parameters<typeof SkillCreationHome>[0]> = {}) {
+  function renderHome(
+    overrides: Partial<Parameters<typeof SkillCreationHome>[0]> = {},
+  ) {
     const props = {
       documents: [],
       busy: false,
       onSend: vi.fn(),
       onFiles: vi.fn(),
       onRemoveDocument: vi.fn(),
-      onOpenMultimodal: vi.fn(),
       onOpenManual: vi.fn(),
-      onOpenWorkflow: vi.fn(),
+      onOpenDocument: vi.fn(),
+      onOpenImport: vi.fn(),
+      onOpenRepository: vi.fn(),
       ...overrides,
     };
     act(() => root.render(<SkillCreationHome {...props} />));
     return props;
   }
 
-  it('starts the existing guided conversation from the hero composer', () => {
-    const props = renderHome();
-    const textarea = container.querySelector('textarea')!;
-    const send = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="开始对话共创"]',
+  function button(label: string) {
+    return document.querySelector<HTMLButtonElement>(
+      `button[aria-label="${label}"]`,
     )!;
+  }
 
+  function setTextarea(value: string) {
+    const textarea = container.querySelector('textarea')!;
     act(() => {
-      const setter = Object.getOwnPropertyDescriptor(
+      Object.getOwnPropertyDescriptor(
         HTMLTextAreaElement.prototype,
         'value',
-      )?.set;
-      setter?.call(textarea, '  帮我设计一个分层教学 Skill  ');
+      )!.set!.call(textarea, value);
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    act(() => send.click());
+    return textarea;
+  }
+
+  function choose(name: string) {
+    act(() => button(`选择${name}`).click());
+  }
+
+  function dismissGuide() {
+    act(() => button('关闭操作提示').click());
+  }
+
+  it('starts the existing guided conversation from the default composer', () => {
+    const props = renderHome();
+    setTextarea('  帮我设计一个分层教学 Skill  ');
+
+    act(() => button('开始对话萃取').click());
 
     expect(props.onSend).toHaveBeenCalledWith('帮我设计一个分层教学 Skill');
   });
 
-  it('routes the dedicated creation cards through their existing callbacks', () => {
-    const props = renderHome();
-    const buttons = [...container.querySelectorAll('button')];
+  it('shows all four creation methods and their matching operation guides', () => {
+    renderHome();
+    const expected = [
+      ['对话萃取', '先描述一个教学场景'],
+      ['材料提炼', '上传材料，说明提炼方向'],
+      ['改编迁移', '上传 Skill 包，说明改编需求'],
+      ['专家编写', '直接进入需求编写'],
+    ];
 
-    act(() =>
-      buttons.find((button) => button.textContent?.includes('实录蒸馏'))!.click(),
-    );
-    act(() =>
-      buttons.find((button) => button.textContent?.includes('结构视图'))!.click(),
-    );
-    act(() =>
-      buttons.find((button) => button.textContent?.includes('工作流'))!.click(),
-    );
-
-    expect(props.onOpenMultimodal).toHaveBeenCalledTimes(1);
-    expect(props.onOpenManual).toHaveBeenCalledTimes(1);
-    expect(props.onOpenWorkflow).toHaveBeenCalledTimes(1);
+    for (const [name, title] of expected) {
+      choose(name);
+      expect(
+        document.querySelector(`[role="dialog"][aria-label="${title}"]`),
+      ).not.toBeNull();
+      expect(document.body.textContent).toContain(`${name} · 操作提示`);
+      dismissGuide();
+    }
   });
 
-  it('keeps attached document removal available on the landing page', () => {
+  it('routes adaptation and expert authoring through existing entry points', () => {
+    const props = renderHome();
+
+    choose('改编迁移');
+    dismissGuide();
+    act(() => button('开始改编迁移').click());
+    expect(props.onOpenImport).toHaveBeenCalledOnce();
+
+    choose('专家编写');
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
+        .find((item) => item.textContent?.includes('立即前往'))!
+        .click(),
+    );
+    expect(props.onOpenManual).toHaveBeenCalledOnce();
+  });
+
+  it('opens document generation with preloaded material when no instruction is entered', () => {
+    const props = renderHome({
+      documents: [{ name: '课堂反思.md', content: '有效教学材料' }],
+    });
+    choose('材料提炼');
+    dismissGuide();
+
+    act(() => button('开始材料提炼').click());
+
+    expect(props.onOpenDocument).toHaveBeenCalledExactlyOnceWith('');
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('passes the written extraction direction to document generation', () => {
+    const props = renderHome({
+      documents: [{ name: '课堂反思.md', content: '有效教学材料' }],
+    });
+    choose('材料提炼');
+    dismissGuide();
+    setTextarea('重点提炼分层提问步骤');
+
+    act(() => button('开始材料提炼').click());
+
+    expect(props.onOpenDocument).toHaveBeenCalledExactlyOnceWith(
+      '重点提炼分层提问步骤',
+    );
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('keeps the attachment menu and document removal controls available', () => {
     const onRemoveDocument = vi.fn();
     renderHome({
       documents: [{ name: '课堂反思.md', content: '有效内容' }],
       onRemoveDocument,
     });
+    act(() => button('添加素材').click());
+    expect(document.body.textContent).toContain('教案 / 课例 / 反思文档');
+    expect(document.body.textContent).not.toContain('课堂音视频');
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="移除 课堂反思.md"]')!
-        .click(),
-    );
-
+    act(() => button('移除 课堂反思.md').click());
     expect(onRemoveDocument).toHaveBeenCalledWith(0);
   });
 });

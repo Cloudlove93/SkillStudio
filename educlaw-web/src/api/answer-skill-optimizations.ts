@@ -3,6 +3,9 @@ import type {
   AnswerOptimizationSuggestionsResult,
   ArenaAnswerOptimizationStatus,
   ArenaAnswerOptimizationUnavailableReason,
+  SkillBundle,
+  SkillFileChange,
+  SkillFileDiff,
 } from '@educlaw/shared';
 import { ANSWER_SKILL_OPTIMIZATION_ROUTES } from '@educlaw/shared';
 import { apiFetch } from './client';
@@ -28,6 +31,7 @@ export interface AnswerOptimizationTargetSkill {
 
 export interface AnswerOptimizationPatch {
   section:
+    | 'Files'
     | 'Instructions'
     | 'Workflow'
     | 'Output Format'
@@ -36,6 +40,7 @@ export interface AnswerOptimizationPatch {
   operation: 'replace' | 'append' | 'add_section';
   reason: string;
   proposedContent: string;
+  fileChanges?: SkillFileChange[];
 }
 
 export type AnswerOptimizationPlannedTargetStatus =
@@ -181,8 +186,9 @@ export interface AnswerSkillOptimizationDetail {
     skillId: string;
     validation: { valid: boolean; errors: string[] };
     previewContent: string;
+    bundle?: SkillBundle;
   } | null;
-  diff: { before: string; after: string } | null;
+  diff: { before: string; after: string; files?: SkillFileDiff[] } | null;
   testResult: AnswerOptimizationTestResult | null;
   refinementHistory: AnswerSkillRefinementTurn[];
   failureCode: AnswerOptimizationFailureCode | null;
@@ -333,6 +339,16 @@ function post<T>(
 }
 
 export const answerSkillOptimizationApi = {
+  listHistory(token: string, packageId: number, skillId: number) {
+    const params = new URLSearchParams({
+      packageId: String(packageId),
+      skillId: String(skillId),
+    });
+    return request<AnswerSkillOptimizationDetail[]>(
+      token,
+      `${ANSWER_SKILL_OPTIMIZATION_ROUTES.HISTORY}?${params.toString()}`,
+    );
+  },
   resolve(token: string, input: ResolveAnswerOptimizationInput) {
     return request<ResolveAnswerOptimizationResult>(
       token,

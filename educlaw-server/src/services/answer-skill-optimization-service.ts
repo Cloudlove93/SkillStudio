@@ -1,3 +1,5 @@
+import { normalizeSkillBundle } from './skill-bundle.js';
+import { assertSkillFileRebase } from './skill-file-optimization.js';
 import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import type {
@@ -1703,6 +1705,7 @@ async function loadAnswerSkillOptimizationContext(
 interface PublicAnswerOptimizationDraft
   extends Pick<AnswerOptimizationDraft, "skillId" | "validation"> {
   previewContent: string;
+  bundle?: import("@educlaw/shared").SkillBundle;
 }
 
 export function publicDraft(
@@ -1713,6 +1716,7 @@ export function publicDraft(
         skillId: draft.skillId,
         validation: draft.validation,
         previewContent: draft.skillMd,
+        ...(draft.bundle ? { bundle: draft.bundle } : {}),
       }
     : null;
 }
@@ -1942,6 +1946,7 @@ function assertOptimizationLocalizationPreservesStructure(
       original.patch !== null &&
       (localized.patch.section !== original.patch.section ||
         localized.patch.operation !== original.patch.operation ||
+        JSON.stringify(localized.patch.fileChanges) !== JSON.stringify(original.patch.fileChanges) ||
         (!translateProposedContent &&
           localized.patch.proposedContent !==
             original.patch.proposedContent)));
@@ -1982,7 +1987,8 @@ async function localizeOptimizationModelOutput(
       {
         ...prompt,
         temperature: 0,
-        maxTokens: 4000,
+        maxTokens: 10000,
+        hidePromptContentInLogs: true,
       },
       0,
       false,
@@ -2044,7 +2050,8 @@ async function callOptimizationModel(
       {
         ...prompt,
         temperature: 0,
-        maxTokens: 4000,
+        maxTokens: 10000,
+        hidePromptContentInLogs: true,
       },
       0,
       false,
@@ -2069,6 +2076,7 @@ async function repairRejectedPatch(
   patch: AnswerSkillPatch,
   validationErrors: string[],
 ): Promise<AnswerSkillPatch> {
+  if (patch.section === "Files") throw new AnswerSkillOptimizationDraftError("文件草稿未通过校验，请根据提示重新修订；原版本保持不变。", "skill_validation_failed");
   const prompt = buildAnswerSkillRepairPrompt({
     originalSkillMd: skill.skillMd,
     patch,
@@ -2499,6 +2507,42 @@ export async function getAnswerSkillOptimizationDetail(
   return toDetailDto(run, context);
 }
 
+export async function listAnswerSkillOptimizationHistory(input: {
+  userId: string;
+  packageId: number;
+  skillId: number;
+}): Promise<AnswerSkillOptimizationDetailDto[]> {
+  const userId = normalizeUserId(input.userId);
+  const packageId = toPositiveSafeInteger(input.packageId, "packageId");
+  const skillId = toPositiveSafeInteger(input.skillId, "skillId");
+  const result = await query<{ id: number | string }>(
+    `select r.id
+       from answer_skill_optimization_runs r
+       join agent_packages p
+         on p.id = r.package_id
+        and p.user_id = r.user_id
+       join agent_package_skills s
+         on s.package_id = r.package_id
+        and s.skill_uid = r.target_skill_id
+      where r.user_id = $1
+        and r.package_id = $2
+        and s.id = $3
+        and s.status = 'active'
+        and r.status = 'completed'
+        and r.final_version_id is not null
+      order by r.updated_at desc, r.id desc`,
+    [userId, packageId, skillId],
+  );
+  return Promise.all(
+    result.rows.map((row) =>
+      getAnswerSkillOptimizationDetail(
+        userId,
+        toPositiveSafeInteger(row.id, "optimizationId"),
+      ),
+    ),
+  );
+}
+
 export async function resolveAnswerSkillOptimizationReference(
   input: ResolveAnswerSkillOptimizationInput,
 ): Promise<AnswerSkillOptimizationReference | null> {
@@ -2619,6 +2663,13 @@ export async function rebaseAnswerSkillOptimization(
   }
   let applied: AppliedAnswerSkillPatch;
   try {
+    if (patch.fileChanges?.length) {
+      const baseVersion = await getVersion(userId, run.packageId, String(run.baseVersionId));
+      const baseSkill = baseVersion.snapshot.skills.find((skill) => skill.id === targetSkill.skillId);
+      if (!baseSkill) throw new AnswerSkillOptimizationConflictError('优化的原始 Skill 已不可用，请重新建立优化。');
+      try { assertSkillFileRebase(baseSkill, currentSkill, patch.fileChanges); }
+      catch (error) { throw new AnswerSkillOptimizationConflictError(error instanceof Error ? error.message : '文件版本发生冲突'); }
+    }
     applied = applyAnswerSkillPatch(currentSkill, patch);
   } catch (error) {
     if (error instanceof AnswerSkillPatchApplicationError) {
@@ -3140,6 +3191,7 @@ function assertRefinementLocalizationPreservesStructure(
     invalid =
       localized.patch.section !== original.patch.section ||
       localized.patch.operation !== original.patch.operation ||
+      JSON.stringify(localized.patch.fileChanges) !== JSON.stringify(original.patch.fileChanges) ||
       (!translateProposedContent &&
         localized.patch.proposedContent !== original.patch.proposedContent);
   } else if (
@@ -3189,7 +3241,8 @@ async function localizeRefinementModelOutput(
       {
         ...prompt,
         temperature: 0,
-        maxTokens: 4000,
+        maxTokens: 10000,
+        hidePromptContentInLogs: true,
       },
       0,
       false,
@@ -3269,6 +3322,7 @@ async function callRefinementModel(input: {
     targetSkill,
     currentPatch,
     currentDraftSkillMd: currentDraft.skillMd,
+    currentDraftBundle: currentDraft.bundle,
     currentDiff,
     baseSkill,
     rubricMd: input.context.version.snapshot.rubricMd,
@@ -3284,7 +3338,8 @@ async function callRefinementModel(input: {
       {
         ...prompt,
         temperature: 0,
-        maxTokens: 5000,
+        maxTokens: 10000,
+        hidePromptContentInLogs: true,
       },
       0,
       false,
@@ -3363,7 +3418,8 @@ async function callAlternativeRegenerationModel(input: {
       {
         ...prompt,
         temperature: 0,
-        maxTokens: 5000,
+        maxTokens: 10000,
+        hidePromptContentInLogs: true,
       },
       0,
       false,
@@ -4225,7 +4281,7 @@ function validateStoredTestDraft(
   }
   if (
     !reapplied.draft.validation.valid ||
-    reapplied.draft.skillMd !== draft.skillMd
+    (reapplied.draft.skillMd !== draft.skillMd || JSON.stringify(reapplied.draft.bundle) !== JSON.stringify(draft.bundle ?? baseSkill.bundle))
   ) {
     throw new AnswerSkillOptimizationDraftError(
       "Stored Skill draft does not match its validated patch",
@@ -4400,7 +4456,7 @@ function buildAnswerOptimizationTestContext(
   }
 
   const skills = context.version.snapshot.skills.map((skill) =>
-    skill.id === draft.skillId ? { ...skill, skillMd: draft.skillMd } : skill,
+    skill.id === draft.skillId ? { ...skill, skillMd: draft.skillMd, ...(draft.bundle ? { bundle: draft.bundle } : {}) } : skill,
   );
   const snapshot: AgentPackageSnapshot = {
     ...context.version.snapshot,
@@ -5190,6 +5246,7 @@ function parsePackageSnapshot(value: unknown): AgentPackageSnapshot {
       name: skill.name as string,
       description: skill.description as string,
       skillMd: skill.skillMd as string,
+      ...(skill.bundle !== undefined ? { bundle: normalizeSkillBundle(skill.bundle) } : {}),
     };
   });
   return {
@@ -5292,7 +5349,7 @@ function rebuildConfirmedSnapshot(input: {
   if (
     !reapplied.draft.validation.valid ||
     reapplied.draft.validation.errors.length > 0 ||
-    reapplied.draft.skillMd !== storedDraft.skillMd
+    (reapplied.draft.skillMd !== storedDraft.skillMd || JSON.stringify(reapplied.draft.bundle) !== JSON.stringify(storedDraft.bundle ?? baseSkill.bundle))
   ) {
     throw new AnswerSkillOptimizationDraftError(
       "Stored Skill draft no longer matches its validated Patch",
@@ -5304,7 +5361,7 @@ function rebuildConfirmedSnapshot(input: {
     versionLabel: `v${input.versionNumber}`,
     skills: input.baseSnapshot.skills.map((skill) =>
       skill.id === targetSkill.skillId
-        ? { ...skill, skillMd: reapplied.draft.skillMd }
+        ? { ...skill, skillMd: reapplied.draft.skillMd, ...(reapplied.draft.bundle ? { bundle: reapplied.draft.bundle } : {}) }
         : skill,
     ),
   };

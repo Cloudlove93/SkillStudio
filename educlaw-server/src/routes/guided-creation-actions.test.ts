@@ -67,6 +67,36 @@ describe('guided creation POST /api actions', () => {
     expect(isGuidedCreationAction('SkillGuidedCreationUnknown')).toBe(false);
   });
 
+  it('accepts a partial structured draft save as a JSON-only action', () => {
+    const parsed = parseGuidedCreationRequest({
+      action: 'SkillGuidedCreationDraftSave',
+      payload: {
+        session_id: null,
+        revision_no: 0,
+        client_draft_id: 'draft_12345678',
+        structured_fields: {
+          name: '课堂 Skill',
+          audience: '教师',
+          scenario: '备课',
+          task: '整理课堂任务',
+          input: '',
+          output: '',
+          boundaries: '',
+        },
+        documents: [],
+      },
+    });
+
+    expect(parsed).toMatchObject({
+      action: 'SkillGuidedCreationDraftSave',
+      payload: { session_id: null, revision_no: 0 },
+    });
+    expect(isGuidedCreationAction('SkillGuidedCreationDraftSave')).toBe(true);
+    expect(isGuidedCreationStreamAction('SkillGuidedCreationDraftSave')).toBe(
+      false,
+    );
+  });
+
   it('parses strict Arena test and atomic publish requests', () => {
     expect(
       parseGuidedCreationRequest({

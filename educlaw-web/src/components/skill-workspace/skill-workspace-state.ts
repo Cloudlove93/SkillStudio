@@ -4,12 +4,17 @@ export type SkillWorkspaceView =
   | 'create'
   | 'repository'
   | 'overview'
+  | 'debug'
+  | 'history'
   | 'run'
   | 'test'
   | 'arena'
   | 'optimize'
   | 'versions'
-  | 'report';
+  | 'settings'
+  | 'report'
+  | 'agents'
+  | 'workflow';
 
 export interface SkillPinnedUpdate {
   id: string;
@@ -43,7 +48,15 @@ export function skillWorkspaceReducer(
 ): SkillWorkspaceState {
   if (event.type === 'navigate') {
     const view = event.view === 'test' ? 'run' : event.view;
-    if (view === 'run' || view === 'arena' || view === 'versions') {
+    if (
+      view === 'run' ||
+      view === 'debug' ||
+      view === 'arena' ||
+      view === 'versions' ||
+      view === 'settings' ||
+      view === 'agents' ||
+      view === 'workflow'
+    ) {
       return {
         ...state,
         activeView: view,

@@ -1,6 +1,7 @@
 import { checkDbConnection, query } from './db.js';
 
 const historicalSchemaStatements = [
+  `create table if not exists personal_deepseek_keys (user_id text primary key, sealed bytea not null)`,
   `
     create table if not exists agent_packages (
       id bigserial primary key,
@@ -192,10 +193,17 @@ const historicalSchemaStatements = [
         )
       ),
         model text,
+        creation_source text not null default 'conversation' check (
+          creation_source in ('conversation', 'structured', 'document')
+        ),
         start_client_message_id text,
         documents_json jsonb not null default '[]'::jsonb check (
         jsonb_typeof(documents_json) = 'array'
       ),
+      structured_fields_json jsonb not null default '{}'::jsonb check (
+        jsonb_typeof(structured_fields_json) = 'object'
+      ),
+      generation_instruction text not null default '',
       draft_json jsonb not null default '{}'::jsonb check (
         jsonb_typeof(draft_json) = 'object'
       ),
@@ -247,6 +255,23 @@ const historicalSchemaStatements = [
         add column if not exists deleted_at timestamptz
     `,
   `
+      alter table skill_guided_creation_sessions
+        add column if not exists creation_source text not null default 'conversation'
+    `,
+  `
+      alter table skill_guided_creation_sessions
+        add column if not exists structured_fields_json jsonb not null default '{}'::jsonb
+    `,
+  `
+      alter table skill_guided_creation_sessions
+        add column if not exists generation_instruction text not null default ''
+    `,
+  `alter table skill_guided_creation_sessions add column if not exists adaptive_session_id uuid`,
+  `alter table skill_guided_creation_sessions add column if not exists adaptive_start_client_message_id text`,
+  `create unique index if not exists uq_guided_adaptive_start_message
+     on skill_guided_creation_sessions (user_id, adaptive_start_client_message_id)
+     where adaptive_start_client_message_id is not null`,
+  `
       create unique index if not exists uq_guided_session_start_message
         on skill_guided_creation_sessions (user_id, start_client_message_id)
         where start_client_message_id is not null
@@ -256,14 +281,14 @@ const historicalSchemaStatements = [
       on skill_guided_creation_sessions (user_id, status, updated_at desc)
   `,
   `
-    create unique index if not exists uq_guided_session_package
+    create unique index if not exists uq_legacy_guided_session_package
       on skill_guided_creation_sessions (package_id)
-      where package_id is not null
+      where package_id is not null and adaptive_session_id is null
   `,
   `
-    create unique index if not exists uq_guided_session_skill
+    create unique index if not exists uq_legacy_guided_session_skill
       on skill_guided_creation_sessions (skill_id)
-      where skill_id is not null
+      where skill_id is not null and adaptive_session_id is null
   `,
   `
     create table if not exists skill_guided_creation_messages (
@@ -680,10 +705,38 @@ export const multimodalSchemaStatements = [
   `,
 ];
 
-export const schemaStatements = [
-  ...historicalSchemaStatements,
-  ...multimodalSchemaStatements,
-];
+export const schemaStatements = historicalSchemaStatements.concat(
+  multimodalSchemaStatements,
+  `
+    create table if not exists skill_adaptive_creation_sessions (
+      id uuid primary key,
+      user_id text not null,
+      revision integer not null default 0 check (revision >= 0),
+      draft jsonb not null check (jsonb_typeof(draft) = 'object')
+    )
+  `,
+  `alter table skill_adaptive_creation_sessions add column if not exists workspace_id uuid`,
+  `alter table skill_adaptive_creation_sessions add column if not exists preview_lease_expires_at timestamptz`,
+  `do $$ begin
+     if not exists (select 1 from pg_constraint where conname = 'fk_guided_adaptive_session') then
+       alter table skill_guided_creation_sessions add constraint fk_guided_adaptive_session
+         foreign key (adaptive_session_id) references skill_adaptive_creation_sessions(id)
+         deferrable initially deferred;
+     end if;
+   end $$`,
+  `create unique index if not exists uq_guided_adaptive_session
+     on skill_guided_creation_sessions (adaptive_session_id) where adaptive_session_id is not null`,
+  `drop index if exists uq_guided_session_package`,
+  `drop index if exists uq_guided_session_skill`,
+  `create index if not exists idx_adaptive_creation_workspace on skill_adaptive_creation_sessions (user_id, workspace_id)`,
+  `
+    create table if not exists skill_adaptive_creation_workspaces (
+      id uuid primary key,
+      user_id text not null,
+      revision bigint not null default 0 check (revision >= 0)
+    )
+  `,
+);
 
 /**
  * Migrate existing columns to the current schema shape.

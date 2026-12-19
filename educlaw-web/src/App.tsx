@@ -11,7 +11,7 @@ import { useAuthStore } from './stores/auth'
 const AdminPage = lazy(() => import('./pages/AdminPage'))
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const SkillFirstWorkspace = lazy(() => import('./pages/SkillFirstWorkspace'))
-const WorkflowDemo = lazy(() => import('./pages/WorkflowDemo'))
+
 
 function RouteFallback() {
   return (
@@ -52,6 +52,19 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** 旧地址兼容：/agents 与 /workflow 现在都在带固定左栏的工作台里展示。 */
+function WorkspaceSectionRedirect({ view }: { view: 'agents' | 'workflow' }) {
+  const location = useLocation()
+  const params = new URLSearchParams(location.search)
+  params.set('view', view)
+  return (
+    <Navigate
+      to={{ pathname: '/skills', search: `?${params.toString()}`, hash: location.hash }}
+      replace
+    />
+  )
+}
+
 function AppRoutes() {
   const checkAuth = useAuthStore((s) => s.checkAuth)
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
@@ -83,10 +96,10 @@ function AppRoutes() {
       <Routes>
         <Route path="/login" element={isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />} />
         <Route path="/" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
-        <Route path="/agents" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
+        <Route path="/agents" element={<RequireAuth><WorkspaceSectionRedirect view="agents" /></RequireAuth>} />
         <Route path="/skills" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
         <Route path="/legacy" element={<Navigate to="/" replace />} />
-        <Route path="/workflow" element={<RequireAuth><WorkflowDemo /></RequireAuth>} />
+        <Route path="/workflow" element={<RequireAuth><WorkspaceSectionRedirect view="workflow" /></RequireAuth>} />
         <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

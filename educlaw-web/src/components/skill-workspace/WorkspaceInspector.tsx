@@ -13,20 +13,14 @@ import {
 } from 'lucide-react';
 import { DiscardInspectorChangesDialog } from './DiscardInspectorChangesDialog';
 import type { InspectorDescriptor } from './workspace-inspector-state';
-import {
-  SkillFunctionLauncher,
-  type SkillNavigation,
-} from './SkillFunctionLauncher';
 import { useWorkspaceInspector } from './WorkspaceInspectorProvider';
 
 type ResizeGesture = { pointerId: number; startX: number; startWidth: number };
 
 export function WorkspaceInspector({
   defaultDescriptor,
-  skillNavigation,
 }: {
   defaultDescriptor: InspectorDescriptor;
-  skillNavigation?: SkillNavigation;
 }) {
   const {
     state,
@@ -79,16 +73,13 @@ export function WorkspaceInspector({
   return (
     <>
     <aside
-      className={`skill-context workspace-inspector ${skillNavigation ? 'has-skill-navigation' : ''} ${state.open ? 'is-open' : 'is-collapsed'} ${state.fullscreen ? 'is-fullscreen' : ''}`}
+      className={`skill-context workspace-inspector ${state.open ? 'is-open' : 'is-collapsed'} ${state.fullscreen ? 'is-fullscreen' : ''}`}
       style={inspectorStyle}
       aria-label={
         state.open ? state.descriptor?.title || '详细信息' : '右侧工具栏'
       }
     >
       <div className="workspace-inspector-rail" aria-hidden={state.open}>
-        {!state.open && skillNavigation ? (
-          <SkillFunctionLauncher navigation={skillNavigation} />
-        ) : null}
         <button
           className="skill-icon-button"
           type="button"

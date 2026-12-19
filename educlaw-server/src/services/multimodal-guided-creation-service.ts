@@ -48,6 +48,7 @@ import {
   type MultimodalPipelineStore,
 } from './multimodal-pipeline-store.js';
 import {
+  normalizeMediaContentType,
   parseMediaQualityCheckJobInputManifest,
   parseMediaQualityCheckOutputManifest,
 } from './media-quality-check-contract.js';
@@ -708,7 +709,9 @@ function normalizeUploadIntentRequestIdentity(input: {
     fail('INVALID_UPLOAD_INTENT', '上传文件参数不合法', 422);
   }
   const fileName = input.fileName;
-  const declaredMimeType = input.declaredMimeType.trim().toLowerCase();
+  const declaredMimeType = normalizeMediaContentType(
+    input.declaredMimeType.trim().toLowerCase(),
+  );
   const mediaKind = declaredMimeType.startsWith('audio/')
     ? 'audio'
     : declaredMimeType.startsWith('video/')
@@ -1633,6 +1636,14 @@ export function createMultimodalGuidedCreationService(
       idempotencyKey: string;
       displayName: string;
     }): Promise<MultimodalSessionDetail> {
+      if (!config.multimodalPipelineRunnerEnabled) {
+        fail(
+          'MULTIMODAL_PIPELINE_DISABLED',
+          '多模态管线未启用，暂时无法创建媒体会话',
+          503,
+          false,
+        );
+      }
       const displayName = normalizeDisplayName(input.displayName);
       const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
       const mediaState = buildInitialMediaState();
@@ -3337,7 +3348,10 @@ export function createMultimodalGuidedCreationService(
       if (!observed) {
         fail('UPLOAD_NOT_FOUND', '上传对象不存在', 422);
       }
-      const { sizeBytes: observedSizeBytes, contentType: observedContentType } = observed;
+      const observedSizeBytes = observed.sizeBytes;
+      const observedContentType = normalizeMediaContentType(
+        observed.contentType,
+      );
 
       if (observedSizeBytes !== pendingUpload.sizeBytes) {
         fail('FILE_MISMATCH', '文件大小与预期不符', 422);

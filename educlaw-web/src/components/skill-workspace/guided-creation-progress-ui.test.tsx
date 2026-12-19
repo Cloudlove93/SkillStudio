@@ -12,8 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GuidedSkillCreationPanel } from './GuidedSkillCreationPanel';
 import { SkillInspectorContent } from './SkillInspectorContent';
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const draftFields: GuidedDraftField[] = [
   'roles',
@@ -110,7 +111,11 @@ function panelProps(currentSession: GuidedCreationSessionDetail) {
 
 function inspectorProps(currentSession: GuidedCreationSessionDetail) {
   return {
-    descriptor: { owner: 'guided', view: 'summary', title: '需求摘要' } as const,
+    descriptor: {
+      owner: 'guided',
+      view: 'summary',
+      title: '需求摘要',
+    } as const,
     session: currentSession,
     activeView: 'create' as const,
     versions: [],
@@ -138,6 +143,114 @@ describe('guided creation progress UI', () => {
     container.remove();
   });
 
+  it('keeps the seven original dimensions and only fills recorded requirements in an adaptive draft', async () => {
+    const current = session({
+      adaptive_session_id: 'adaptive-id',
+      education_draft: {
+        educational_goal: educationSection(
+          '老师尚未说明具体的教学场景与交付物',
+          'inferred',
+        ),
+        audience_context: educationSection('七年级语文课堂', 'user_explicit'),
+        teaching_strategy: educationSection(
+          '先让学生用自己的话复述',
+          'user_adopted',
+        ),
+      },
+    });
+    await act(async () =>
+      root.render(<SkillInspectorContent {...inspectorProps(current)} />),
+    );
+    expect(container.textContent).toContain('七年级语文课堂');
+    expect(container.textContent).toContain('先让学生用自己的话复述');
+    expect(container.textContent).not.toContain('老师尚未说明');
+    expect(container.textContent).not.toContain('需求完整度');
+    expect(container.textContent).not.toContain('尚未收集到相关内容');
+    const dimensions = [
+      '教育目标',
+      '对象与情境',
+      '输入与依据',
+      '教育策略',
+      '行动与调整',
+      '边界与责任',
+      '完成与证据',
+    ];
+    const labels = () =>
+      Array.from(
+        container.querySelectorAll(
+          '.skill-guided-summary-dimensions article strong',
+        ),
+        (node) => node.textContent,
+      );
+    expect(labels()).toEqual(dimensions);
+
+    await act(async () =>
+      root.render(
+        <SkillInspectorContent
+          {...inspectorProps({ ...current, education_draft: {} })}
+        />,
+      ),
+    );
+    expect(labels()).toEqual(dimensions);
+    expect(
+      container.querySelectorAll('.skill-guided-summary-dimensions article p'),
+    ).toHaveLength(0);
+  });
+
+  it('shows adaptive progress above the composer and counts confirmed steps in any order', async () => {
+    const current = session({
+      adaptive_session_id: 'adaptive-id',
+      current_step: null,
+      education_draft: {
+        educational_goal: educationSection('理解课文主旨', 'inferred'),
+        teaching_strategy: educationSection('先让学生复述', 'user_adopted'),
+      },
+    });
+    const renderProgress = async (draft: GuidedCreationSessionDetail) =>
+      act(async () => {
+        root.render(
+          <GuidedSkillCreationPanel
+            {...panelProps(draft)}
+            adaptive={{
+              input: '',
+              onInput: vi.fn(),
+              documents: [],
+              canSend: false,
+              canAttach: true,
+              canSummarize: true,
+              fileTypes: '.txt',
+              focusDimension: 'educational_goal',
+              conversationTools: null,
+            }}
+          />,
+        );
+      });
+    await renderProgress(current);
+    const steps = () =>
+      container.querySelector('[aria-label="Skill 引导阶段"]');
+    expect(
+      container.querySelector('.skill-composer-wrap [aria-label="共创进度"]')
+        ?.textContent,
+    ).toContain('已完成 1/5');
+    expect(
+      steps()?.querySelector('[aria-current="step"]')?.textContent,
+    ).toContain('目标与对象');
+    expect(steps()?.querySelector('.is-complete')?.textContent).toContain(
+      '教学策略',
+    );
+    expect(steps()?.querySelectorAll('.skill-interview-step')).toHaveLength(5);
+    await renderProgress({
+      ...current,
+      education_draft: {
+        ...current.education_draft,
+        input_evidence: educationSection('学生答卷', 'user_explicit'),
+      },
+    });
+    expect(
+      container.querySelector('[aria-label="共创进度"]')?.textContent,
+    ).toContain('已完成 2/5');
+  });
+
   it('keeps inferred first-turn content at 0/5 in both progress surfaces', async () => {
     const currentSession = session({ education_draft: inferredEducationDraft });
 
@@ -150,8 +263,12 @@ describe('guided creation progress UI', () => {
       );
     });
 
-    const conversationProgress = container.querySelector('[aria-label="共创进度"]');
-    const requirementProgress = container.querySelector('.skill-context-progress');
+    const conversationProgress = container.querySelector(
+      '[aria-label="共创进度"]',
+    );
+    const requirementProgress = container.querySelector(
+      '.skill-context-progress',
+    );
 
     expect(conversationProgress?.textContent).toContain('已完成 0/5');
     expect(conversationProgress?.textContent).toContain('当前环节：目标与对象');
@@ -196,12 +313,14 @@ describe('guided creation progress UI', () => {
     });
 
     await act(async () => {
-      root.render(<SkillInspectorContent {...inspectorProps(currentSession)} />);
+      root.render(
+        <SkillInspectorContent {...inspectorProps(currentSession)} />,
+      );
     });
 
-    expect(container.querySelector('.skill-context-progress')?.textContent).toContain(
-      '已完成 0/5',
-    );
+    expect(
+      container.querySelector('.skill-context-progress')?.textContent,
+    ).toContain('已完成 0/5');
     expect(container.textContent).toContain('已确认');
     expect(container.textContent).toContain('需要澄清');
     expect(container.textContent).toContain('AI 已整理，待确认');
@@ -254,9 +373,9 @@ describe('guided creation progress UI', () => {
     await act(async () => {
       root.render(<SkillInspectorContent {...inspectorProps(v1Session)} />);
     });
-    expect(container.querySelector('.skill-context-progress')?.textContent).toContain(
-      '1/11',
-    );
+    expect(
+      container.querySelector('.skill-context-progress')?.textContent,
+    ).toContain('1/11');
 
     const v2Session = session({
       flow_version: 2,
@@ -268,11 +387,11 @@ describe('guided creation progress UI', () => {
     await act(async () => {
       root.render(<GuidedSkillCreationPanel {...panelProps(v2Session)} />);
     });
-    expect(container.querySelector('[aria-label="共创进度"]')?.textContent).toContain(
-      '已完成 2/6',
-    );
-    expect(container.querySelector('[aria-label="共创进度"]')?.textContent).toContain(
-      '当前：说清理想结果',
-    );
+    expect(
+      container.querySelector('[aria-label="共创进度"]')?.textContent,
+    ).toContain('已完成 2/6');
+    expect(
+      container.querySelector('[aria-label="共创进度"]')?.textContent,
+    ).toContain('当前：说清理想结果');
   });
 });

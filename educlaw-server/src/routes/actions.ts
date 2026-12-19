@@ -1,8 +1,11 @@
 import { createTrackedRouter } from '../services/http-drain.js';
+import { ADAPTIVE_CREATION_ACTION } from '@educlaw/shared';
+import { handleAdaptiveCreationAction } from './adaptive-creation-action.js';
+import { AdaptiveCreationError } from '../services/adaptive-creation-service.js';
+import { AdaptiveCreationBaseError } from '../services/adaptive-creation-base.js';
 import { Router } from 'express';
 import type { AuthedRequest } from '../types.js';
 import { requireAuth } from '../middleware/auth.js';
-import { AGENT_REQUIRED_MESSAGE } from '../utils/agent-conversation-policy.js';
 import {
   createInternalWorkerAuth,
   isInternalMediaJobAction,
@@ -237,8 +240,8 @@ const actionMap = new Map<string, ApiHandler>([
         );
       }
       const surface = optionalArenaSurface(parsed.payload.surface);
-      if (surface !== 'optimize')
-        throw new SkillVersionError('AGENT_REQUIRED', AGENT_REQUIRED_MESSAGE, 422);
+      // 本线保留 Skill 优先的调试/对比入口：单个 Skill 的 run/test/arena 对话仍从这里创建；
+      // Agent 工作区的对话走 agents 接口，optimize 仍标记为仅优化。
       return createArenaThread({
         authUserId,
         packageId: parsed.packageId,
@@ -256,7 +259,7 @@ const actionMap = new Map<string, ApiHandler>([
         right: parseVariantSelection(parsed.payload.right, 'right'),
         model: optionalString(parsed.payload.model, 'model', 120),
         surface,
-        optimizationOnly: true,
+        optimizationOnly: surface === 'optimize',
       });
     },
   ],
@@ -516,6 +519,14 @@ router.post(
         res.json({ success: true, data });
         return;
       }
+      if (body.action === ADAPTIVE_CREATION_ACTION) {
+        const data = await handleAdaptiveCreationAction(
+          (req as AuthedRequest).userId || '',
+          body.payload,
+        );
+        res.json({ success: true, data });
+        return;
+      }
       if (isGuidedCreationAction(body.action)) {
         const request = parseGuidedCreationRequest(body);
         const authUserId = (req as AuthedRequest).userId || '';
@@ -547,6 +558,10 @@ router.post(
       });
       res.json({ success: true, data });
     } catch (error) {
+      if (error instanceof AdaptiveCreationError || error instanceof AdaptiveCreationBaseError) {
+        res.status(error.statusCode).json({ code: error.code, message: error.message });
+        return;
+      }
       if (error instanceof GuidedCreationError) {
         res.status(error.statusCode).json({
           code: error.code,

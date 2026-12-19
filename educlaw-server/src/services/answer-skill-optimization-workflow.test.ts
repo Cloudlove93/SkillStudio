@@ -921,6 +921,23 @@ beforeEach(() => {
 });
 
 describe("answer optimization create workflow", () => {
+  it("creates and refines a file-only draft while preserving earlier file edits and invalidating old tests", async () => {
+    const { createAnswerSkillOptimization, reviseAnswerSkillOptimization } = await loadService();
+    const file = { path: 'assets/feedback.md', operation: 'create', reason: '补充模板', content: '观察｜证据' };
+    generateJsonMock.mockResolvedValueOnce({ ...reusableModelOutput(), patch: { section: 'Files', operation: 'replace', reason: '补充证据模板', proposedContent: '', fileChanges: [file] } });
+    const created = await createAnswerSkillOptimization(createInput());
+    expect(created.status).toBe('draft_ready');
+    expect(created.draft?.bundle?.files.find((item) => item.path === file.path)?.content).toBe('观察｜证据');
+    expect(created.diff?.files?.[0]?.operation).toBe('create');
+    generateJsonMock.mockResolvedValueOnce({ kind: 'applied', assistantSummary: '已保留证据模板，并增加示例。', patch: { section: 'Files', operation: 'replace', reason: '完善示例', proposedContent: '', fileChanges: [file, { path: 'examples/feedback.md', operation: 'create', reason: '提供示例', content: '观察：独立完成；证据：完成两道练习。' }] } });
+    const revised = await reviseAnswerSkillOptimization({ userId: 'user-1', optimizationId: created.optimizationId, expectedRevision: 1, additionalFeedback: '保留模板，再加一个示例', revisionSource: 'draft_review', idempotencyKey: reviseKey });
+    expect(revised.status).toBe('draft_ready');
+    expect(revised.revision).toBe(2);
+    expect(revised.testResult).toBeNull();
+    expect(revised.draft?.bundle?.files).toHaveLength(2);
+    expect((generateJsonMock.mock.calls[1]![0] as {userPrompt:string}).userPrompt).toContain('观察｜证据');
+  });
+
   it("creates a draft from owner-scoped messages and the recorded base version", async () => {
     const { createAnswerSkillOptimization } = await loadService();
     const result = await createAnswerSkillOptimization(createInput());

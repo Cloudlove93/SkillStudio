@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import math
 import re
 import threading
@@ -10,6 +11,8 @@ from typing import Iterable, Iterator, Protocol
 
 from .errors import MediaAdapterError
 from .subprocess_support import ensure_workspace_file
+
+_LOGGER = logging.getLogger("educlaw.media_worker")
 
 
 MAX_SAFE_INTEGER = 2**53 - 1
@@ -283,7 +286,13 @@ class SegmentLevelAsrAdapter:
             backend_result = self.backend.transcribe(resolved_audio, self.config.backend_config)
         except MediaAdapterError as error:
             backend_error_code = _normalize_asr_error_code(error.code)
-        except Exception:
+        except Exception as error:
+            _LOGGER.error(
+                "ASR backend call failed error_type=%s error=%s",
+                type(error).__name__,
+                error,
+                exc_info=True,
+            )
             backend_error_code = "ASR_FAILED"
         if backend_error_code is not None:
             raise _stable_error(backend_error_code, self._message_for_code(backend_error_code))
@@ -321,7 +330,13 @@ class SegmentLevelAsrAdapter:
                     low_confidence_detected = True
         except MediaAdapterError as error:
             iterator_error_code = _normalize_asr_error_code(error.code)
-        except Exception:
+        except Exception as error:
+            _LOGGER.error(
+                "ASR segment iteration failed error_type=%s error=%s",
+                type(error).__name__,
+                error,
+                exc_info=True,
+            )
             iterator_error_code = "ASR_FAILED"
         if iterator_error_code is not None:
             raise _stable_error(iterator_error_code, self._message_for_code(iterator_error_code))
@@ -433,7 +448,13 @@ class SegmentLevelAsrAdapter:
             raise _stable_error("ASR_FAILED", "ASR segment timestamps are invalid")
         duration_seconds = duration_ms / 1000.0
         tolerance_seconds = 0.001
-        if start > duration_seconds + tolerance_seconds or end > duration_seconds + tolerance_seconds:
+        # 容器探测时长与解码时长可能有几十到数百毫秒偏差，末段越界时按音频时长截断，
+        # 但不能容忍明显超出音频长度的段。
+        max_end_overrun_seconds = 0.5
+        if (
+            start > duration_seconds + tolerance_seconds
+            or end > duration_seconds + max_end_overrun_seconds
+        ):
             raise _stable_error("ASR_FAILED", "ASR segment timestamps are invalid")
         start_ms = min(max(int(start * 1000), 0), duration_ms)
         end_ms = min(max(int(end * 1000), 0), duration_ms)
@@ -531,7 +552,13 @@ class FasterWhisperBackend:
                 condition_on_previous_text=config.condition_on_previous_text,
                 word_timestamps=config.word_timestamps,
             )
-        except Exception:
+        except Exception as error:
+            _LOGGER.error(
+                "faster-whisper transcribe failed error_type=%s error=%s",
+                type(error).__name__,
+                error,
+                exc_info=True,
+            )
             result = None
         if result is None:
             raise _stable_error("ASR_FAILED", "ASR backend failed")
@@ -558,7 +585,13 @@ class FasterWhisperBackend:
                 next_value = next(iterator)
             except StopIteration:
                 exhausted = True
-            except Exception:
+            except Exception as error:
+                _LOGGER.error(
+                    "faster-whisper segment stream failed error_type=%s error=%s",
+                    type(error).__name__,
+                    error,
+                    exc_info=True,
+                )
                 failed = True
             if exhausted:
                 return
@@ -570,7 +603,13 @@ class FasterWhisperBackend:
         module = None
         try:
             module = importlib.import_module("faster_whisper")
-        except Exception:
+        except Exception as error:
+            _LOGGER.error(
+                "faster-whisper import failed error_type=%s error=%s",
+                type(error).__name__,
+                error,
+                exc_info=True,
+            )
             module = None
         if module is None:
             raise _stable_error("ASR_BACKEND_UNAVAILABLE", "ASR backend is unavailable")
@@ -587,7 +626,16 @@ class FasterWhisperBackend:
                         device=config.device,
                         compute_type=config.compute_type,
                     )
-                except Exception:
+                except Exception as error:
+                    _LOGGER.error(
+                        "faster-whisper model load failed model=%s device=%s compute_type=%s error_type=%s error=%s",
+                        config.model_name_or_path,
+                        config.device,
+                        config.compute_type,
+                        type(error).__name__,
+                        error,
+                        exc_info=True,
+                    )
                     model = None
                 if model is None:
                     raise _stable_error("ASR_BACKEND_UNAVAILABLE", "ASR backend is unavailable")

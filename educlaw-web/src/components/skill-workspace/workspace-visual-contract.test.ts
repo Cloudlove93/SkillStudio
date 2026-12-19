@@ -18,7 +18,9 @@ describe('Skill workspace visual contract', () => {
   it('defines workspace typography and semantic color tokens', () => {
     const tokens = read('./styles/workspace-tokens.css');
 
-    expect(tokens).toContain("--workspace-font-ui:\n    'PingFang SC', 'Microsoft YaHei UI', 'Hiragino Sans GB', sans-serif");
+    expect(tokens).toMatch(
+      /--workspace-font-ui:\s*'PingFang SC', 'Microsoft YaHei UI', 'Hiragino Sans GB', sans-serif/,
+    );
     expect(tokens).toContain('--workspace-primary: #4658c9');
     expect(tokens).toContain('--workspace-evidence: #28766f');
     expect(tokens).toContain('--workspace-text-xs: 12px');
@@ -30,10 +32,10 @@ describe('Skill workspace visual contract', () => {
     const detail = read('./styles/skill-detail.css');
 
     expect(tokens).toMatch(
-      /\.skill-workspace-root,\s*\.skill-content-dialog\s*\{/,
+      /\.skill-workspace-root,\s*\.skill-content-dialog,\s*\.skill-session-dialog-backdrop,\s*\.skill-delete-dialog-backdrop\s*\{/,
     );
     expect(tokens).toMatch(
-      /\.dark \.skill-workspace-root,\s*\.dark \.skill-content-dialog\s*\{/,
+      /\.dark \.skill-workspace-root,\s*\.dark \.skill-content-dialog,\s*\.dark \.skill-session-dialog-backdrop,\s*\.dark \.skill-delete-dialog-backdrop\s*\{/,
     );
     expect(detail).toMatch(
       /\.skill-content-shell\s*\{[^}]*background:\s*var\(--workspace-surface, #ffffff\)/s,
@@ -114,7 +116,7 @@ describe('Skill workspace visual contract', () => {
     const detail = read('./styles/skill-detail.css');
 
     expect(detail).toMatch(
-      /\.skill-test-composer \.skill-thinking-toggle\s*\{[^}]*min-height:\s*44px/s,
+      /\.skill-test-composer \.skill-thinking-toggle\s*\{[^}]*min-height:\s*36px/s,
     );
     expect(detail).toMatch(
       /\.skill-reasoning-content\s*\{[^}]*max-height:\s*12rem;[^}]*overflow:\s*auto/s,
@@ -126,5 +128,57 @@ describe('Skill workspace visual contract', () => {
     expect(detail).not.toMatch(
       /\.skill-(?:thinking|reasoning)[^{]*\{[^}]*(?:linear-gradient|radial-gradient)/s,
     );
+  });
+
+  it('keeps the fixed sidebar shell, embeds Agent/Workflow as pages, and animates view changes motion-safely', () => {
+    const shell = read('./styles/workspace-shell.css');
+    const agent = read('../agent-workspace/agent-workspace.css');
+    const page = read('../../pages/SkillFirstWorkspace.tsx');
+    const app = read('../../App.tsx');
+
+    // 主区切换：上移淡入；标签切换只淡入；尊重减少动效偏好
+    expect(shell).toContain('@keyframes skill-view-in');
+    expect(shell).toMatch(
+      /\.skill-main-stage\s*\{[^}]*animation:\s*skill-view-in/s,
+    );
+    expect(shell).toMatch(
+      /\.skill-home-tab-panel\s*\{[^}]*animation:\s*skill-fade-in/s,
+    );
+    expect(shell).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.skill-main-stage[\s\S]*animation:\s*none/s,
+    );
+
+    // 固定左栏：聚焦页不再改单列；Agent/工作流在主区内滚动
+    expect(shell).not.toContain('.skill-workspace-root.is-focus-page {');
+    expect(shell).toMatch(
+      /\.skill-main-stage\.is-agents,\s*\.skill-main-stage\.is-workflow\s*\{[^}]*overflow-y:\s*auto/s,
+    );
+
+    // Agent 页面：不再叠第二根侧栏，列表改为顶部横向卡片行
+    expect(agent).toContain('.agent-workspace-page .agent-workspace-panel');
+    expect(agent).toMatch(
+      /\.agent-workspace-page \.agent-workspace-panel\s*\{[^}]*flex-direction:\s*column/s,
+    );
+    expect(agent).toMatch(
+      /\.agent-workspace-page \.agent-list\s*\{[^}]*flex-direction:\s*row/s,
+    );
+    expect(agent).not.toContain('.agent-workspace-embedded');
+    expect(agent).toMatch(
+      /\.agent-workspace-page \.agent-sidebar\s*\{[^}]*border-right:\s*0/s,
+    );
+
+    // 页面内切换：左栏始终渲染，Agent / 工作流 / 技能页都留在 /skills 工作台
+    expect(page).not.toContain('isSkillFocusPage ? null :');
+    expect(page).toContain('<AgentWorkspacePanel');
+    expect(page).toContain('<WorkflowLibrary');
+    expect(page).toContain('<WorkflowDemo');
+    expect(page).not.toContain("navigate('/agents')");
+    expect(page).not.toContain("navigate('/workflow')");
+    expect(page).toContain("dispatchWorkspace({ type: 'navigate', view: 'agents' })");
+
+    // 旧地址兼容：/agents 与 /workflow 重定向到带左栏的工作台
+    expect(app).toContain('function WorkspaceSectionRedirect');
+    expect(app).toContain('<WorkspaceSectionRedirect view="agents" />');
+    expect(app).toContain('<WorkspaceSectionRedirect view="workflow" />');
   });
 });

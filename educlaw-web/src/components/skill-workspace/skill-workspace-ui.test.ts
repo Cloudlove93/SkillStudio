@@ -33,6 +33,8 @@ describe('Skill-first workspace UI contract', () => {
     const source = read('./WorkspaceInspector.tsx');
 
     expect(source).toContain('workspace-inspector-rail');
+    expect(source).not.toContain('SkillFunctionLauncher');
+    expect(source).not.toContain('skillNavigation');
     expect(source).toContain('aria-label="展开右侧栏"');
     expect(source).not.toContain('aria-label="功能选项"');
   });
@@ -153,7 +155,7 @@ describe('Skill-first workspace UI contract', () => {
     const css = workspaceCss();
 
     expect(source).toContain('skill-guided-progress');
-    expect(source).toContain('deriveGuidedCreationProgress(props.session)');
+    expect(source).toContain('deriveGuidedCreationProgress(props.session, adaptive?.focusDimension)');
     expect(source).toContain('educationProgress.completedStepCount');
     expect(source).toContain('educationProgress.totalStepCount');
     expect(source).toContain(
@@ -178,6 +180,7 @@ describe('Skill-first workspace UI contract', () => {
     expect(page).toMatch(
       /setPendingGuidedMessage\(\s*createPendingGuidedMessage\(/s,
     );
+    expect(page).toContain("navigateWorkspaceView('create', null);");
     expect(page).toContain('pendingMessage={visiblePendingGuidedMessage}');
     expect(panel).toContain('shouldDisplayPendingGuidedMessage(');
     expect(panel).toContain('props.pendingMessage.content');
@@ -280,13 +283,15 @@ describe('Skill-first workspace UI contract', () => {
 
   it('keeps teaching material upload as a compact reference attachment', () => {
     const source = read('./GuidedSkillCreationPanel.tsx');
+    const conversation = read('./GuidedConversationFrame.tsx');
 
-    expect(source).not.toContain('skill-conversation-header');
-    expect(source).toContain('skill-material-icon-button');
-    expect(source).toContain('title="添加教学材料"');
+    expect(source).toContain('<GuidedConversationFrame');
+    expect(conversation).not.toContain('skill-conversation-header');
+    expect(conversation).toContain('skill-material-icon-button');
+    expect(conversation).toContain('title="添加教学材料"');
     expect(source).not.toContain('<strong>{props.createMode');
     expect(source).not.toContain('DOCX、Markdown、TXT，也可拖入');
-    expect(source).toContain('onDrop');
+    expect(conversation).toContain('onDrop');
   });
 
   it('renders document generation as a separate creation mode', () => {
@@ -378,7 +383,7 @@ describe('Skill-first workspace UI contract', () => {
       );
     }
     expect(detail).toContain("import('./SkillRunWorkspace')");
-    expect(detail).not.toContain("import('./SkillArenaWorkspace')");
+    expect(detail).toContain("import('./SkillArenaWorkspace')");
     expect(detail).toContain("import('./SkillOptimizeWorkspace')");
     expect(detail).toContain("import('./SkillVersionWorkspace')");
     expect(inspector).toContain("import('./SkillAnswerOptimizationPanel')");
@@ -401,14 +406,16 @@ describe('Skill-first workspace UI contract', () => {
 
   it('uses theme-aware clickable turn navigation instead of a native chat scrollbar', () => {
     const guided = read('./GuidedSkillCreationPanel.tsx');
+    const guidedConversation = read('./GuidedConversationFrame.tsx');
     const run = read('./SkillRunWorkspace.tsx');
     const arena = read('./SkillArenaWorkspace.tsx');
     const optimize = read('./SkillOptimizeWorkspace.tsx');
     const navigation = read('./ConversationTurnNavigation.tsx');
     const css = workspaceCss();
 
-    expect(guided).toContain('<ConversationTurnNavigation');
-    expect(guided).toContain('containerRef={messageListRef}');
+    expect(guided).toContain('<GuidedConversationFrame');
+    expect(guidedConversation).toContain('<ConversationTurnNavigation');
+    expect(guidedConversation).toContain('containerRef={messageListRef}');
     expect(guided).toContain('guided-turn-');
     expect(run).toContain('<ConversationTurnNavigation');
     expect(arena).toContain('<ConversationTurnNavigation');
@@ -489,9 +496,9 @@ describe('Skill-first workspace UI contract', () => {
     expect(panel).toContain('表现最佳');
     expect(panel).toContain("type ReviewTab = 'changes' | 'preview' | 'tests'");
     expect(panel).toContain('完整预览');
-    expect(panel).toContain('撤销这一项');
+    expect(panel).not.toContain('撤销这一项');
     expect(panel).toContain('detail.draft?.previewContent');
-    expect(panel).toContain('buildChangeRemovalFeedback');
+    expect(panel).not.toContain('buildChangeRemovalFeedback');
     expect(panel).toContain('准备生成新版本');
     expect(panel).not.toContain(
       "cause instanceof Error ? cause.message : '测试没有完成，请重试'",
@@ -585,7 +592,7 @@ describe('Skill-first workspace UI contract', () => {
     expect(page).toContain('key={multimodalCreationKey}');
   });
 
-  it('supports precise single and batch deletion from a paginated Skill repository', () => {
+  it('supports batch deletion from the paginated Skill repository and keeps focused single deletion in settings', () => {
     const repository = read('./SkillRepositoryWorkspace.tsx');
     const cards = read('./RepositoryCards.tsx');
     const dialog = read('./SkillDeleteConfirmDialog.tsx');
@@ -595,8 +602,10 @@ describe('Skill-first workspace UI contract', () => {
     expect(repository).toContain('批量管理');
     expect(repository).toContain('全选当前搜索结果');
     expect(repository).toContain('repositoryPageItems');
-    expect(cards).toContain('aria-label={`${skill.name}操作`}');
-    expect(cards).toContain('data-skill-delete-return={skill.skillId}');
+    expect(cards).toContain(
+      'aria-label={managing ? `选择${skill.name}` : `进入${skill.name}主页`}',
+    );
+    expect(repository).toContain('data-skill-delete-return-focus');
     expect(repository).toContain(
       'returnFocusSkillId={deleteReturnFocusSkillId}',
     );
@@ -660,8 +669,10 @@ describe('Skill-first workspace UI contract', () => {
     expect(page).toContain(
       "dispatchWorkspace({ type: 'navigate', view: 'repository' })",
     );
-    expect(page).toContain('await refreshRepository()');
-    expect(page).toContain('Skill 已删除，但仓库同步失败，请刷新页面');
+    expect(page).toContain(
+      'await Promise.all([refreshRepository(), refreshGuidedCreations()])',
+    );
+    expect(page).toContain('Skill 已删除，但历史列表同步失败，请刷新页面');
     expect(page).toContain('onDeleteSkills={deleteRepositorySkills}');
   });
 
@@ -672,7 +683,7 @@ describe('Skill-first workspace UI contract', () => {
       css.match(/\.skill-repository\s*\{([^}]*)\}/)?.[1] || '';
 
     expect(page).toContain(
-      "className={`skill-main-stage ${isRepositoryView ? 'is-repository' : ''}",
+      "className={`skill-main-stage ${isRepositoryView ? 'is-repository skill-primary-scroll-surface' : ''}",
     );
     expect(repositoryRule).not.toMatch(/(^|;)\s*height:\s*100%/);
     expect(repositoryRule).not.toContain('overflow-y: auto');
@@ -681,7 +692,7 @@ describe('Skill-first workspace UI contract', () => {
     );
     expect(css).toContain('.skill-repository-tabs');
     expect(css).toContain('.skill-repository-bulkbar');
-    expect(css).toContain('.skill-repository-card-menu');
+    expect(css).toContain('.skill-repository-card-main');
     expect(css).toContain('.skill-repository-pagination');
     expect(css).toContain('.skill-delete-dialog-backdrop');
     expect(css).toContain('.skill-delete-dialog');

@@ -14,7 +14,6 @@ import {
 import { getSessionName } from './SkillWorkspaceSidebar';
 import { RepositoryDraftCard, RepositorySkillCard } from './RepositoryCards';
 import { SkillDeleteConfirmDialog } from './SkillDeleteConfirmDialog';
-import { SkillRenameDialog } from './SkillRenameDialog';
 import { InspectorPortal } from './InspectorPortal';
 import { RepositoryInspectorContent } from './RepositoryInspectorContent';
 import { useWorkspaceInspector } from './WorkspaceInspectorProvider';
@@ -51,11 +50,8 @@ type Props = {
   search: string;
   onSearch: (value: string) => void;
   onSelectSkill: (skill: RepositorySkill) => void;
-  onVersionManagement: (skill: RepositorySkill) => void;
-  onExportSkill: (skill: RepositorySkill) => void;
   onSelectDraft: (session: GuidedCreationSession) => void;
   onDeleteSkills: (skills: RepositorySkill[]) => Promise<void>;
-  onRenameSkill: (skill: RepositorySkill, displayName: string) => Promise<void>;
   onNew: () => void;
 };
 
@@ -65,37 +61,23 @@ export function SkillRepositoryWorkspace({
   search,
   onSearch,
   onSelectSkill,
-  onVersionManagement,
-  onExportSkill,
   onSelectDraft,
   onDeleteSkills,
-  onRenameSkill,
   onNew,
 }: Props) {
-  const {
-    state: inspectorState,
-    openInspector,
-    closeInspector,
-  } = useWorkspaceInspector();
+  const { openInspector, closeInspector } = useWorkspaceInspector();
   const [activeTab, setActiveTab] = useState<RepositoryTab>('created');
   const [page, setPage] = useState(1);
   const [managing, setManaging] = useState(false);
   const [selectedSkillIds, setSelectedSkillIds] = useState<Set<string>>(
     new Set(),
   );
-  const [menuSkillId, setMenuSkillId] = useState<string | null>(null);
   const [pendingDeletion, setPendingDeletion] = useState<RepositorySkill[]>([]);
-  const [pendingRename, setPendingRename] = useState<RepositorySkill | null>(
-    null,
-  );
   const [deleteReturnFocusSkillId, setDeleteReturnFocusSkillId] = useState<
     string | null
   >(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
-  const [previewSkill, setPreviewSkill] = useState<RepositorySkill | null>(
-    null,
-  );
 
   const created = useMemo(
     () => filterRepositorySkills(skills, search),
@@ -128,40 +110,14 @@ export function SkillRepositoryWorkspace({
     setSelectedSkillIds((current) => intersectSkillSelection(current, created));
   }, [created]);
 
-  useEffect(() => {
-    if (inspectorState.descriptor?.owner !== 'repository') return;
-    const itemId = inspectorState.descriptor.itemId;
-    if (!itemId) return;
-    const selected = skills.find((skill) => skill.skillId === itemId);
-    if (selected) {
-      setPreviewSkill((current) =>
-        current?.skillId === itemId ? current : selected,
-      );
-    }
-  }, [inspectorState.descriptor, skills]);
-
   const stopManaging = () => {
     setManaging(false);
     setSelectedSkillIds(new Set());
-    setMenuSkillId(null);
-    setPreviewSkill(null);
     closeInspector({ force: true });
-  };
-
-  const previewRepositorySkill = (skill: RepositorySkill) => {
-    setPreviewSkill(skill);
-    openInspector({
-      owner: 'repository',
-      view: 'repository-selection',
-      title: skill.name,
-      description: '快速预览',
-      itemId: skill.skillId,
-    });
   };
 
   const startManaging = () => {
     setManaging(true);
-    setPreviewSkill(null);
     openInspector({
       owner: 'repository',
       view: 'repository-selection',
@@ -329,33 +285,8 @@ export function SkillRepositoryWorkspace({
                   skill={skill}
                   managing={managing}
                   selected={selectedSkillIds.has(skill.skillId)}
-                  menuOpen={menuSkillId === skill.skillId}
-                  onPreview={() => previewRepositorySkill(skill)}
                   onOpen={() => onSelectSkill(skill)}
-                  onVersionManagement={() => {
-                    setMenuSkillId(null);
-                    onVersionManagement(skill);
-                  }}
-                  onExport={() => {
-                    setMenuSkillId(null);
-                    onExportSkill(skill);
-                  }}
                   onToggleSelection={() => toggleSelection(skill.skillId)}
-                  onToggleMenu={() =>
-                    setMenuSkillId((current) =>
-                      current === skill.skillId ? null : skill.skillId,
-                    )
-                  }
-                  onRequestRename={() => {
-                    setMenuSkillId(null);
-                    setPendingRename(skill);
-                  }}
-                  onRequestDelete={() => {
-                    setDeleteReturnFocusSkillId(skill.skillId);
-                    setMenuSkillId(null);
-                    setDeleteError('');
-                    setPendingDeletion([skill]);
-                  }}
                 />
               ))}
             </div>
@@ -427,16 +358,9 @@ export function SkillRepositoryWorkspace({
           onConfirm={() => void confirmDeletion()}
         />
       ) : null}
-      {pendingRename ? (
-        <SkillRenameDialog
-          skill={pendingRename}
-          onCancel={() => setPendingRename(null)}
-          onRename={onRenameSkill}
-        />
-      ) : null}
       <InspectorPortal owner="repository">
         <RepositoryInspectorContent
-          previewSkill={previewSkill}
+          previewSkill={null}
           selectedSkills={selectedSkills}
           filteredCount={created.length}
           managing={managing}

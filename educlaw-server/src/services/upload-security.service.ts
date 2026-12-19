@@ -5,6 +5,7 @@ import https from 'node:https';
 import * as ipaddr from 'ipaddr.js';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { normalizeMediaContentType } from './media-quality-check-contract.js';
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const HOSTNAME_PATTERN =
@@ -307,7 +308,9 @@ function validateUploadIntent(
   const normalizedFileName = normalizeFileName(input.fileName);
   const extension = extractExtension(normalizedFileName);
   const rule = ruleForExtension(extension);
-  const declaredMimeType = normalizeMimeType(input.declaredMimeType);
+  const declaredMimeType = normalizeMediaContentType(
+    normalizeMimeType(input.declaredMimeType),
+  );
 
   if (!Number.isSafeInteger(input.sizeBytes) || input.sizeBytes <= 0) {
     throw new UploadSecurityError(
@@ -323,7 +326,11 @@ function validateUploadIntent(
       413,
     );
   }
-  if (!rule.mimeTypes.includes(declaredMimeType as never)) {
+  if (
+    !rule.mimeTypes.some(
+      (mimeType) => normalizeMediaContentType(mimeType) === declaredMimeType,
+    )
+  ) {
     throw new UploadSecurityError(
       'UNSUPPORTED_MEDIA_TYPE',
       'Uploaded content is not an allowed media type.',

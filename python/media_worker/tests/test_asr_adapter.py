@@ -201,6 +201,32 @@ def test_segment_level_asr_rejects_bad_timestamps_and_ms_contract(
         adapter.transcribe_audio(audio_path, duration_ms=1000)
 
 
+def test_segment_level_asr_clamps_end_overrun_from_decoder_duration_skew(
+    tmp_path: Path,
+) -> None:
+    backend = RecordingBackend(
+        result=(
+            iter(
+                [
+                    FakeSegment(0.0, 0.7, "第一段", -0.1, 0.1, 1.0),
+                    FakeSegment(0.7, 1.2, "末段越界", -0.1, 0.1, 1.0),
+                ]
+            ),
+            FakeInfo(language="zh", language_probability=0.9),
+        )
+    )
+    audio_path = tmp_path / "input.wav"
+    audio_path.write_bytes(b"fake-audio")
+    adapter = make_adapter(tmp_path, backend)
+
+    result = adapter.transcribe_audio(audio_path, duration_ms=1000)
+
+    assert result.segments[1]["startMs"] == 700
+    assert result.segments[1]["endMs"] == 1000
+    assert result.segments[1]["text"] == "末段越界"
+    assert result.text == "第一段\n末段越界"
+
+
 def test_segment_level_asr_raw_segment_limit_blocks_empty_text_iterator_escape(tmp_path: Path) -> None:
     backend = RecordingBackend(
         result=(

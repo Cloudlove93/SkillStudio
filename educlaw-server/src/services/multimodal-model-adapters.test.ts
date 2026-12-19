@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { providerModel } from './personal-key.js';
 import {
   createMultimodalSessionService,
   MultimodalSessionServiceError,
@@ -333,12 +334,12 @@ describe('multimodal model adapters', () => {
           expect.objectContaining({ evidenceIds: ['ev-transcript'] }),
         ],
       },
-      model: 'adler-model',
+      model: providerModel,
       promptVersion: MULTIMODAL_PROMPT_VERSIONS.adler,
       generatorVersion: MULTIMODAL_GENERATOR_VERSION,
     });
     expect(candidate).toMatchObject({
-      model: 'candidate-model',
+      model: providerModel,
       promptVersion: MULTIMODAL_PROMPT_VERSIONS.candidates.frameworks,
     });
     expect(validation).toMatchObject({
@@ -351,7 +352,7 @@ describe('multimodal model adapters', () => {
       skills: [
         expect.objectContaining({
           candidateId: 'framework-c1',
-          model: 'ria-model',
+          model: providerModel,
           promptVersion: MULTIMODAL_PROMPT_VERSIONS.ria,
           generatorVersion: MULTIMODAL_GENERATOR_VERSION,
         }),
@@ -367,6 +368,7 @@ describe('multimodal model adapters', () => {
       expect(call[1]).toBe(0);
       expect(call[2]).toBe(true);
       expect(call[0]).toMatchObject({
+        model: providerModel,
         temperature: 0,
         maxTokens: MULTIMODAL_MODEL_MAX_TOKENS_DEFAULT,
         hidePromptContentInLogs: true,
@@ -523,6 +525,75 @@ describe('multimodal model adapters', () => {
         'CORRECTION REQUIRED:',
       ),
     ).toBe(true);
+  });
+
+  it('prunes evidence citations outside the owning candidate instead of failing the build', async () => {
+    const candidate = {
+      candidateId: 'framework-c1',
+      passKey: 'frameworks' as const,
+      title: '结构化框架',
+      summary: '总结讲解框架',
+      reusableRule: '先定义再例证',
+      evidenceIds: ['ev-transcript'],
+      claimType: 'sourceFact' as const,
+      visualAssertion: false,
+    };
+    const leakedSkill = {
+      candidateId: 'framework-c1',
+      id: 'skill-1',
+      dirName: 'skill-1',
+      name: '技能一',
+      description: 'desc',
+      skillMd: '# skill',
+      sourceEvidenceIds: ['ev-transcript', 'ev-frame'],
+      mechanism: 'mechanism',
+      sourceFacts: [
+        { evidenceId: 'ev-frame', quote: 'frame quote' },
+        {
+          evidenceId: 'ev-transcript',
+          quote: '原案例：先画图再做18道，先列式再做27道',
+        },
+      ],
+      futureApplicability: 'future',
+      execution: {
+        input: 'input',
+        steps: ['step'],
+        output: 'output',
+        completionCriteria: 'done',
+        stopCriteria: 'stop',
+      },
+      boundaries: {
+        counterexamples: ['counter'],
+        failureModes: ['failure'],
+        limits: ['limit'],
+        confusions: ['confusion'],
+      },
+      evidenceIds: ['ev-transcript', 'ev-frame'],
+      relations: [],
+    };
+    const generateJson = vi
+      .fn()
+      .mockResolvedValueOnce({ skills: [leakedSkill] });
+    const riaAdapter = createProductionMultimodalModelAdapters({
+      generateJson,
+      models: { ria: 'ria-model' },
+    }).riaAdapter;
+
+    const result = await riaAdapter.buildSkills({
+      candidates: [candidate],
+      evidenceTimeline: makeEvidenceTimeline(),
+      skillDirectory: makeSkillDirectory(
+        candidate.candidateId,
+        candidate.title,
+        candidate.summary,
+      ),
+    });
+
+    expect(generateJson).toHaveBeenCalledTimes(1);
+    expect(result.skills[0]?.evidenceIds).toEqual(['ev-transcript']);
+    expect(result.skills[0]?.sourceEvidenceIds).toEqual(['ev-transcript']);
+    expect(result.skills[0]?.sourceFacts).toHaveLength(1);
+    expect(result.skills[0]?.sourceFacts[0]?.evidenceId).toBe('ev-transcript');
   });
 
   it('accepts a relation to a Skill in another RIA batch through the Pack directory', async () => {

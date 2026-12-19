@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import tempfile
 import json
 import wave
@@ -34,6 +35,7 @@ from .visual_signal_detector import VisualSignalDetector, VisualSignalDetectorCo
 PROCESSOR_VERSION = "0.1.0"
 DISTILLATION_JOB_TYPES = {"media_prepare", "transcribe", "frame_materialize"}
 RefreshRuntimeGrants = Callable[[], dict[str, object]]
+_LOGGER = logging.getLogger("educlaw.media_worker")
 
 
 def _error(code: str, message: str, *, retryable: bool = False) -> DistillationExecutionError:
@@ -197,6 +199,13 @@ class DistillationExecutor:
         except DistillationExecutionError:
             raise
         except MediaAdapterError as error:
+            _LOGGER.error(
+                "media adapter rejected job_type=%s code=%s error=%s",
+                job_type,
+                error.code,
+                error,
+                exc_info=True,
+            )
             raise _error(error.code, "Media processing failed", retryable=error.retryable)
         except httpx.HTTPError:
             raise _error("OBJECT_STORAGE_UNAVAILABLE", "Object storage request failed", retryable=True)

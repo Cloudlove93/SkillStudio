@@ -38,6 +38,19 @@ export function isGuidedRunVisible(
   return isCurrentRun && selectedSessionId === runSessionId;
 }
 
+export function isInitialGuidedCreationRunVisible(
+  selectedSessionId: string | null,
+  runSessionId: string | null,
+  activeRunId: string | null,
+  runId: string,
+): boolean {
+  return (
+    selectedSessionId === null &&
+    runSessionId === null &&
+    activeRunId === runId
+  );
+}
+
 export function isGuidedFinalizationStale(
   updatedAt: string,
   now = Date.now(),

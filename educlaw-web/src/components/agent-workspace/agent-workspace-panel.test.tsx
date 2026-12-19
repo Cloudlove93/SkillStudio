@@ -259,6 +259,16 @@ function button(text: string) {
 async function click(text: string) {
   await act(async () => button(text).click());
 }
+function buttonContaining(text: string) {
+  const found = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (b) => b.textContent?.includes(text),
+  );
+  expect(found, text).toBeDefined();
+  return found!;
+}
+async function clickContaining(text: string) {
+  await act(async () => buttonContaining(text).click());
+}
 function field(label: string) {
   const found = [...container.querySelectorAll('label')]
     .find((l) => l.firstChild?.textContent === label)
@@ -357,7 +367,7 @@ it('creates an explicit test conversation using its historical anchor and all bo
   );
   expect(container.textContent).toContain('old-model');
   expect(container.textContent).toContain('# Review');
-  expect(container.textContent).toContain('固定版本 ID：201');
+  expect(container.textContent).toContain('当前对话已锁定版本 v1');
   await click('查看 Skill 资产：旧评价 ↗');
   expect(onOpenSkill).toHaveBeenCalledWith({
     packageId: '8',
@@ -437,7 +447,7 @@ it('attaches generated skill to an existing Agent, then reselects it in a new dr
   );
   window.history.replaceState({}, '', '/agents?skillId=12');
   await render();
-  await click('课程助手备课1 个启用的 Skill');
+  await clickContaining('课程助手1 Skill');
   await click('放弃并继续');
   await click('添加待绑定 Skill');
   await click('保存配置');
@@ -586,7 +596,7 @@ it('ignores late provisioning after the user selects another Agent', async () =>
   api.provision.mockReturnValue(provision.promise);
   window.history.replaceState({}, '', '/agents?skillId=12');
   await render();
-  await click('课程助手备课1 个启用的 Skill');
+  await clickContaining('课程助手1 Skill');
   await click('放弃并继续');
   await act(async () =>
     provision.resolve(agent({ id: '2', name: '迟到的助手' })),
