@@ -114,6 +114,37 @@
 
 已知偏差：`intermediate-3`（“帮我做一个能批改作文的 Skill”）偏 beginner；一例两轮级别不一致。下一步：扩到 50+ 用例、记录切换指标。引导保持隐式，不加入口或级别展示；老师用自然语言（“简单点/直接上术语”）即可调整。
 
+## 2026-12-19 合并 main 前端更新
+
+按产品要求把 `main` 的最新前端整理进本分支：合并提交 `475e751`（父提交 `3201836` + `afb80cd`），已推送并更新 PR #10。
+
+合并内容：
+
+- **对话输入区（PR #11）**：run/test 输入区采用 main 版本，含「AI 生成内容请结合教学实际核实 · 请勿输入学生个人信息」、清空对话、深度思考开关、紧凑 helper 行与输入安全守卫；对应 CSS 随 main。
+- **Agent 工作区与工作流库**：侧栏新增「我的 Agent」「工作流库」，`/agents` 与 `/workflow` 路由可用；Agent 工作区可绑定本仓库 Skill 并发起运行/测试对话；Skill 详情运行页新增「进入 Agent 工作区」。
+- **旧 Arena 会话**：选中单侧旧会话时显示 LegacyArenaHistory，不再误报版本绑定失败。
+- **保留本线**：四态对话共创（对话/材料/改编/规格）、引导分级、候选采纳、预览保存后进入固定版本调试页（Skill-first）；确认视图文案随 main 改为「确认这位 Agent 的工作方式」。
+- **未采用 main 的行为**：main 把无对话的 run/arena 视图改为只读预览、只允许从 Agent 工作区发起对话；本线保留教师从调试页选版本直接新建对话运行。main 的 `resultSession` 结果页恢复与旧会话优先恢复两条导航测试随之移除。
+
+合并中修复的 main 既有问题：Agent 工作区「恢复默认」调用不存在的 `draftFrom`/`emptyDraft`；PR #11 视觉契约仍断言 44px（实际 36px）；Compose 默认 origin 与测试不一致；手工编辑测试未预期 route 新传的 `requestId`；Agent 面板 3 处过期文案；工作流测试 `any` 与 lint。`hashSkill` 取双方语义：包含 bundle 内容、忽略来源字段。
+
+验证（合并工作树）：
+
+| 项 | 结果 |
+| --- | --- |
+| `pnpm --filter educlaw-web test` | 75 个文件、485 项通过 |
+| `pnpm --filter educlaw-server test` | 122 个文件、1487 项通过（66 skipped） |
+| `pnpm check:types` | 新增诊断 0 |
+| `pnpm lint` | 0 error（1 warning：WorkflowLibrary hook 依赖） |
+| `pnpm build` | 通过 |
+
+8082 预览用合并后源码镜像重建并实测（`merge-*.txt/png`）：
+
+- 侧栏显示「新建 Skill / 我的 Agent / 技能库 / 工作流库」，添加素材菜单仍无「课堂音视频」；
+- 调试 Skill 运行页出现「返回调试会话」「进入 Agent 工作区」「本对话固定使用 v1」，输入区含深度思考、清空对话、Enter 发送提示与免责声明；
+- `/agents` 正常打开，已绑定 Skill 并可新建运行/测试对话；
+- 四态创建与新手引导仍正常（「用日常的话说说课堂情况就行…」，回答带具体例子，不产生候选）。
+
 ## 同步核对
 
 - 交接稿两组定向测试复跑通过：后端 22 项、前端 31 项，合计 53 项，与交接稿一致。
