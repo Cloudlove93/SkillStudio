@@ -185,7 +185,7 @@
 - **优化保存空改动生成幽灵版本**：模型声称改了但文件只多一个换行时，仍创建 package v4 而 Skill 版本按去空白哈希不变 → 提示「已保存为 Skill v4」但版本页只有 v1–v3。修：`interactive-optimization-service` 保存前比较前后快照的实质差异（trim 后 skillMd/agentMd/rubricMd/bundle），无变化直接报「没有产生实际差异」；新增单测。随后用真实改动复测：生成 v4，版本页 4 行一致。
 - **预览环境踩坑（记录）**：重建 server 必须走 `start.ps1` 或先导出模型/密钥环境变量；直接 `docker compose up -d --force-recreate educlaw-server` 会把 env 清空，症状是 `RUN_FAILED`、「请先在个人设置配置 DeepSeek API Key」、个人 Key 保存 500。已在 HANDOFF 风险节记录。
 - 其余实测通过：单 Skill 新建对话并回复（自动带 conversation、侧栏最近调试与技能菜单出现）；侧栏技能菜单 → 版本对比 A/B 各自回答；Agent 新建运行对话并回复、刷新保持；工作流新建→校验→整体试跑→回库→重开；版本预览→编辑→保存为新版本→内容对比→回退→仓库卡片；四态创建闭环；两种底稿改编；优化保存；管理设置、导出、删除确认、404、`/legacy` 重定向、暗色（Agent/工作流/Skill 聚焦页）、移动端 390×844 五个页面无横向溢出。
-- 预览数据清理：保留 1:1 与 3:5，删除测试产生的 `验收测试工作流`、两个改编副本与幽灵 v4；现为 2 个 Skill / 2 个 Agent。
+- 预览数据整理：保留 1:1（v1，1 条原始运行会话）与 3:5（v1–v4，v4 当前，1 条运行会话）、2 个 Agent、1 条未完成草稿；工作流库空态；删除测试产生的 `验收测试工作流`、两个改编副本、幽灵 v4、其余草稿与测试会话。清理后逐页复核（`browser/look/`，20 项全过）：草稿一键续写（`view=create&draft=25`）、调试/运行、版本与对比、创作记录、Agent、工作流空态、404、移动端 390×844 均正常，0 控制台错误、0 失败请求、0 横向溢出。
 
 **最终门禁**：`pnpm check`（带 DB 开关）通过 —— type 新增 0、lint 0 error（1 warning：WorkflowLibrary hook 依赖）、scripts 5、server 1549、web 487、契约 116、build 通过；0 控制台错误、0 失败请求。
 

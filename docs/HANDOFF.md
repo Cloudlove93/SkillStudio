@@ -139,7 +139,7 @@ pnpm --filter educlaw-web exec vitest run src/components/skill-workspace/guided-
   - **其余门禁**：`generation-chain.postgres.test.ts` 启用即红（mock 缺 `checkDbConnection`、`getPackage` 不返回 model 却断言 `saved.model`）已修；DB 集成测试默认被跳过，需同时设 `TEST_ADAPTIVE_DATABASE_URL`/`DATABASE_URL`，另有 `GENERATION_CHAIN_POSTGRES_TESTS=1`、`HARDENING_POSTGRES_TESTS=1` 两组开关。
   - 全量结果（带上述 DB 开关）：type 新增 0、lint 0 error（1 warning）、scripts 5、server 126 files / 1549 passed / 5 skipped（Gemini 外部依赖）、web 487、契约 116、build 通过。预览实测链路：单 Skill 新会话、A/B 版本对比、Agent 新会话与回复、工作流新建/校验/试跑/重开、版本编辑/对比/回退、四态创建、两种底稿改编、优化保存 v4、创作记录、404、暗色、移动端。
   - **预览环境注意（重要）**：重建 server 必须走 `start.ps1`（或先导出 `LLM_BASE_URL/LLM_API_KEY/LLM_MODEL/LLM_BASELINE_MODEL/MEDIA_UPLOAD_TOKEN_SECRET/INTERNAL_WORKER_TOKENS` 再 compose up）。直接 `docker compose up -d --force-recreate educlaw-server` 会把 env 清空，实测症状：`RUN_FAILED`、"请先在个人设置配置 DeepSeek API Key"、个人 Key 保存 500。
-  - 预览数据已清理：保留 1:1（原始）与 3:5（本轮创建，v1–v4 一致）；删除测试产生的 `验收测试工作流`、两个改编副本与幽灵 v4。
+  - 预览数据已整理：保留 1:1（v1，1 条原始运行会话）与 3:5（v1–v4，v4 当前，1 条运行会话）、2 个 Agent、1 条未完成草稿（可一键续写）；工作流库为空态；删除测试产生的 `验收测试工作流`、两个改编副本、幽灵 v4、其余草稿与测试会话/优化记录。清理后逐页复核（`browser/look/`，20 项全过）：草稿续写、调试/运行、版本与对比、创作记录、Agent、工作流空态、404、移动端均正常。
 - 未纳入本次合并的 main 行为（本线未采用）：main 将「无对话的 run/arena 视图」改为只读预览并只允许从 Agent 工作区发起对话；本线保留教师从调试页直接选版本新建对话运行，并在合并后恢复了单 Skill 会话创建（main 的 `AGENT_REQUIRED` 拦截只保留给退役的旧 REST/compat 入口与 `optimizationOnly` 会话）。main 的「结果页恢复（resultSession）」与旧会话优先恢复的两条导航测试随之移除；Agent 结果页组件 GeneratedAgentResult 保留但本线保存后仍直接进入固定版本调试页。
 - 2026-12-12 验收：`pnpm check:types` 新增诊断 0；`pnpm lint` 通过；`pnpm test`（脚本/服务端/前端/media worker）通过；`pnpm build` 通过；数据库门禁 51 项通过；引导分级评测 24 例 exact 96%、adjacent 100%、stability 92%。
 - 2026-12-11 产品决定：取消行为态，保留对话萃取、材料提炼、改编迁移、专家编写四个能力；候选采纳只保留材料/底稿来源。已改 `SkillCreationHome` 方法列表、创建 Harness 候选提示词，并更新对应测试。
