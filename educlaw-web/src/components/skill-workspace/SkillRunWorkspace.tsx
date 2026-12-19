@@ -593,7 +593,7 @@ export function SkillRunWorkspace({
           </div>
         </div>
         <p className="skill-composer-disclaimer">
-          AI 生成内容仅供参考，请结合教学专业判断核实；输入仅用于当前教学辅助，手机号/身份证号将自动脱敏保护。
+          AI 生成内容请结合教学实际核实 · 请勿输入学生个人信息
         </p>
       </div>
       {clearConfirmOpen ? (
