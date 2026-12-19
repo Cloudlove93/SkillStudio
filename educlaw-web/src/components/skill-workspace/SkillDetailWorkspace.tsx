@@ -26,6 +26,11 @@ const LegacyArenaHistory = lazy(() =>
     default: module.LegacyArenaHistory,
   })),
 );
+const SkillArenaWorkspace = lazy(() =>
+  import('./SkillArenaWorkspace').then((module) => ({
+    default: module.SkillArenaWorkspace,
+  })),
+);
 const SkillOptimizeWorkspace = lazy(() =>
   import('./SkillOptimizeWorkspace').then((module) => ({
     default: module.SkillOptimizeWorkspace,
@@ -390,7 +395,7 @@ export function SkillDetailWorkspace(props: Props) {
               ) : null}
             </SkillHomeShell>
           ) : null}
-          {props.view === 'run' || props.view === 'arena' ? (
+          {props.view === 'run' ? (
             <div className="skill-debug-run-page">
               <header className="skill-debug-run-toolbar">
                 <button
@@ -483,6 +488,25 @@ export function SkillDetailWorkspace(props: Props) {
                 )}
               </div>
             </div>
+          ) : null}
+          {props.view === 'arena' && legacyComparison && props.selectedConversationId ? (
+            <LegacyArenaHistory
+              token={props.token}
+              packageId={props.skill.packageId}
+              threadId={props.selectedConversationId}
+            />
+          ) : props.view === 'arena' ? (
+            <SkillArenaWorkspace
+              token={props.token}
+              packageId={props.skill.packageId}
+              versions={props.versions}
+              currentVersionId={props.currentVersionId}
+              currentPackageVersionId={props.currentPackageVersionId}
+              onOptimizeAnswer={props.onOptimizeAnswer}
+              onCompleted={() => undefined}
+              rerunRequest={props.answerRerunRequest}
+              onRerunHandled={props.onRerunHandled}
+            />
           ) : null}
           {props.view === 'optimize' && (
             <SkillOptimizeWorkspace

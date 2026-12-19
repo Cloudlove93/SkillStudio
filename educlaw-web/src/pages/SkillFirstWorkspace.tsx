@@ -2451,6 +2451,7 @@ function SkillFirstWorkspaceContent() {
           if (section === 'agents') {
             closeInspector({ force: true });
             setWorkflowOpen(false);
+            if (location.pathname !== '/agents') navigate('/agents');
             setAgentsOpen(true);
             return;
           }
@@ -2473,6 +2474,7 @@ function SkillFirstWorkspaceContent() {
           setMobileNavOpen(false);
           closeInspector({ force: true });
           setWorkflowOpen(false);
+          if (location.pathname !== '/agents') navigate('/agents');
           setAgentsOpen(true);
         }}
         onSelectDraft={(item) => void openSession(item)}
