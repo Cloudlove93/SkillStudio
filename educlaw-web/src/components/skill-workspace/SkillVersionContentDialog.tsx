@@ -45,6 +45,9 @@ function SkillVersionContentSession({
   const [selectedPath, setSelectedPath] = useState('SKILL.md');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [leaveConfirm, setLeaveConfirm] = useState<'close' | 'cancel' | null>(
+    null,
+  );
   const saveLock = useRef(false);
   const requestKey = useRef<string | null>(null);
   const dirty = editing && draft !== original;
@@ -60,13 +63,13 @@ function SkillVersionContentSession({
   const isSkillMd = selectedFile.path === 'SKILL.md';
   const selectedContent = isSkillMd ? draft : (selectedFile.content ?? '');
   const showSplit = editing || !isSkillMd;
-  const canLeave = useCallback(
-    () => !dirty || window.confirm('尚未保存的修改会丢失，确定离开吗？'),
-    [dirty],
-  );
   const requestClose = useCallback(() => {
-    if (canLeave()) onClose();
-  }, [canLeave, onClose]);
+    if (dirty) {
+      setLeaveConfirm('close');
+      return;
+    }
+    onClose();
+  }, [dirty, onClose]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -86,7 +89,22 @@ function SkillVersionContentSession({
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [requestClose, saving]);
   const cancelEditing = () => {
-    if (!canLeave()) return;
+    if (dirty) {
+      setLeaveConfirm('cancel');
+      return;
+    }
+    setDraft(original);
+    setError('');
+    setEditing(false);
+    requestKey.current = null;
+  };
+  const confirmLeave = () => {
+    const action = leaveConfirm;
+    setLeaveConfirm(null);
+    if (action === 'close') {
+      onClose();
+      return;
+    }
     setDraft(original);
     setError('');
     setEditing(false);
@@ -95,7 +113,7 @@ function SkillVersionContentSession({
   const save = async () => {
     if (saveLock.current || saving || !isSkillMd) return;
     if (!currentPackageVersionId) {
-      setError('无法确认当前 Package 版本，请刷新版本列表后重试。');
+      setError('无法确认当前技能包版本，请刷新版本列表后重试。');
       return;
     }
     if (!draft.trim()) {
@@ -272,6 +290,35 @@ function SkillVersionContentSession({
           </main>
         </div>
       </section>
+      {leaveConfirm ? (
+        <div
+          className="skill-dialog-backdrop"
+          onClick={() => setLeaveConfirm(null)}
+        >
+          <div
+            className="skill-dialog-card"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="leave-skill-edit-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="leave-skill-edit-title">放弃未保存的修改？</h3>
+            <p>尚未保存的修改将会丢失，确定离开当前编辑吗？</p>
+            <div className="skill-dialog-actions">
+              <button type="button" onClick={() => setLeaveConfirm(null)}>
+                继续编辑
+              </button>
+              <button
+                type="button"
+                className="is-destructive"
+                onClick={confirmLeave}
+              >
+                放弃并离开
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>,
     document.body,
   );

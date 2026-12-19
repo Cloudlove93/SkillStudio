@@ -11,7 +11,6 @@ import {
   writeSseEvent,
 } from '../utils/sse.js';
 import {
-  createThread,
   generateReport,
   getThreadDetail,
   listThreads,
@@ -22,17 +21,24 @@ import {
 } from '../services/arena-service.js';
 import { listAnswerOptimizationSummariesForThread } from '../services/answer-skill-optimization-service.js';
 import { arenaRunService } from '../services/arena-run-service.js';
+import { inspectUserInput } from '../services/safety-guardrail.js';
 import { writeArenaRunSnapshot } from '../utils/arena-run-sse.js';
+import { requireAgentConversation } from '../utils/agent-conversation-policy.js';
 
 const router: import('express').Router = createTrackedRouter(Router());
 
 function runError(res: Response, error: unknown) {
-  const structured = error as { status?: number; code?: string };
+  const structured = error as {
+    status?: number;
+    code?: string;
+    suggestion?: string;
+  };
   res
     .status(structured?.status ?? 500)
     .json({
       code: structured?.code ?? 'RUN_ERROR',
       error: error instanceof Error ? error.message : 'Run request failed',
+      ...(structured?.suggestion ? { suggestion: structured.suggestion } : {}),
     });
 }
 function runThread(req: Request) {
@@ -44,9 +50,20 @@ function runThread(req: Request) {
 
 router.post('/arena/threads/:threadId/runs', requireAuth, async (req, res) => {
   try {
+    const rawContent = typeof req.body?.content === 'string' ? req.body.content : '';
+    const inspection = inspectUserInput(rawContent);
+    if (inspection.blocked) {
+      res.status(422).json({
+        code: 'CONTENT_BLOCKED',
+        error: inspection.blockReason ?? '输入内容触发安全拦截，无法继续处理。',
+        suggestion: inspection.blockSuggestion ?? '请调整表述后重试。',
+      });
+      return;
+    }
     res.json(
       await arenaRunService.start({
         ...req.body,
+        content: inspection.sanitizedContent,
         userId: (req as AuthedRequest).userId || '',
         threadId: runThread(req),
       }),
@@ -205,21 +222,7 @@ router.get(ARENA_ROUTES.THREADS, requireAuth, async (req, res) => {
   res.json(await listThreads((req as AuthedRequest).userId || "", packageId));
 });
 
-router.post(ARENA_ROUTES.CREATE_THREAD, requireAuth, async (req, res) => {
-  try {
-    res.json(
-      await createThread(
-        (req as AuthedRequest).userId || "",
-        String(req.body?.packageId || ""),
-        typeof req.body?.model === "string" ? req.body.model : undefined,
-      ),
-    );
-  } catch (error) {
-    res
-      .status(400)
-      .json({ error: error instanceof Error ? error.message : "创建 Arena 对话失败" });
-  }
-});
+router.post(ARENA_ROUTES.CREATE_THREAD, requireAuth, requireAgentConversation);
 
 router.get(ARENA_ROUTES.THREAD_DETAIL, requireAuth, async (req, res) => {
   try {

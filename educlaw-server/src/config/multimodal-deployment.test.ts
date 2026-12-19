@@ -30,7 +30,7 @@ describe('multimodal local deployment contract', () => {
     ).toHaveLength(3);
     expect(compose).toContain('ghcr.io/chrislusf/seaweedfs:4.51');
     expect(compose).toMatch(/-bucket=\$\{OBJECT_STORAGE_BUCKET:-educlaw-media\}/);
-    expect(compose).toContain('-s3.allowedOrigins=${APP_ORIGIN:-http://app.localhost}');
+    expect(compose).toContain('-s3.allowedOrigins=${APP_ORIGIN:-http://app.localhost:8080}');
     expect(compose).not.toContain('mc cors set');
     expect(compose).toContain('educlaw-media-quality-worker:');
     expect(compose).toContain('educlaw-media-distillation-worker:');

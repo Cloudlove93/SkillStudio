@@ -8,6 +8,7 @@ const historicalSchemaStatements = [
       user_id text not null,
       name text not null,
       description text not null default '',
+      model text not null default '',
       current_version_id bigint not null,
       created_at timestamptz not null,
       updated_at timestamptz not null
@@ -742,6 +743,15 @@ export const schemaStatements = historicalSchemaStatements.concat(
  * Statements are run independently so an already-migrated column does not block later migrations.
  */
 export const migrationStatements = [
+  `alter table agent_packages add column if not exists generation_request_key text`,
+  `alter table agent_packages add column if not exists generation_request_hash text`,
+  `create unique index if not exists uq_agent_packages_generation_request on agent_packages (user_id, generation_request_key) where generation_request_key is not null`,
+  `alter table agent_packages add column if not exists source_session_id bigint`,
+  `create unique index if not exists uq_agent_packages_source_session on agent_packages (user_id, source_session_id) where source_session_id is not null`,
+  `alter table agent_package_skills add column if not exists origin_package_id bigint`,
+  `alter table agent_package_skills add column if not exists origin_skill_id bigint`,
+  `create index if not exists ix_agent_package_skills_origin on agent_package_skills (origin_package_id, origin_skill_id) where origin_package_id is not null`,
+  `alter table agent_packages add column if not exists model text not null default ''`,
   // JSON text columns to JSONB.
   `alter table agent_package_skills add column if not exists display_name text`,
   `alter table agent_package_versions alter column snapshot_json type jsonb using snapshot_json::jsonb`,

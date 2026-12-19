@@ -89,10 +89,6 @@ export default function LoginPage() {
         setError(copy.passwordMismatch);
         return;
       }
-      if (!inviteCode.trim()) {
-        setError(copy.inviteCodeRequired);
-        return;
-      }
     }
 
     setLoading(true);
@@ -190,6 +186,9 @@ export default function LoginPage() {
                   </div>
                 </div>
               </div>
+              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                在一个工作台中完成教学 Skill 的创建、运行、评估与持续优化，将备课经验沉淀为可复用资产。
+              </p>
             </div>
 
             <div className="inline-flex w-full rounded-[12px] border border-border bg-muted p-1">
@@ -336,13 +335,13 @@ export default function LoginPage() {
                       htmlFor="auth-invite-code"
                       className="text-sm font-medium text-foreground"
                     >
-                      {copy.inviteCode}
+                      {copy.inviteCode}（选填）
                     </label>
                     <div className="input-glow rounded-[12px] border border-border bg-card p-1">
                       <Input
                         id="auth-invite-code"
                         name="inviteCode"
-                        placeholder={copy.inviteCode}
+                        placeholder={`${copy.inviteCode}（可选）`}
                         value={inviteCode}
                         onChange={(e) => setInviteCode(e.target.value)}
                         autoComplete="off"
@@ -372,6 +371,10 @@ export default function LoginPage() {
                     ? copy.register
                     : copy.login}
               </Button>
+
+              <p className="text-center text-xs leading-relaxed text-muted-foreground">
+                隐私与数据说明：你的对话与 Skill 仅保存在当前账号工作空间中，用于教学辅助与版本回溯；发送含手机号、身份证号或邮箱的内容时将自动脱敏处理。
+              </p>
             </form>
           </div>
         </section>

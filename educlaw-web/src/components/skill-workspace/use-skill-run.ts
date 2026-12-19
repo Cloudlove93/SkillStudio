@@ -9,6 +9,7 @@ import { liteApi } from '../../api/lite-api';
 import { createSkillRunState, skillRunReducer } from './skill-run-state';
 import { isArenaRunActive, reconcileSkillRun } from './skill-run-recovery';
 import { getConversationTitle } from './skill-conversation-list';
+import { formatFriendlyRunError } from './input-safety-check';
 
 type Options = {
   token: string;
@@ -464,11 +465,26 @@ export function useSkillRun(options: Options) {
         if (current(context)) void observe(context);
       } catch (error) {
         if (!current(context) && !context.pendingStop) return;
+        const formatted = formatFriendlyRunError(error);
+        if (formatted.blocked) {
+          if (!current(context)) return;
+          admissionRef.current = false;
+          context.optimistic = undefined;
+          dispatch({
+            type: 'blocked',
+            reason: formatted.message,
+            suggestion: formatted.suggestion,
+            restoreDraft: content,
+          });
+          captured.onRunStateChange?.(false, context.threadId, 'failed');
+          return;
+        }
         // Establish authoritative state after a failed/lost start before reopening admission.
         try {
+          if (!context.threadId) throw error;
           const recovery = await liteApi.recoverArenaRun(
             captured.token,
-            context.threadId!,
+            context.threadId,
           );
           if (!current(context) && !context.pendingStop) return;
           context.history = recovery.detail.messages;
@@ -486,17 +502,25 @@ export function useSkillRun(options: Options) {
           }
           if (!current(context)) return;
           admissionRef.current = false;
+          context.optimistic = undefined;
           dispatch({
             type: 'error',
-            message: error instanceof Error ? error.message : 'Skill 执行失败',
+            message: formatted.message,
+            restoreDraft: content,
+            retryContent: content,
           });
           captured.onRunStateChange?.(false, context.threadId, 'failed');
         } catch {
-          if (current(context))
+          if (current(context)) {
+            admissionRef.current = false;
+            context.optimistic = undefined;
             dispatch({
-              type: 'connection_error',
-              message: '无法确认运行状态，请刷新恢复后继续',
+              type: 'error',
+              message: formatted.message,
+              restoreDraft: content,
+              retryContent: content,
             });
+          }
         }
       }
     },
@@ -528,12 +552,28 @@ export function useSkillRun(options: Options) {
         });
     }
   }, [apply, current]);
+  const clearConversation = useCallback(() => {
+    const context = contextRef.current;
+    if (context && current(context)) {
+      context.threadId = null;
+      context.history = [];
+      context.run = null;
+      context.optimistic = undefined;
+      context.hydratedTerminal = undefined;
+      context.pendingStop = false;
+      context.reportedStatus = undefined;
+    }
+    admissionRef.current = false;
+    dispatch({ type: 'reset' });
+  }, [current]);
+
   return {
     state,
     dispatch,
     historyLoading,
     sendContent,
     stop,
+    clearConversation,
     canSend: () => !loadingRef.current && !admissionRef.current,
   };
 }

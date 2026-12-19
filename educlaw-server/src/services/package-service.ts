@@ -34,8 +34,9 @@ import {
   buildSkillSystemPrompt,
   buildSkillUserPrompt,
 } from '../prompts/package-generation.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { config } from '../config.js';
 import type { SkillCreatorMethod } from '../prompts/skill-creator.js';
-import { randomUUID } from 'node:crypto';
 import { query, withTransaction, type Queryable } from './db.js';
 import type { DbRowPackage, DbRowPackageVersion } from '../types.js';
 import { parseDbJson } from '../utils/json.js';
@@ -445,6 +446,22 @@ function scoreRubricCandidate(headingLine: string, extracted: string): number {
   return score;
 }
 
+function isRubricBlockBoundary(
+  line: string,
+  headingLevel: number | null,
+  rubricSignalCount: number,
+  rubricBodyLine: boolean,
+): boolean {
+  if (isLikelyRubricBoundaryLine(line)) return true;
+  if (/^(?:#{1,6}\s*)?分级描述(?:（.*?）|\(.*?\))?(?:[:：\s]|$)/i.test(line.trim())) return true;
+  if (rubricBodyLine) return false;
+  const currentHeadingLevel = getMarkdownHeadingLevel(line);
+  // Numbered section headings have no Markdown level; h4+ remains inside them.
+  if (currentHeadingLevel !== null && currentHeadingLevel <= (headingLevel ?? 3)) return true;
+  return headingLevel === null && rubricSignalCount > 0 &&
+    isLikelyNumberedSectionHeading(line) && !isLikelyRubricContinuationHeading(line);
+}
+
 function collectRubricBlock(lines: string[], startIndex: number): string {
   const headingLevel = getMarkdownHeadingLevel(lines[startIndex] ?? '');
   const sectionLines: string[] = [];
@@ -452,47 +469,8 @@ function collectRubricBlock(lines: string[], startIndex: number): string {
 
   for (let cursor = startIndex; cursor < lines.length; cursor += 1) {
     const currentLine = lines[cursor] ?? '';
-    const currentHeadingLevel = getMarkdownHeadingLevel(currentLine);
     const rubricBodyLine = isLikelyRubricBodyLine(currentLine);
-    const rubricExampleHeading =
-      /^(?:#{1,6}\s*)?分级描述(?:（.*?）|\(.*?\))?(?:[:：\s]|$)/i.test(
-        currentLine.trim(),
-      );
-
-    if (cursor > startIndex) {
-      if (isLikelyRubricBoundaryLine(currentLine) || rubricExampleHeading)
-        break;
-
-      if (
-        headingLevel !== null &&
-        currentHeadingLevel !== null &&
-        currentHeadingLevel <= headingLevel &&
-        !rubricBodyLine
-      ) {
-        break;
-      }
-
-      if (headingLevel === null) {
-        // 起始行不是 markdown 标题（如编号标题 "1. 评分标准"）。
-        // 遇到 markdown 子标题时，只有当它级别较浅（h1-h3）且不是 rubric body 时才 break；
-        // h4+ 视为 rubric 内部子章节（如 "#### 评分细则"），继续收集。
-        if (
-          currentHeadingLevel !== null &&
-          currentHeadingLevel <= 3 &&
-          !rubricBodyLine
-        ) {
-          break;
-        }
-        if (
-          rubricSignalCount > 0 &&
-          isLikelyNumberedSectionHeading(currentLine) &&
-          !rubricBodyLine &&
-          !isLikelyRubricContinuationHeading(currentLine)
-        ) {
-          break;
-        }
-      }
-    }
+    if (cursor > startIndex && isRubricBlockBoundary(currentLine, headingLevel, rubricSignalCount, rubricBodyLine)) break;
 
     if (rubricBodyLine) rubricSignalCount += 1;
     sectionLines.push(currentLine);
@@ -2303,14 +2281,44 @@ export async function createPackageWithSnapshotTx(
   userId: string,
   snapshot: AgentPackageSnapshot,
   source: PackageVersion['source'],
+  model = '',
 ): Promise<CreatedPackageSnapshotIds> {
   const now = new Date().toISOString();
   const fixedSnapshot = ensureSkillIds(snapshot);
+  if (source === 'imported') {
+    delete fixedSnapshot.sourceSessionId;
+    fixedSnapshot.skills = fixedSnapshot.skills.map(skill => {
+      const copy = { ...skill };
+      delete copy.originPackageId;
+      delete copy.originSkillId;
+      return copy;
+    });
+  }
+  if (fixedSnapshot.skills.length > 20)
+    throw new Error('每个 Agent 最多挂载 20 个 Skill，请减少后重试');
+  if (source === 'generated' && config.generationAgentEnabled !== false) {
+    fixedSnapshot.agentMd =
+      fixedSnapshot.agentMd.trim() ||
+      '你是一位教学助手。根据用户的教学目标，遵循已启用 Skill 的工作方法完成任务；信息不足时先询问，并明确说明依据与边界。';
+    model = model.trim() || config.llmModel;
+  }
   const pkgResult = await client.query<{ id: number }>(
-    'insert into agent_packages (user_id, name, description, current_version_id, created_at, updated_at) values ($1, $2, $3, 0, $4, $5) returning id',
-    [userId, fixedSnapshot.name, fixedSnapshot.description, now, now],
+    'insert into agent_packages (user_id, name, description, model, current_version_id, created_at, updated_at) values ($1, $2, $3, $4, 0, $5, $6) returning id',
+    [userId, fixedSnapshot.name, fixedSnapshot.description, model, now, now],
   );
   const packageId = pkgResult.rows[0].id;
+  if (source === 'generated' && fixedSnapshot.sourceSessionId) {
+    await client.query(
+      'update agent_packages set source_session_id = $1 where id = $2',
+      [fixedSnapshot.sourceSessionId, packageId],
+    );
+  }
+  fixedSnapshot.skills = fixedSnapshot.skills.map((skill) => ({
+    ...skill,
+    ...(source === 'generated' || skill.originPackageId
+      ? { originPackageId: skill.originPackageId || String(packageId) }
+      : {}),
+  }));
   const verResult = await client.query<{ id: number }>(
     'insert into agent_package_versions (package_id, version_number, source, snapshot_json, created_at) values ($1, $2, $3, $4, $5) returning id',
     [packageId, 1, source, JSON.stringify(fixedSnapshot), now],
@@ -2361,9 +2369,12 @@ export async function createPackageVersionWithSnapshotTx(
     source: PackageVersion['source'];
     note?: string;
     skillLineage?: { skillUid: string; basedOnSkillVersionId: string };
+    model?: string;
   },
 ): Promise<CreatedPackageSnapshotIds> {
   const now = new Date().toISOString();
+  if (input.snapshot.skills.length > 20)
+    throw new Error('每个 Agent 最多挂载 20 个 Skill，请减少后重试');
   const packageResult = await client.query<DbRowPackage>(
     'select * from agent_packages where id = $1 and user_id = $2 for update',
     [input.packageId, input.userId],
@@ -2397,7 +2408,7 @@ export async function createPackageVersionWithSnapshotTx(
   const fixedSnapshot = ensureSkillIds({
     ...input.snapshot,
     name: input.snapshot.name || pkg.name,
-    description: input.snapshot.description || pkg.description,
+    description: input.snapshot.description ?? pkg.description,
     versionLabel: `v${nextVersionNumber}`,
   });
   const currentSkillVersionResult = await client.query<{
@@ -2457,11 +2468,12 @@ export async function createPackageVersionWithSnapshotTx(
   });
   await client.query(
     `update agent_packages
-        set name = $1, description = $2, current_version_id = $3, updated_at = $4
-      where id = $5 and user_id = $6`,
+        set name = $1, description = $2, model = $3, current_version_id = $4, updated_at = $5
+      where id = $6 and user_id = $7`,
     [
       fixedSnapshot.name,
       fixedSnapshot.description,
+      input.model ?? pkg.model ?? '',
       packageVersionId,
       now,
       input.packageId,
@@ -2482,9 +2494,10 @@ async function createPackageWithSnapshot(
   userId: string,
   snapshot: AgentPackageSnapshot,
   source: PackageVersion['source'],
+  model = '',
 ) {
   const { packageId } = await withTransaction((client) =>
-    createPackageWithSnapshotTx(client, userId, snapshot, source),
+    createPackageWithSnapshotTx(client, userId, snapshot, source, model),
   );
 
   return getPackage(userId, packageId);
@@ -2736,7 +2749,40 @@ export async function generatePackage(
   onPreview?: (preview: PackageGeneratePreview) => void,
   onPreviewDelta?: (delta: PackageGeneratePreviewDelta) => void,
   maxSkills?: number,
+  requestId?: string,
 ) {
+  if (
+    requestId !== undefined &&
+    (typeof requestId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/.test(requestId))
+  )
+    throw new Error('生成请求标识无效，请重新发起生成');
+  const requestHash = createHash('sha256')
+    .update(
+      JSON.stringify({
+        instruction,
+        model: model || '',
+        documents: documents || [],
+        maxSkills: maxSkills ?? null,
+      }),
+    )
+    .digest('hex');
+  const replay = async (db: Queryable) => {
+    const result = await db.query<{
+      id: number;
+      generation_request_hash: string;
+    }>(
+      'select id, generation_request_hash from agent_packages where user_id = $1 and generation_request_key = $2',
+      [userId, requestId],
+    );
+    const row = result.rows[0];
+    if (row && row.generation_request_hash !== requestHash)
+      throw new Error('该请求标识已用于其他生成内容，请重新发起生成');
+    return row?.id;
+  };
+  if (requestId) {
+    const existingId = await replay({ query });
+    if (existingId) return getPackage(userId, existingId);
+  }
   const snapshot = await buildGeneratedPackageSnapshot({
     instruction,
     model,
@@ -2746,7 +2792,29 @@ export async function generatePackage(
     onPreviewDelta,
     max_skills: maxSkills,
   });
-  return createPackageWithSnapshot(userId, snapshot, 'generated');
+  if (!requestId)
+    return createPackageWithSnapshot(userId, snapshot, 'generated', model);
+  const packageId = await withTransaction(async (client) => {
+    await client.query(
+      'select pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [JSON.stringify([userId, requestId])],
+    );
+    const existingId = await replay(client);
+    if (existingId) return existingId;
+    const created = await createPackageWithSnapshotTx(
+      client,
+      userId,
+      snapshot,
+      'generated',
+      model,
+    );
+    await client.query(
+      'update agent_packages set generation_request_key = $1, generation_request_hash = $2 where id = $3',
+      [requestId, requestHash, created.packageId],
+    );
+    return created.packageId;
+  });
+  return getPackage(userId, packageId);
 }
 
 async function importPackageWithVersions(
@@ -2759,6 +2827,8 @@ async function importPackageWithVersions(
   }>,
 ) {
   if (versions.length === 0) throw new Error('版本历史为空');
+  if (versions.some((version) => version.snapshot.skills.length > 20))
+    throw new Error('每个 Agent 最多挂载 20 个 Skill，请减少后重试');
 
   const now = new Date().toISOString();
 
@@ -2793,6 +2863,14 @@ async function importPackageWithVersions(
         ...v.snapshot,
         name: v.snapshot.name || packageName,
         description: v.snapshot.description || packageDescription,
+      });
+      // ZIP 导入产生新资源，不能信任其他实例导出的数据库 ID。
+      delete enrichedSnapshot.sourceSessionId;
+      enrichedSnapshot.skills = enrichedSnapshot.skills.map(skill => {
+        const copy = { ...skill };
+        delete copy.originPackageId;
+        delete copy.originSkillId;
+        return copy;
       });
       const verResult = await client.query<{ id: number }>(
         'insert into agent_package_versions (package_id, version_number, source, snapshot_json, created_at) values ($1, $2, $3, $4, $5) returning id',
@@ -2993,28 +3071,31 @@ export async function exportPackageZip(userId: string, packageId: string) {
 }
 
 export async function deletePackage(userId: string, packageId: string) {
-  const pkg = await query<DbRowPackage>(
-    'select * from agent_packages where id = $1 and user_id = $2',
-    [packageId, userId],
-  );
-  if (!pkg.rows[0])
-    throw new Error('\u667a\u80fd\u4f53\u5305\u4e0d\u5b58\u5728');
+  await withTransaction(async client => {
+    const pkg = await client.query<DbRowPackage>(
+      'select * from agent_packages where id = $1 and user_id = $2 for update',
+      [packageId, userId],
+    );
+    if (!pkg.rows[0])
+      throw new Error('\u667a\u80fd\u4f53\u5305\u4e0d\u5b58\u5728');
 
-  await query(
-    'delete from arena_messages where thread_id in (select id from arena_threads where package_id = $1 and user_id = $2)',
-    [packageId, userId],
-  );
-  await query(
-    'delete from arena_threads where package_id = $1 and user_id = $2',
-    [packageId, userId],
-  );
-  await query('delete from agent_package_versions where package_id = $1', [
-    packageId,
-  ]);
-  await query('delete from agent_packages where id = $1 and user_id = $2', [
-    packageId,
-    userId,
-  ]);
+    await client.query(
+      'delete from arena_messages where thread_id in (select id from arena_threads where package_id = $1 and user_id = $2)',
+      [packageId, userId],
+    );
+    await client.query(
+      'delete from arena_threads where package_id = $1 and user_id = $2',
+      [packageId, userId],
+    );
+    await client.query("delete from arena_runs where package_id = $1 and target_kind = 'workflow'", [packageId]);
+    await client.query('delete from agent_package_versions where package_id = $1', [
+      packageId,
+    ]);
+    await client.query('delete from agent_packages where id = $1 and user_id = $2', [
+      packageId,
+      userId,
+    ]);
+  });
 }
 
 export async function applyOptimizedSnapshot(

@@ -116,7 +116,7 @@ describe('Skill workspace visual contract', () => {
     const detail = read('./styles/skill-detail.css');
 
     expect(detail).toMatch(
-      /\.skill-test-composer \.skill-thinking-toggle\s*\{[^}]*min-height:\s*44px/s,
+      /\.skill-test-composer \.skill-thinking-toggle\s*\{[^}]*min-height:\s*36px/s,
     );
     expect(detail).toMatch(
       /\.skill-reasoning-content\s*\{[^}]*max-height:\s*12rem;[^}]*overflow:\s*auto/s,

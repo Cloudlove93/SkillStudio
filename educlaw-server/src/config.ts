@@ -127,6 +127,7 @@ export const config = {
   llmBaseUrl: "https://api.deepseek.com",
   llmApiKey,
   llmModel: "deepseek-flash",
+  generationAgentEnabled: readBoolean("GENERATION_AGENT_ENABLED", true),
   llmNetworkRetries: readNumber("LLM_NETWORK_RETRIES", 2),
   piHarnessSkillRunEnabled: readBoolean("PI_HARNESS_SKILL_RUN_ENABLED", true),
   piHarnessRunTimeoutMs: readBoundedInteger(

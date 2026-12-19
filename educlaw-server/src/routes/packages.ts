@@ -83,6 +83,8 @@ router.post('/packages/generate', requireAuth, async (req, res) => {
       String(req.body?.instruction || ''),
       typeof req.body?.model === 'string' ? req.body.model : undefined,
       Array.isArray(req.body?.documents) ? req.body.documents : undefined,
+      undefined, undefined, undefined,
+      req.body?.requestId,
     );
     res.json(pkg);
   } catch (error) {
@@ -149,6 +151,7 @@ router.post(
         (preview) => writeSseEvent(res, 'preview', preview),
         (delta) => writeSseEvent(res, 'preview_delta', delta),
         req.body?.singleSkill === true ? 1 : undefined,
+        req.body?.requestId,
       );
       if (req.body?.singleSkill === true && documents?.length) {
         try {

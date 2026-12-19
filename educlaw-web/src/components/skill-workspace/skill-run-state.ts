@@ -10,6 +10,11 @@ export type SkillRunMessage = {
   skillVersionNumber?: number;
 };
 
+export type SkillRunBlockedNotice = {
+  reason: string;
+  suggestion?: string;
+};
+
 export type SkillRunState = {
   messages: SkillRunMessage[];
   draft: string;
@@ -17,6 +22,8 @@ export type SkillRunState = {
   streamingReasoning: string;
   busy: boolean;
   error: string | null;
+  blocked?: SkillRunBlockedNotice | null;
+  lastFailedContent?: string | null;
   thinkingRequested: boolean;
   thinkingEnabled: boolean;
   thinkingSupported: boolean | null;
@@ -51,7 +58,19 @@ export type SkillRunEvent =
       baselineAnswerMessageId: number | null;
       skillVersionNumber: number;
     }
-  | { type: 'error'; message: string }
+  | {
+      type: 'error';
+      message: string;
+      restoreDraft?: string;
+      retryContent?: string;
+    }
+  | {
+      type: 'blocked';
+      reason: string;
+      suggestion?: string;
+      restoreDraft?: string;
+    }
+  | { type: 'dismiss_blocked' }
   | { type: 'stop' }
   | { type: 'hydrate'; messages: SkillRunMessage[] }
   | { type: 'reset' };
@@ -80,7 +99,16 @@ export function skillRunReducer(state: SkillRunState, event: SkillRunEvent): Ski
   if (event.type === 'hydrate') {
     return { ...createSkillRunState(), messages: event.messages };
   }
-  if (event.type === 'draft') return { ...state, draft: event.value };
+  if (event.type === 'draft') {
+    return {
+      ...state,
+      draft: event.value,
+      ...(state.blocked ? { blocked: null } : {}),
+    };
+  }
+  if (event.type === 'dismiss_blocked') {
+    return { ...state, blocked: null };
+  }
   if (event.type === 'submit') {
     return {
       ...state,
@@ -90,6 +118,8 @@ export function skillRunReducer(state: SkillRunState, event: SkillRunEvent): Ski
       streamingReasoning: '',
       busy: true,
       error: null,
+      blocked: null,
+      lastFailedContent: null,
       thinkingRequested: event.thinkingRequested === true,
       thinkingEnabled: false,
       thinkingSupported: null,
@@ -173,5 +203,38 @@ export function skillRunReducer(state: SkillRunState, event: SkillRunEvent): Ski
   if (event.type === 'stop') {
     return { ...state, busy: false, error: null, stopped: true };
   }
-  return { ...state, busy: false, error: event.message, stopped: false };
+  if (event.type === 'blocked') {
+    const messages =
+      event.restoreDraft &&
+      state.messages.at(-1)?.role === 'user' &&
+      state.messages.at(-1)?.content === event.restoreDraft
+        ? state.messages.slice(0, -1)
+        : state.messages;
+    return {
+      ...state,
+      messages,
+      draft: event.restoreDraft ?? state.draft,
+      busy: false,
+      error: null,
+      blocked: { reason: event.reason, suggestion: event.suggestion },
+      lastFailedContent: null,
+      stopped: false,
+    };
+  }
+  const messages =
+    event.restoreDraft &&
+    state.messages.at(-1)?.role === 'user' &&
+    state.messages.at(-1)?.content === event.restoreDraft
+      ? state.messages.slice(0, -1)
+      : state.messages;
+  return {
+    ...state,
+    messages,
+    draft: event.restoreDraft ?? state.draft,
+    busy: false,
+    error: event.message,
+    blocked: null,
+    lastFailedContent: event.retryContent ?? null,
+    stopped: false,
+  };
 }

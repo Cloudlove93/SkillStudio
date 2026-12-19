@@ -420,6 +420,36 @@ function createMemoryDb() {
       }
       if (
         sql.startsWith('update skill_guided_creation_sessions') &&
+        sql.includes("set status = 'completed'")
+      ) {
+        const row = sessions.find(
+          (item) =>
+            item.id === params[0] &&
+            item.user_id === params[1] &&
+            item.status === 'finalizing' &&
+            item.finalize_request_id === params[2],
+        );
+        if (!row) return result([], 0);
+        Object.assign(row, {
+          status: 'completed',
+          generated_snapshot_json: JSON.parse(String(params[4])),
+          validation_result_json: JSON.parse(String(params[5])),
+          display_name: row.display_name ?? params[9],
+          package_id: params[6],
+          skill_id: params[7],
+          skill_version_id: params[8],
+          package_version_id: params[10],
+          model: params[11],
+          completed_at: now(),
+          updated_at: now(),
+        });
+        return result([], 1);
+      }
+      if (sql.startsWith('select skill_id, skill_version_id')) {
+        return result([{ skill_id: '42', skill_version_id: '43' }]);
+      }
+      if (
+        sql.startsWith('update skill_guided_creation_sessions') &&
         sql.includes('draft_json = $4::jsonb')
       ) {
         const row = sessions.find(
@@ -808,6 +838,74 @@ describe('guided creation persistence and retry', () => {
     expect(replay.skill_version_id).toBe('43');
     expect(mocks.buildGeneratedPackageSnapshot).not.toHaveBeenCalled();
     expect(mocks.createPackageWithSnapshotTx).not.toHaveBeenCalled();
+  });
+
+  it('returns both generated resources and stable source IDs when confirmation is replayed', async () => {
+    const db = createMemoryDb();
+    mocks.generateJson.mockResolvedValueOnce(extraction);
+    const created = await startGuidedCreation({
+      auth_user_id: 'owner-1',
+      content: '设计课堂活动',
+      client_message_id: 'message-dual-1',
+    });
+    Object.assign(db.sessions[0], {
+      status: 'ready_for_confirmation',
+      model: 'chosen-model',
+      flow_version: 1,
+      draft_json: {
+        roles: '教师助手',
+        goal: '设计课堂活动',
+        usage_scenario: '备课',
+        input_contract: '教学目标',
+        output_contract: '活动方案',
+        core_capabilities: '分析并生成',
+        workflow: '分析、生成、自检',
+      },
+    });
+    mocks.buildGeneratedPackageSnapshot.mockResolvedValueOnce({
+      name: '课堂活动',
+      description: '教学活动设计',
+      versionLabel: 'v1',
+      agentMd: '',
+      rubricMd: '',
+      skills: [
+        {
+          id: 'lesson',
+          dirName: 'lesson',
+          name: '课堂活动',
+          description: '',
+          skillMd: '# Lesson',
+        },
+      ],
+    });
+    mocks.createPackageWithSnapshotTx.mockResolvedValueOnce({
+      packageId: 41,
+      packageVersionId: 44,
+      skillVersionIds: { lesson: '43' },
+    });
+    const input = {
+      auth_user_id: 'owner-1',
+      session_id: created.id,
+      revision_no: created.revision_no,
+      request_id: 'finalize-dual-1',
+    };
+    const result = await confirmGuidedCreation(input);
+    expect(result.generatedAgent).toMatchObject({
+      agentId: '41',
+      skillId: '42',
+      skillVersionId: '43',
+      packageVersionId: '44',
+      sourceSessionId: created.id,
+      model: 'chosen-model',
+    });
+    expect(result.generatedAgent?.instructions).toContain('教学助手');
+    expect(mocks.createPackageWithSnapshotTx.mock.calls[0]?.[4]).toBe(
+      'chosen-model',
+    );
+    expect((await confirmGuidedCreation(input)).generatedAgent).toEqual(
+      result.generatedAgent,
+    );
+    expect(mocks.createPackageWithSnapshotTx).toHaveBeenCalledOnce();
   });
 
   it.each(['conversation', 'structured'] as const)('preserves %s finalization behavior and rolls back result IDs when saving fails', async (source) => {

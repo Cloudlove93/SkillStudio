@@ -46,6 +46,8 @@ import type {
   SkillFileDiff,
   SkillVersionListResult,
   UserSummary,
+  WorkflowDefinition,
+  WorkflowRunReport,
 } from '@educlaw/shared';
 import { ADAPTIVE_CREATION_ACTION, ARENA_ROUTES, PACKAGE_ROUTES } from '@educlaw/shared';
 import { apiFetch } from './client';
@@ -58,6 +60,16 @@ export interface DiagnosisIssue {
   title: string;
   reason: string;
   suggestion: string;
+}
+
+export interface WorkflowListItem {
+  id: string;
+  name: string;
+  description: string;
+  versionNumber: number;
+  updatedAt: string;
+  nodeCount: number;
+  skillNodeCount: number;
 }
 
 export interface DiagnosisResult {
@@ -276,6 +288,8 @@ export interface MediaSessionSummary {
 export interface RepositorySkillRecord {
   id: string;
   packageId: string;
+  originPackageId?: string;
+  originSkillId?: string;
   skillUid: string;
   dirName: string;
   name: string;
@@ -589,6 +603,7 @@ async function request<T>(
       body.error || `HTTP ${response.status}`,
       body.code,
       response.status,
+      body && typeof body === 'object' ? body : undefined,
     );
   }
   return response.json() as Promise<T>;
@@ -1328,9 +1343,67 @@ export const liteApi = {
   me: (token: string) => request<UserSummary>('/auth/me', {}, token),
   listPackages: (token: string) =>
     request<AgentPackageSummary[]>(PACKAGE_ROUTES.LIST, {}, token),
+  listWorkflows: (token: string) =>
+    request<WorkflowListItem[]>('/workflows', {}, token),
   getPackage: (token: string, packageId: string) =>
     request<AgentPackageDetail>(
       `${PACKAGE_ROUTES.DETAIL}?packageId=${encodeURIComponent(packageId)}`,
+      {},
+      token,
+    ),
+  deleteWorkflow: (token: string, packageId: string) => request<{ deleted: boolean }>(`/workflows/${packageId}`, { method: "DELETE" }, token),
+  listWorkflowRuns: (token: string, packageId: string) => request<Pick<WorkflowRunReport, "runId" | "status" | "startedAt">[]>(`/packages/${packageId}/workflow/runs`, {}, token),
+  createWorkflow: (token: string, definition: WorkflowDefinition, meta?: { name: string; description: string }) =>
+    request<AgentPackageDetail & { savedVersionId: string }>(
+      '/workflows',
+      { method: 'POST', body: JSON.stringify({ definition, ...meta }) },
+      token,
+    ),
+  validateWorkflow: (
+    token: string,
+    packageId: string | null,
+    definition: WorkflowDefinition,
+  ) =>
+    request<{ valid: true; definition: WorkflowDefinition }>(
+      packageId ? `/packages/${packageId}/workflow/validate` : "/workflows/validate",
+      { method: 'POST', body: JSON.stringify({ definition }) },
+      token,
+    ),
+  saveWorkflow: (
+    token: string,
+    packageId: string,
+    payload: {
+      expectedPackageVersionId: string;
+      definition: WorkflowDefinition;
+      name?: string;
+      description?: string;
+      note?: string;
+    },
+  ) =>
+    request<AgentPackageDetail & { savedVersionId: string }>(
+      `/packages/${packageId}/workflow`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token,
+    ),
+  runWorkflow: (
+    token: string,
+    packageId: string,
+    payload: {
+      packageVersionId: string;
+      requestId: string;
+      content: string;
+      model?: string;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<WorkflowRunReport>(
+      `/packages/${packageId}/workflow/runs`,
+      { method: 'POST', signal, body: JSON.stringify(payload) },
+      token,
+    ),
+  getWorkflowRun: (token: string, packageId: string, runId: string) =>
+    request<WorkflowRunReport>(
+      `/packages/${packageId}/workflow/runs/${encodeURIComponent(runId)}`,
       {},
       token,
     ),
@@ -1489,13 +1562,20 @@ export const liteApi = {
     documents: Array<{ name: string; content: string }>,
     onEvent: (event: PackageGenerateStreamEvent) => void,
     singleSkill?: boolean,
+    requestId?: string,
   ) =>
     streamRequest<PackageGenerateStreamEvent>(
       '/packages/generate/stream',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ instruction, model, documents, singleSkill }),
+        body: JSON.stringify({
+          instruction,
+          model,
+          documents,
+          singleSkill,
+          requestId,
+        }),
       },
       token,
       onEvent,
@@ -1622,7 +1702,10 @@ export const liteApi = {
     signal?: AbortSignal,
   ) =>
     streamRequest<ArenaMessageStreamEvent>(
-      ARENA_ROUTES.MESSAGE_STREAM.replace(':threadId', encodeURIComponent(threadId)),
+      ARENA_ROUTES.MESSAGE_STREAM.replace(
+        ':threadId',
+        encodeURIComponent(threadId),
+      ),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

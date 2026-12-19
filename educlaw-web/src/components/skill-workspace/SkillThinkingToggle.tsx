@@ -20,6 +20,7 @@ export function SkillThinkingToggle({
         className={`skill-thinking-toggle${enabled ? ' is-active' : ''}`}
         aria-pressed={enabled}
         aria-label={enabled ? '关闭深度思考' : '开启深度思考'}
+        title="开启后模型会展示推理过程，回答更深入但等待时间会稍长"
         disabled={disabled}
         onClick={() => onChange(!enabled)}
       >

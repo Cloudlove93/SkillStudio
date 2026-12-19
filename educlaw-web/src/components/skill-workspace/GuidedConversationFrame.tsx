@@ -244,7 +244,7 @@ export function GuidedConfirmationFrame({
       <span className="skill-eyebrow">
         {previewName ? 'Skill 预览' : '生成前确认'}
       </span>
-      <h1>{previewName ?? '确认这个 Skill 的工作方式'}</h1>
+      <h1>{previewName ?? '确认这位 Agent 的工作方式'}</h1>
       {subtitle && <p className="skill-page-subtitle">{subtitle}</p>}
       {children}
     </div>

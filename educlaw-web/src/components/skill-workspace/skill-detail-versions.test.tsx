@@ -76,6 +76,21 @@ it('displays and passes the conversation binding, not the repository current ver
   expect(container.textContent).toContain('本对话固定使用 v1');
   expect(container.querySelector('output')?.textContent).toBe('91:1');
 });
+it('offers the Agent entry while retaining the pinned historical conversation', async () => {
+  const p = props({ onAttachToAgent: vi.fn() });
+  await render(p);
+  expect(container.querySelector('select')).toBeNull();
+  expect(p.onStartConversation).not.toHaveBeenCalled();
+  expect(container.querySelector('output')?.textContent).toBe('91:1');
+  const button = Array.from(container.querySelectorAll('button')).find(
+    (b) => b.textContent === '进入 Agent 工作区',
+  );
+  expect(button).toBeDefined();
+  await act(async () => button!.click());
+  expect(p.onAttachToAgent).toHaveBeenCalledOnce();
+  expect(p.onStartConversation).not.toHaveBeenCalled();
+  expect(container.querySelector('output')?.textContent).toBe('91:1');
+});
 it('returns from a concrete conversation to the deterministic debug sessions view', async () => {
   const p = props();
   await render(p);

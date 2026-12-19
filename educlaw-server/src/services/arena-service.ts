@@ -46,6 +46,10 @@ import {
   PiRunCoordinator,
   type PiRunLease,
 } from "../harness/pi-run-coordinator.js";
+import {
+  buildSafetySystemPromptAddendum,
+  inspectUserInput,
+} from "./safety-guardrail.js";
 
 const MODEL_ACCESS_FAILURE_PATTERN = /LLM (?:multimodal )?request failed: (?:401|403|404)/;
 
@@ -230,6 +234,7 @@ interface SkillArenaVariantSelection {
 }
 
 interface CreateArenaThreadInput {
+  optimizationOnly?: boolean;
   authUserId: string;
   packageId: string;
   arenaKind?: ArenaKind;
@@ -808,6 +813,7 @@ export function buildEnhancedPrompt(
   return [
     "你是一个基于可复用 Markdown 智能体工作的增强助手。",
     "请严格遵循智能体中的设定，同时保持回答自然流畅。",
+    "如果用户的问题明显超出你的能力或设定范围，或缺少可靠依据，请如实说明限制，严禁编造事实、文献、政策文号或数据来源。",
     "",
     "[agent.md]",
     snapshot.agentMd,
@@ -1009,6 +1015,7 @@ function buildSkillArenaPrompt(snapshot: AgentPackageSnapshot) {
     "你是一个基于可复用 Markdown 技能工作的助手。",
     "请严格遵循下方技能（SKILL.md）中的设定进行回答，不要自行扩展技能未描述的内容。",
     "如果技能内容过于简短或缺少具体指令，请如实说明该技能当前无法支撑完整回复，而不是自行编造详细流程。",
+    "若问题缺少可靠依据或超出能力范围，请坦诚告知，严禁伪造文献、法规、数据或来源。",
     "",
     `[SKILL.md: ${skillName}]`,
     skillMd,
@@ -1020,6 +1027,7 @@ function buildPiSkillArenaAgentInstructions(snapshot: AgentPackageSnapshot): str
     "你是一个基于可复用 Markdown 技能工作的助手。",
     "请严格遵循本轮固定 SkillVersion 中的 SKILL.md，不要自行扩展技能未描述的内容。",
     "如果技能内容不足以支撑完整回复，请明确说明限制，不要编造流程。",
+    "若问题缺少可靠依据或超出能力范围，请坦诚告知，严禁伪造文献、法规、数据或来源。",
     ...(snapshot.agentMd.trim() ? ["", "[agent.md]", snapshot.agentMd.trim()] : []),
   ].join("\n");
 }
@@ -1049,6 +1057,7 @@ const BASELINE_SYSTEM_PROMPT = [
   "你是一个有帮助的助手。",
   "除非用户明确要求使用其他语言，否则请用中文回答。",
   "回答要务实、清晰、简洁。",
+  "遇到超出能力范围或缺乏可靠依据的问题，请如实说明，不要编造事实或伪造引用来源。",
 ].join("\n");
 
 function positiveId(value: string | number, fieldName: string) {
@@ -1173,7 +1182,7 @@ function buildSkillArenaConfig(input: {
   left: DbSkillArenaVariantRow | null;
   right: DbSkillArenaVariantRow | null;
   surface?: "run" | "test" | "arena" | "optimize";
-}) {
+}): SkillArenaConfig {
   const toVariant = (
     side: "left" | "right",
     row: DbSkillArenaVariantRow | null,
@@ -1301,6 +1310,21 @@ async function resolveThreadRuntime(
   userId: string,
   thread: ArenaThread,
 ): Promise<ArenaRuntimeContext> {
+  const execution = thread.skillArenaConfig?.agentExecution;
+  if (execution) {
+    const anchor = execution.skills[0];
+    if (!anchor) throw new ArenaServiceError("该 Agent 没有可用的 Skill，请重新绑定", 422, "SKILL_UNAVAILABLE");
+    const snapshot: AgentPackageSnapshot = {
+      name: execution.name, description: '', versionLabel: 'Agent conversation',
+      agentMd: execution.instructions, rubricMd: '',
+      skills: execution.skills.map(skill => ({ id: skill.skillUid, dirName: skill.skillId,
+        name: skill.name, description: skill.description, skillMd: skill.skillMd })),
+    };
+    return { arenaKind: 'skill_arena', packageSnapshot: snapshot,
+      packageVersionId: Number(positiveId(anchor.packageVersionId || thread.basePackageVersionId || '', 'basePackageVersionId')), baselineSnapshot: null,
+      enhancedSnapshot: snapshot, labels: { baseline: 'Baseline', enhanced: execution.name },
+      skillVersions: { baseline: null, enhanced: { id: Number(anchor.skillVersionId), versionNumber: anchor.versionNumber, skillUid: anchor.skillUid } } };
+  }
   if (thread.arenaKind !== "skill_arena") {
     const packageContext = await getPackageWithVersionId(
       userId,
@@ -1617,6 +1641,7 @@ export async function createArenaThread(
     },
     model: input.model || null,
     surface: input.surface || null,
+    ...(input.optimizationOnly ? { optimizationOnly: true } : {}),
   });
 
   return withTransaction(async (client) => {
@@ -1658,6 +1683,7 @@ export async function createArenaThread(
       right,
       surface: input.surface,
     });
+    if (input.optimizationOnly) skillArenaConfig.optimizationOnly = true;
     const warning =
       leftSkillId && rightSkillId &&
       leftSkillId === rightSkillId &&
@@ -1893,9 +1919,17 @@ export async function* streamMessage(
 
   yield { event: "phase", data: { label: "Loading conversation context" } };
   const detail = await getThreadDetail(userId, threadId);
+  if (detail.thread.skillArenaConfig?.optimizationOnly)
+    throw new ArenaServiceError(
+      '此会话仅用于 Skill 优化，请从“我的 Agent”开始对话',
+      422,
+      'AGENT_REQUIRED',
+    );
   const runtime = await resolveThreadRuntime(userId, detail.thread);
   const surface = detail.thread.skillArenaConfig?.surface;
   const fixedPiSkillVersion = runtime.skillVersions?.enhanced ?? null;
+  const agentExecution = detail.thread.skillArenaConfig?.agentExecution;
+  if (agentExecution && mode !== 'agent') throw new ArenaServiceError('Agent 对话仅支持 Agent 模式', 422, 'INVALID_ARGUMENT');
   const fixedPiSkill = runtime.enhancedSnapshot?.skills[0] ?? null;
   const usePiHarnessForRequest = shouldUsePiHarness({
     arenaKind: runtime.arenaKind,
@@ -2006,7 +2040,9 @@ export async function* streamMessage(
       }
     : null;
   const skillArenaModel = runtime.arenaKind === "skill_arena"
-    ? model || detail.thread.model || resolveEnhancedModel(undefined)
+    ? (agentExecution
+        ? agentExecution.model || detail.thread.model
+        : model || detail.thread.model) || resolveEnhancedModel(undefined)
     : null;
   const thinkingRequested = thinkingEnabled === true;
   const thinkingAllowed =
@@ -2069,6 +2105,9 @@ export async function* streamMessage(
         ) {
           throw new Error("Pi Skill Run context is incomplete");
         }
+        const safetyAddendum = buildSafetySystemPromptAddendum(
+          inspectUserInput(promptContext.question.content),
+        );
         const harnessRequest: HarnessRunRequest = {
           runId: piHarnessRunId,
           selectedSkill: {
@@ -2076,9 +2115,11 @@ export async function* streamMessage(
             skillMd: skill.skillMd,
             ...(skill.bundle ? { supportingContext: skillSupportingContext(skill) } : {}),
           },
-          agentInstructions: buildPiSkillArenaAgentInstructions(
-            runtime.enhancedSnapshot || runtime.packageSnapshot,
-          ),
+          ...(agentExecution ? { additionalSkills: agentExecution.skills.slice(1).map(bound => ({ versionId: Number(bound.skillVersionId), skillMd: bound.skillMd })) } : {}),
+          agentInstructions:
+            buildPiSkillArenaAgentInstructions(
+              runtime.enhancedSnapshot || runtime.packageSnapshot,
+            ) + safetyAddendum,
           history: toPiHarnessHistory(promptContext),
           currentInput: promptContext.question.content,
           model: {
@@ -2122,9 +2163,14 @@ export async function* streamMessage(
         sideResponseModels[side] = result.responseModelId || result.requestedModelId;
         piSideCompleted = true;
       } else {
+        const safetyAddendum = buildSafetySystemPromptAddendum(
+          inspectUserInput(userPrompt),
+        );
         for await (const part of streamTextParts({
           model: sideModel,
-          systemPrompt,
+          systemPrompt: safetyAddendum
+            ? `${systemPrompt}${safetyAddendum}`
+            : systemPrompt,
           userPrompt,
           temperature: 0.3,
           thinkingMode:
@@ -2216,9 +2262,9 @@ export async function* streamMessage(
     if (runtime.arenaKind === "skill_arena") {
       void runSide(
         "enhanced",
-        buildSkillArenaPrompt(
-          runtime.enhancedSnapshot || runtime.packageSnapshot,
-        ),
+        agentExecution
+          ? buildEnhancedPrompt(runtime.enhancedSnapshot || runtime.packageSnapshot, runtime.enhancedSnapshot!.skills)
+          : buildSkillArenaPrompt(runtime.enhancedSnapshot || runtime.packageSnapshot),
          skillArenaPromptContexts?.enhanced.userPrompt
            || buildHistory(fullHistory, "enhanced"),
          skillArenaModel || undefined,
@@ -2295,7 +2341,7 @@ export async function* streamMessage(
         content: sideContents[side],
         reasoningContent,
         createdAt: savedAt,
-        ...(runtime.skillVersions && runtime.skillVersions[side]
+        ...(!agentExecution && runtime.skillVersions && runtime.skillVersions[side]
           ? {
               skillVersionId: String(runtime.skillVersions[side]!.id),
               skillVersionNumber: runtime.skillVersions[side]!.versionNumber,
@@ -2316,10 +2362,14 @@ export async function* streamMessage(
       if (!recordedEnhancedContext || !recordedEnhancedModel) {
         throw new Error("Enhanced answer provenance is unavailable");
       }
-      const baselineContext = skillArenaPromptContexts?.baseline ?? null;
-      const enhancedUsedSkillIds = runtime.skillVersions?.enhanced
-        ? [runtime.skillVersions.enhanced.skillUid]
-        : usedSkillIds;
+      const baselineContext = agentExecution
+        ? null
+        : skillArenaPromptContexts?.baseline ?? null;
+      const enhancedUsedSkillIds = agentExecution
+        ? agentExecution.skills.map((skill) => skill.skillUid)
+        : runtime.skillVersions?.enhanced
+          ? [runtime.skillVersions.enhanced.skillUid]
+          : usedSkillIds;
       const baselineUsedSkillIds = runtime.skillVersions?.baseline
         ? [runtime.skillVersions.baseline.skillUid]
         : [];
@@ -2450,6 +2500,9 @@ export async function sendMessage(
 
 export async function generateReport(userId: string, threadId: string | number, model?: string): Promise<ArenaReport> {
   const detail = await getThreadDetail(userId, threadId);
+  if (detail.thread.skillArenaConfig?.agentExecution) {
+    throw new ArenaServiceError('Agent 对话请使用可恢复运行接口', 422, 'INVALID_ARGUMENT');
+  }
   const runtime = await resolveThreadRuntime(userId, detail.thread);
   assertRubricConfigured(runtime.packageSnapshot.rubricMd, "评估报告");
   const baselineLabel = runtime.labels.baseline;

@@ -809,7 +809,7 @@ it.each(['/?view=create', '/?view=run&skill=7%3A11&conversation=91'])(
       expect(api.getGuidedCreationDetail).toHaveBeenCalledWith('test-token', {
         session_id: unfinishedGuidedDraft.id,
       });
-      expect(container.textContent).toContain('确认这个 Skill 的工作方式');
+      expect(container.textContent).toContain('确认这位 Agent 的工作方式');
       const params = new URLSearchParams(
         container.querySelector('[data-route]')!.textContent!,
       );
@@ -855,7 +855,7 @@ it('resumes an unfinished guided draft after switching to another Skill conversa
   await act(async () => draftButton()!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(container.textContent).toContain('确认这个 Skill 的工作方式');
+    expect(container.textContent).toContain('确认这位 Agent 的工作方式');
     expect(
       new URLSearchParams(
         container.querySelector('[data-route]')!.textContent!,
@@ -900,7 +900,7 @@ it('resumes an unfinished guided draft after entering a Skill conversation from 
   await act(async () => draftButton()!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(container.textContent).toContain('确认这个 Skill 的工作方式');
+    expect(container.textContent).toContain('确认这位 Agent 的工作方式');
     expect(
       new URLSearchParams(
         container.querySelector('[data-route]')!.textContent!,
@@ -959,7 +959,7 @@ it('renders a real conversation outside the Skill home shell and returns determi
       ).get('conversation'),
     ).toBe('92');
   });
-  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
+  expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
 
   await act(async () => button('返回调试会话')!.click());
   await vi.waitFor(async () => {
@@ -1043,7 +1043,7 @@ it('opens the latest conversation and uniquely highlights a clicked recent debug
     'isk-sidebar-current-skill',
   );
   expect(navButton('新建 Skill')?.classList.contains('is-active')).toBe(false);
-  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
+  expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
 });
 
 it('opens and expands a recent debug Skill before its conversations finish loading', async () => {
@@ -1204,7 +1204,7 @@ it('keeps only the generated Skill highlighted after continuing optimization', a
     container.querySelector('.is-debug-history .isk-sidebar-skill.is-active'),
   ).toBeNull();
   expect(navButton('新建 Skill')?.classList.contains('is-active')).toBe(false);
-  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
+  expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
 });
 
 it('starts a current-version draft when quick debug has no existing conversation', async () => {
@@ -1252,9 +1252,9 @@ it('resumes an unfinished guided draft after opening the Skill repository', asyn
 
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(button('我的 Skill')).toBeDefined();
+    expect(button('技能库')).toBeDefined();
   });
-  await act(async () => button('我的 Skill')!.click());
+  await act(async () => button('技能库')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(
@@ -1268,7 +1268,7 @@ it('resumes an unfinished guided draft after opening the Skill repository', asyn
   await act(async () => draftButton()!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(container.textContent).toContain('确认这个 Skill 的工作方式');
+    expect(container.textContent).toContain('确认这位 Agent 的工作方式');
     expect(
       new URLSearchParams(
         container.querySelector('[data-route]')!.textContent!,
@@ -1502,7 +1502,7 @@ it('refreshes the repository summary after saving through the actual optimizatio
   expect(api.applyInteractiveChanges.mock.calls[0]?.[3]?.[0]?.modified).toBe(
     'Updated',
   );
-  await act(async () => button('我的 Skill')!.click());
+  await act(async () => button('技能库')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(
@@ -1535,14 +1535,14 @@ it('leaves the optimize loading state after failure and can retry safely', async
     expect(container.textContent).not.toContain('正在分析这个 Skill');
     expect(button('重新分析')).not.toBeUndefined();
   });
-  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
+  expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
 
   await act(async () => button('重新分析')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(container.textContent).toContain('我已读取当前 v1');
   });
-  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
+  expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
   expect(api.createArenaThread).toHaveBeenCalledTimes(1);
   expect(api.diagnosePackage).toHaveBeenCalledTimes(2);
   expect(api.createArenaThread.mock.calls[0]?.[3]).toBeInstanceOf(AbortSignal);
@@ -1566,7 +1566,7 @@ it('does not mark My Skill active while an optimization workspace is loading', a
     await act(async () => {});
     expect(container.textContent).toContain('正在分析这个 Skill');
   });
-  expect(navButton('我的 Skill')?.classList.contains('is-active')).toBe(false);
+  expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
 });
 
 it('keeps the newest repository summary when refresh responses arrive out of order', async () => {
@@ -1605,7 +1605,7 @@ it('keeps the newest repository summary when refresh responses arrive out of ord
   });
   await act(async () => button('刷新版本')!.click());
   await act(async () => button('刷新版本')!.click());
-  await act(async () => button('我的 Skill')!.click());
+  await act(async () => button('技能库')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(
@@ -1706,7 +1706,7 @@ it.each(['rollback', 'discard', 'restore'] as const)(
     await act(async () =>
       container
         .querySelector<HTMLButtonElement>(
-          '.skill-version-confirm .skill-primary-button',
+          '.skill-version-confirm .skill-primary-button, .skill-version-confirm .is-destructive',
         )!
         .click(),
     );
@@ -1714,7 +1714,7 @@ it.each(['rollback', 'discard', 'restore'] as const)(
       await act(async () => {});
       expect(container.querySelector('.skill-version-confirm')).toBeNull();
     });
-    await act(async () => button('我的 Skill')!.click());
+    await act(async () => button('技能库')!.click());
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(
@@ -1724,3 +1724,4 @@ it.each(['rollback', 'discard', 'restore'] as const)(
   },
   20000,
 );
+

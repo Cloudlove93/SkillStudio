@@ -16,7 +16,7 @@ import { useWorkspaceInspector } from './WorkspaceInspectorProvider';
 
 type Props = {
   token: string;
-  onGenerated: () => Promise<void> | void;
+  onGenerated: (packageIds: string[]) => Promise<void> | void;
   initialDocuments?: DocumentSource[];
   initialFiles?: File[];
   initialInstruction?: string;
@@ -43,6 +43,7 @@ export function DocumentSkillCreationPanel({
     ...seededDocuments,
   ]);
   const documentsRef = useRef<DocumentSource[]>([...seededDocuments]);
+  const generationKeys = useRef(new Map<string, string>());
   const [instruction, setInstruction] = useState(initialInstruction);
   const [runs, setRuns] = useState<DocumentBatchRun[]>([]);
   const [busy, setBusy] = useState(false);
@@ -118,6 +119,7 @@ export function DocumentSkillCreationPanel({
     const plan = createDocumentBatchPlan(documents);
     let nextIndex = 0;
     let successCount = 0;
+    const generatedPackageIds: string[] = [];
     let failureCount = 0;
     setRuns(plan);
     setBusy(true);
@@ -144,12 +146,20 @@ export function DocumentSkillCreationPanel({
         if (!run || !document) return;
         updateRun(run.id, { status: 'running' });
         try {
+          const intent = JSON.stringify([instruction.trim(), document]);
+          let requestId = generationKeys.current.get(intent);
+          if (!requestId) {
+            requestId = crypto.randomUUID();
+            generationKeys.current.set(intent, requestId);
+          }
           const result = await generateDocumentSkill(
             token,
             instruction.trim(),
             document,
+            requestId,
           );
           successCount += 1;
+          generatedPackageIds.push(result.packageId);
           updateRun(run.id, {
             status: 'done',
             packageId: result.packageId,
@@ -172,7 +182,7 @@ export function DocumentSkillCreationPanel({
         ),
       );
       setNotice(`生成完成：成功 ${successCount} 个，失败 ${failureCount} 个`);
-      if (successCount > 0) await onGenerated();
+      if (successCount > 0) await onGenerated(generatedPackageIds);
     } finally {
       setBusy(false);
     }
@@ -307,6 +317,7 @@ async function generateDocumentSkill(
   token: string,
   instruction: string,
   document: DocumentSource,
+  requestId: string,
 ) {
   let packageId = '';
   let packageName = '';
@@ -325,6 +336,7 @@ async function generateDocumentSkill(
       }
     },
     true,
+    requestId,
   );
   if (!packageId) throw new Error('服务未返回生成结果');
   return { packageId, packageName };

@@ -214,7 +214,7 @@ describe('resumable Skill run lifecycle', () => {
         ?.click(),
     );
   }
-  it('renders a compact task-only composer without thinking or shortcut controls', async () => {
+  it('renders composer controls with thinking, shortcut and safety disclaimer', async () => {
     await render();
 
     expect(
@@ -223,9 +223,10 @@ describe('resumable Skill run lifecycle', () => {
     expect(
       container.querySelector('[aria-label="发送任务"]'),
     ).not.toBeNull();
-    expect(container.querySelector('.skill-composer-helper-row')).toBeNull();
-    expect(container.textContent).not.toContain('深度思考');
-    expect(container.textContent).not.toContain('回车发送');
+    expect(container.querySelector('.skill-composer-helper-row')).not.toBeNull();
+    expect(container.textContent).toContain('深度思考');
+    expect(container.textContent).toContain('Enter 发送');
+    expect(container.textContent).toContain('请勿输入学生个人信息');
   });
   it('moves one activity status below streaming text and removes it on success', async () => {
     api.startArenaRun.mockResolvedValue(
@@ -636,7 +637,7 @@ describe('resumable Skill run lifecycle', () => {
     await render();
     onCompleted.mockClear();
     await send('new-question');
-    expect(container.textContent).toContain('Failed to fetch');
+    expect(container.textContent).toContain('网络连接中断');
     expect(onCompleted).not.toHaveBeenCalled();
   });
   it('suppresses a synchronous double submission', async () => {

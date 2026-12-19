@@ -14,15 +14,16 @@ import type {
 } from './answer-optimization-selection';
 import { ArrowLeft } from 'lucide-react';
 import { liteApi } from '../../api/lite-api';
+import { getConversationSurface } from './skill-conversation-list';
 import { SkillHomeShell, type SkillHomeView } from './SkillHomeShell';
 import { SkillContentWorkspace } from './SkillContentWorkspace';
 import { SkillDebugWorkspace } from './SkillDebugWorkspace';
 import { SkillManagementWorkspace } from './SkillManagementWorkspace';
 import type { RepositorySkill } from './SkillRepositoryWorkspace';
 
-const SkillArenaWorkspace = lazy(() =>
-  import('./SkillArenaWorkspace').then((module) => ({
-    default: module.SkillArenaWorkspace,
+const LegacyArenaHistory = lazy(() =>
+  import('./LegacyArenaHistory').then((module) => ({
+    default: module.LegacyArenaHistory,
   })),
 );
 const SkillOptimizeWorkspace = lazy(() =>
@@ -40,6 +41,10 @@ const SkillVersionWorkspace = lazy(() =>
     default: module.SkillVersionWorkspace,
   })),
 );
+
+const needsLegacyHistory = (thread: ArenaThread) =>
+  getConversationSurface(thread) === 'arena' ||
+  (!thread.skillArenaConfig?.right && !!thread.skillArenaConfig?.left);
 
 type DetailView = Extract<
   SkillWorkspaceView,
@@ -85,6 +90,7 @@ type Props = {
   onPreviewVersionChange?: (versionId: string | null) => void;
   onNavigate: (view: DetailView) => void;
   onBackToRepository: () => void;
+  onAttachToAgent?: () => void;
   onRenameSkill: (
     skill: RepositorySkill,
     displayName: string,
@@ -163,11 +169,17 @@ export function SkillDetailWorkspace(props: Props) {
   const [binding, setBinding] = useState<{
     key: string;
     version?: SkillVersionDetail;
+    thread?: ArenaThread;
     error?: string;
   } | null>(null);
   const [bindingRetry, setBindingRetry] = useState(0);
   useEffect(() => {
-    if (!props.selectedConversationId || listedBoundVersion) return;
+    if (
+      !props.selectedConversationId ||
+      listedBoundVersion ||
+      (selectedThread && needsLegacyHistory(selectedThread))
+    )
+      return;
     let cancelled = false;
     setBinding(null);
     void (async () => {
@@ -181,6 +193,10 @@ export function SkillDetailWorkspace(props: Props) {
               props.selectedConversationId!,
             )
           ).thread;
+        if (needsLegacyHistory(thread)) {
+          if (!cancelled) setBinding({ key: bindingKey, thread });
+          return;
+        }
         const id = thread.skillArenaConfig?.right?.skillVersionId;
         if (!id) throw new Error('无法确认本对话绑定的 Skill 版本');
         const version = await liteApi.getSkillVersionDetail(
@@ -215,6 +231,11 @@ export function SkillDetailWorkspace(props: Props) {
   const boundVersion =
     listedBoundVersion ??
     (binding?.key === bindingKey ? binding.version : undefined);
+  const resolvedThread =
+    selectedThread ??
+    (binding?.key === bindingKey ? binding.thread : undefined);
+  const legacyComparison =
+    !!resolvedThread && needsLegacyHistory(resolvedThread);
   const runVersion = props.selectedConversationId
     ? boundVersion
     : selectedRunVersion;
@@ -369,7 +390,7 @@ export function SkillDetailWorkspace(props: Props) {
               ) : null}
             </SkillHomeShell>
           ) : null}
-          {props.view === 'run' ? (
+          {props.view === 'run' || props.view === 'arena' ? (
             <div className="skill-debug-run-page">
               <header className="skill-debug-run-toolbar">
                 <button
@@ -380,11 +401,24 @@ export function SkillDetailWorkspace(props: Props) {
                   <ArrowLeft size={15} aria-hidden="true" />
                   返回调试会话
                 </button>
+                {props.onAttachToAgent ? (
+                  <button type="button" onClick={props.onAttachToAgent}>
+                    进入 Agent 工作区
+                  </button>
+                ) : (
+                  <a
+                    href={`/agents?skillId=${encodeURIComponent(props.skill.skillId)}&autochat=1`}
+                  >
+                    进入 Agent 工作区
+                  </a>
+                )}
                 {props.selectedConversationId ? (
                   <span role="status">
-                    {boundVersion
-                      ? `本对话固定使用 v${boundVersion.versionNumber}${boundVersion.status === 'discarded' ? '（已废弃）' : ''}`
-                      : '正在确认对话版本…'}
+                    {legacyComparison
+                      ? '本对话保留创建时的固定版本'
+                      : boundVersion
+                        ? `本对话固定使用 v${boundVersion.versionNumber}${boundVersion.status === 'discarded' ? '（已废弃）' : ''}`
+                        : '正在确认对话版本…'}
                   </span>
                 ) : null}
                 {binding?.key === bindingKey && binding.error ? (
@@ -424,37 +458,32 @@ export function SkillDetailWorkspace(props: Props) {
                 ) : null}
               </header>
               <div className="skill-debug-run-content">
-                <SkillRunWorkspace
-                  token={props.token}
-                  packageId={props.skill.packageId}
-                  version={runVersion}
-                  currentPackageVersionId={
-                    props.currentPackageVersionId ?? undefined
-                  }
-                  onRunStateChange={props.onRunStateChange}
-                  onOptimizeAnswer={props.onOptimizeAnswer}
-                  selectedThreadId={props.selectedConversationId}
-                  onThreadCreated={props.onConversationCreated}
-                  onThreadUpdated={props.onConversationUpdated}
-                  rerunRequest={props.answerRerunRequest}
-                  onRerunHandled={props.onRerunHandled}
-                />
+                {legacyComparison && props.selectedConversationId ? (
+                  <LegacyArenaHistory
+                    token={props.token}
+                    packageId={props.skill.packageId}
+                    threadId={props.selectedConversationId}
+                  />
+                ) : (
+                  <SkillRunWorkspace
+                    token={props.token}
+                    packageId={props.skill.packageId}
+                    version={runVersion}
+                    currentPackageVersionId={
+                      props.currentPackageVersionId ?? undefined
+                    }
+                    onRunStateChange={props.onRunStateChange}
+                    onOptimizeAnswer={props.onOptimizeAnswer}
+                    selectedThreadId={props.selectedConversationId}
+                    onThreadCreated={props.onConversationCreated}
+                    onThreadUpdated={props.onConversationUpdated}
+                    rerunRequest={props.answerRerunRequest}
+                    onRerunHandled={props.onRerunHandled}
+                  />
+                )}
               </div>
             </div>
           ) : null}
-          {props.view === 'arena' && (
-            <SkillArenaWorkspace
-              token={props.token}
-              packageId={props.skill.packageId}
-              versions={props.versions}
-              currentVersionId={props.currentVersionId}
-              currentPackageVersionId={props.currentPackageVersionId}
-              onOptimizeAnswer={props.onOptimizeAnswer}
-              onCompleted={() => undefined}
-              rerunRequest={props.answerRerunRequest}
-              onRerunHandled={props.onRerunHandled}
-            />
-          )}
           {props.view === 'optimize' && (
             <SkillOptimizeWorkspace
               token={props.token}

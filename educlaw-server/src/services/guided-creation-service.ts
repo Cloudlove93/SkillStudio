@@ -21,6 +21,7 @@ import type {
 import { hasAdaptiveCreationTask, recordedAdaptiveRequirements } from '@educlaw/shared';
 import { query, withTransaction } from './db.js';
 import { adaptiveGuidedSummary } from './adaptive-creation-cognition.js';
+import { config } from '../config.js';
 import {
   parseStructuredGuidedInput,
   structuredInputToEducationDraft,
@@ -307,6 +308,16 @@ export function parseEducationExtractionResult(
   };
 }
 
+/** Model options share one boundary: text only, trimmed, non-empty, at most four. */
+function normalizeSuggestedOptions(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((option): option is string => typeof option === 'string')
+    .map((option) => option.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
 function parsePhrasing(
   phrasing: GuidedQuestionPhrasing | null,
   field: GuidedDraftField,
@@ -320,13 +331,7 @@ function parsePhrasing(
       ? candidate.replace(/\?$/, '？')
       : fallbackQuestion;
 
-  const candidateOptions = Array.isArray(phrasing?.suggested_options)
-    ? phrasing.suggested_options
-        .filter((option): option is string => typeof option === 'string')
-        .map((option) => option.trim())
-        .filter(Boolean)
-        .slice(0, 4)
-    : [];
+  const candidateOptions = normalizeSuggestedOptions(phrasing?.suggested_options);
   const suggested_options =
     candidateOptions.length >= 2
       ? candidateOptions
@@ -428,13 +433,7 @@ function parseStagePhrasing(
   const question = candidateIsUsable
     ? firstQuestion.replace(/\?$/, '？')
     : fallbackQuestion;
-  const candidateOptions = Array.isArray(phrasing?.suggested_options)
-    ? phrasing.suggested_options
-        .filter((option): option is string => typeof option === 'string')
-        .map((option) => option.trim())
-        .filter(Boolean)
-        .slice(0, 4)
-    : [];
+  const candidateOptions = normalizeSuggestedOptions(phrasing?.suggested_options);
   return {
     question,
     suggested_options:
@@ -805,13 +804,7 @@ function parseEducationPhrasing(
       ? firstQuestion.replace(/\?$/, '？')
       : intentFallback;
 
-  const candidateOptions = Array.isArray(phrasing?.suggested_options)
-    ? phrasing.suggested_options
-        .filter((option): option is string => typeof option === 'string')
-        .map((option) => option.trim())
-        .filter(Boolean)
-        .slice(0, 4)
-    : [];
+  const candidateOptions = normalizeSuggestedOptions(phrasing?.suggested_options);
   return {
     question,
     suggested_options:
@@ -1052,6 +1045,17 @@ function asIso(value: unknown): string {
 }
 
 function mapSession(row: Record<string, unknown>): GuidedCreationSession {
+  const generated = parseJson<AgentPackageSnapshot | null>(
+    row.generated_snapshot_json,
+    null,
+  );
+  const hasAgentResult =
+    row.status === 'completed' &&
+    generated?.sourceSessionId === String(row.id) &&
+    row.package_id &&
+    row.skill_id &&
+    row.skill_version_id &&
+    row.package_version_id;
   const storedDraft = parseJson<Record<string, unknown>>(row.draft_json, {});
   const storedStates = parseJson<
     Partial<Record<GuidedDraftField, GuidedFieldState>>
@@ -1141,6 +1145,21 @@ function mapSession(row: Record<string, unknown>): GuidedCreationSession {
     created_at: asIso(row.created_at),
     updated_at: asIso(row.updated_at),
     completed_at: row.completed_at ? asIso(row.completed_at) : null,
+    generatedAgent:
+      hasAgentResult && generated
+        ? {
+            agentId: String(row.package_id),
+            skillId: String(row.skill_id),
+            skillVersionId: String(row.skill_version_id),
+            packageVersionId: String(row.package_version_id),
+            sourceSessionId: String(row.id),
+            name: generated.name,
+            description: generated.description,
+            instructions: generated.agentMd,
+            model: String(row.model || config.llmModel),
+            skills: generated.skills,
+          }
+        : null,
   };
 }
 
@@ -3004,6 +3023,13 @@ export async function confirmGuidedCreation(input: {
     input.on_phase?.('validating');
 
     input.on_phase?.('saving');
+    if (config.generationAgentEnabled !== false)
+      snapshot.sourceSessionId = input.session_id;
+    if (config.generationAgentEnabled !== false) {
+      snapshot.agentMd =
+        snapshot.agentMd.trim() ||
+        '你是一位教学助手。遵循已启用 Skill 的工作方法，根据用户的教学目标完成任务；信息不足时先询问，并明确说明依据与边界。';
+    }
     await withTransaction(async (client) => {
       const locked = await client.query<Record<string, unknown>>(
         `select id
@@ -3034,7 +3060,12 @@ export async function confirmGuidedCreation(input: {
         input.auth_user_id,
         snapshot!,
         'generated',
+        session.model?.trim() || config.llmModel,
       );
+      snapshot!.skills = snapshot!.skills.map((skill) => ({
+        ...skill,
+        originPackageId: String(created.packageId),
+      }));
       const mapping = await client.query<Record<string, unknown>>(
         `select skill_id, skill_version_id
            from agent_package_version_skills
@@ -3062,6 +3093,8 @@ export async function confirmGuidedCreation(input: {
                 package_id = $7,
                 skill_id = $8,
                 skill_version_id = $9,
+                package_version_id = $11,
+                model = $12,
                 error_json = null,
                 completed_at = now(),
                 updated_at = now()
@@ -3081,6 +3114,8 @@ export async function confirmGuidedCreation(input: {
           skillId,
           skillVersionId,
           snapshot!.skills[0]?.name || snapshot!.name,
+          created.packageVersionId,
+          session.model?.trim() || config.llmModel,
         ],
       );
       if (completed.rowCount !== 1) {
