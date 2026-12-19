@@ -398,6 +398,7 @@
   min-width: 0;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 0 2px 1px;
 }
@@ -411,8 +412,8 @@
   display: inline-flex;
   width: auto;
   min-width: 0;
-  height: 44px;
-  min-height: 44px;
+  height: 36px;
+  min-height: 36px;
   align-items: center;
   justify-content: center;
   gap: 6px;
@@ -2014,26 +2015,39 @@
 .skill-composer-helper-left,
 .skill-composer-helper-right {
   display: flex;
+  min-width: 0;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.skill-clear-chat-button {
+.skill-test-composer .skill-clear-chat-button {
   display: inline-flex;
+  width: auto;
+  min-height: 36px;
+  height: auto;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border: 1px solid var(--workspace-border);
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
   border-radius: var(--workspace-radius-sm, 6px);
   background: transparent;
-  color: var(--workspace-muted);
+  color: var(--muted-foreground);
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.skill-clear-chat-button:hover {
+.skill-test-composer .skill-clear-chat-button:hover {
+  background: var(--destructive-soft);
   border-color: var(--workspace-danger, #c24141);
   color: var(--workspace-danger, #c24141);
+}
+
+.skill-test-composer .skill-clear-chat-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .skill-composer-char-count {
@@ -2043,9 +2057,10 @@
 }
 
 .skill-composer-disclaimer {
-  margin: 6px 2px 0;
-  color: var(--workspace-muted);
+  margin: 5px 2px 0;
+  color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1.45;
   text-align: center;
+  overflow-wrap: anywhere;
 }
