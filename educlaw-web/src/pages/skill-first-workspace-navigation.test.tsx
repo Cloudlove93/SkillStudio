@@ -1605,7 +1605,7 @@ it('keeps the newest repository summary when refresh responses arrive out of ord
   });
   await act(async () => button('刷新版本')!.click());
   await act(async () => button('刷新版本')!.click());
-  await act(async () => button('技能库')!.click());
+  await act(async () => button('返回 Skill 仓库')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(
@@ -1714,7 +1714,7 @@ it.each(['rollback', 'discard', 'restore'] as const)(
       await act(async () => {});
       expect(container.querySelector('.skill-version-confirm')).toBeNull();
     });
-    await act(async () => button('技能库')!.click());
+    await act(async () => button('返回 Skill 仓库')!.click());
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(

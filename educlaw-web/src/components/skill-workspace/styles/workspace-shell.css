@@ -27,6 +27,14 @@
 .skill-workspace-root.is-left-collapsed {
   --skill-sidebar-current: 58px;
 }
+.skill-workspace-root.is-focus-page {
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: 0;
+}
+.skill-workspace-root.is-focus-page .skill-content-column {
+  border-left: 0;
+  border-radius: 0;
+}
 .skill-workspace-root.is-context-open {
   --skill-context-current: var(--skill-context-width);
 }

@@ -214,7 +214,7 @@ describe('resumable Skill run lifecycle', () => {
         ?.click(),
     );
   }
-  it('renders composer controls with thinking, shortcut and safety disclaimer', async () => {
+  it('renders composer controls with thinking and shortcut', async () => {
     await render();
 
     expect(
@@ -226,7 +226,8 @@ describe('resumable Skill run lifecycle', () => {
     expect(container.querySelector('.skill-composer-helper-row')).not.toBeNull();
     expect(container.textContent).toContain('深度思考');
     expect(container.textContent).toContain('Enter 发送');
-    expect(container.textContent).toContain('请勿输入学生个人信息');
+    expect(container.textContent).not.toContain('请勿输入学生个人信息');
+    expect(container.textContent).not.toContain('AI 生成内容');
   });
   it('moves one activity status below streaming text and removes it on success', async () => {
     api.startArenaRun.mockResolvedValue(

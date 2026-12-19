@@ -2161,11 +2161,3 @@
   font-variant-numeric: tabular-nums;
 }
 
-.skill-composer-disclaimer {
-  margin: 5px 2px 0;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 1.45;
-  text-align: center;
-  overflow-wrap: anywhere;
-}

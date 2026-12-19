@@ -592,9 +592,6 @@ export function SkillRunWorkspace({
             </span>
           </div>
         </div>
-        <p className="skill-composer-disclaimer">
-          AI 生成内容请结合教学实际核实 · 请勿输入学生个人信息
-        </p>
       </div>
       {clearConfirmOpen ? (
         <div

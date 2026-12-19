@@ -57,7 +57,6 @@ type Props = {
   conversationRunningIds?: ReadonlySet<string>;
   completedConversationIds?: ReadonlySet<string>;
   onToggle: () => void;
-  onAgents?: () => void;
   onNavigate: (section: Exclude<InnoSkillNavSection, 'create'>) => void;
   onSelectDraft: (session: GuidedCreationSession) => void;
   onSelectGenerated: (session: GuidedCreationSession) => void;
@@ -208,14 +207,12 @@ export function InnoSkillSidebar(props: Props) {
           label="新建 Skill"
           onClick={() => props.onNavigate('home')}
         />
-        {props.onAgents ? (
-          <NavButton
-            active={props.activeSection === 'agents'}
-            icon={<Bot />}
-            label="我的 Agent"
-            onClick={props.onAgents}
-          />
-        ) : null}
+        <NavButton
+          active={props.activeSection === 'agents'}
+          icon={<Bot />}
+          label="我的 Agent"
+          onClick={() => props.onNavigate('agents')}
+        />
         <NavButton
           active={props.activeSection === 'my-skills'}
           icon={<BookOpen />}

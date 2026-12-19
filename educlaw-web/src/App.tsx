@@ -11,7 +11,8 @@ import { useAuthStore } from './stores/auth'
 const AdminPage = lazy(() => import('./pages/AdminPage'))
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const SkillFirstWorkspace = lazy(() => import('./pages/SkillFirstWorkspace'))
-const WorkflowDemo = lazy(() => import('./pages/WorkflowDemo'))
+const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'))
+const WorkflowPage = lazy(() => import('./pages/WorkflowPage'))
 
 function RouteFallback() {
   return (
@@ -83,10 +84,10 @@ function AppRoutes() {
       <Routes>
         <Route path="/login" element={isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />} />
         <Route path="/" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
-        <Route path="/agents" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
+        <Route path="/agents" element={<RequireAuth><AgentWorkspacePage /></RequireAuth>} />
         <Route path="/skills" element={<RequireAuth><SkillFirstWorkspace /></RequireAuth>} />
         <Route path="/legacy" element={<Navigate to="/" replace />} />
-        <Route path="/workflow" element={<RequireAuth><WorkflowDemo /></RequireAuth>} />
+        <Route path="/workflow" element={<RequireAuth><WorkflowPage /></RequireAuth>} />
         <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
