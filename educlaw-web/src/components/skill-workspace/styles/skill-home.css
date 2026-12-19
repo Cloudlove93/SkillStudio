@@ -357,6 +357,11 @@
   display: none;
 }
 
+/* Agent / 工作流作为主区页面时同样不显示右侧收起条。 */
+.skill-workspace-root.is-embedded-page .workspace-inspector:not(.is-open) {
+  display: none;
+}
+
 .skill-content-page {
   width: 100%;
   padding: 36px clamp(28px, 4vw, 48px) 80px;

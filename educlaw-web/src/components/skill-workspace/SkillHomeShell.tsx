@@ -117,7 +117,11 @@ export function SkillHomeShell({
             })}
           </nav>
 
-          <div className="skill-home-tab-panel" role="tabpanel">
+          <div
+            className="skill-home-tab-panel"
+            role="tabpanel"
+            key={activeView}
+          >
             {children}
           </div>
         </div>

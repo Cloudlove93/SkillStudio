@@ -160,8 +160,8 @@
 产品反馈：① 运行输入区的「AI 生成内容请结合教学实际核实 · 请勿输入学生个人信息」不要再带；② 前端层级太多、层层嵌套，宁可打开新页面。
 
 - **移除免责声明**：删除 run/test 输入区底部的免责声明文案与对应 CSS（输入安全提示与自动脱敏仍保留，但不再常驻提示语）。相关测试改为断言不再出现「请勿输入学生个人信息 / AI 生成内容」。
-- **我的 Agent 独立页面**：`/agents` 直接渲染 `AgentWorkspacePage`（自带「返回 SkillStudio」顶栏），不再嵌在 Skill 工作台里；侧栏「我的 Agent」是普通跳转，Agent 页面没有全局侧栏，只有 Agent 列表 + 工作区两栏。
-- **工作流库独立页面**：新增 `WorkflowPage`（`/workflow`）：顶栏「返回 SkillStudio」+ 工作流库列表；新建/继续编辑进入画布，画布内「工作流库」返回列表。侧栏「工作流库」直接跳转 `/workflow`，不再在工作台里嵌库/画布。
+- **我的 Agent 独立页面**（已被 2026-12-19 深夜「固定左栏 + 主区切换」取代，见下节）：`/agents` 直接渲染 `AgentWorkspacePage`（自带「返回 SkillStudio」顶栏），不再嵌在 Skill 工作台里；侧栏「我的 Agent」是普通跳转，Agent 页面没有全局侧栏，只有 Agent 列表 + 工作区两栏。
+- **工作流库独立页面**（已被 2026-12-19 深夜「固定左栏 + 主区切换」取代，见下节）：新增 `WorkflowPage`（`/workflow`）：顶栏「返回 SkillStudio」+ 工作流库列表；新建/继续编辑进入画布，画布内「工作流库」返回列表。侧栏「工作流库」直接跳转 `/workflow`，不再在工作台里嵌库/画布。
 - **Skill 页面独立呈现**：技能概览、版本管理、管理设置、版本对比（`view=overview|versions|settings|arena`）不再套全局侧栏，整页只有「返回 Skill 仓库 + Skill 标题/标签页 + 内容」；调试台（`debug|run|optimize`）保留侧栏作为会话与未完成草稿的上下文导航。侧栏隐藏后，版本页返回仓库改用页头「返回 Skill 仓库」。
 - 同步更新：`app-routes.test.ts` 路由契约（`/workflow` → `WorkflowPage`、`/agents` → `AgentWorkspacePage`）；两条版本页测试改用「返回 Skill 仓库」回仓库。
 - 验证：Web 485 项 + 契约 116 项通过；类型门禁新增 0；lint 0 error；build 通过；8082 合并镜像重建后逐页复核（`browser/flat/`）：首页/技能库/调试台保留侧栏，Agent 与工作流为独立页，Skill 概览/版本/对比为聚焦页，运行页已无免责声明且保留深度思考、清空对话、发送提示；390×844 五个页面均无横向溢出；0 控制台错误、0 失败请求。
@@ -199,6 +199,19 @@
 - **深色模式根背景仍是亮色**：内容层已是深色，但 `.skill-workspace-root` 背景保持 `#f6f6fb`。修：深色覆盖为 `#0e1016`；实测首页/概览/运行/对比/Agent/工作流各层深色一致，主要文字对比度 7.1–16.8；亮色 5.0–19.3（用近邻背景合成计算，均 ≥ 4.5）。
 - **Agent 长页顶栏不吸顶**：Agent 页高约 1267px，滚动后「返回 SkillStudio」与主题切换消失。修：顶栏 sticky + 毛玻璃；滚动 367px 后仍在 top=0 可见。
 - 其它呈现核对：浅色/深色均无横向溢出；390 首页/技能库/Skill 页/运行页/Agent/工作流均无横向溢出，首页与技能库导航按钮不与内容重叠；Skill 标签栏在 390 可横向滚动（`overflow-x: auto`，354/470）；Agent 列表、草稿等长标题带省略号；Agent/Workflow 独立页与 Skill 页面统一主色 `#584cff` 与字体栈；预览截图已刷新（`browser/look/`）。
+
+### 2026-12-19 深夜 导航/转场再设计（固定左栏 + 主区切换 + Agent 展示布局）
+
+反馈：「跳转有点太生硬了，不丝滑」「重做 Agent 之类的展示布局」「左侧栏不能动」。据此推翻扁平化阶段的独立页/无侧栏做法，改为**固定左栏 + 主区页面切换**（本节取代上文「独立页面 / 聚焦页无侧栏」相关描述）：
+
+- **左栏固定常驻**：移除 `isSkillFocusPage ? null : 侧栏` 的隐藏逻辑，所有视图（首页/技能库/Skill 概览·版本·设置·调试·运行·对比/Agent/工作流）都在 `/skills` 工作台内切换，左栏 DOM 不重建；`is-focus-page` 只保留隐藏右侧 46px 收起条的作用（不再改单列网格）。
+- **同页切换替代整页跳转**：`SkillWorkspaceView` 增加 `agents`、`workflow`；侧栏「我的 Agent / 工作流库」改为 `dispatchWorkspace + replaceSearch(?view=…)`，pathname 不变。`/agents`、`/workflow` 旧地址由 `WorkspaceSectionRedirect` 重定向到 `/skills?view=agents|workflow` 并保留查询参数（`skillId`、`autochat` 等）；刷新 `?view=agents&agentId=…&conversation=…` 仍停在当前 Agent 与对话。`AgentWorkspacePage.tsx`、`WorkflowPage.tsx` 删除。
+- **转场**：主区视图切换 `skill-view-in`（240ms 淡入 + 上移 8px）；Skill 标签面板 `skill-fade-in`（200ms，`key={activeView}`）；运行/对比/优化页与 Agent 配置/对话卡淡入；侧栏选中态 160ms 过渡；`prefers-reduced-motion: reduce` 下全部关闭。动效只作用于动画期间，不保留 transform，避免影响主区内的 fixed 弹窗定位。
+- **Agent 展示布局重做**：去掉「全局左栏 + Agent 侧栏」套娃。`.agent-workspace-page` 内：`.agent-workspace-panel` 改单列居中（min(1180px,100%)）；`.agent-sidebar` 变顶部标题行（我的 Agent · 数量 · 说明 · 新建 Agent）；`.agent-list` 变横向卡片行（每张 210–300px、选中态主色描边、横向滚动）；`.agent-main` 下置单列，配置卡 960px 居中；DOM/ARIA 类名不变，原 16 项 Agent 测试零改动通过。同时清除上一轮遗留的 `.agent-workspace-embedded` 死样式。
+- **工作流**：`WorkflowLibrary` / `WorkflowDemo`（embedded）直接渲染在主区（`skill-main-stage.is-workflow` 内部滚动），库 ↔ 编辑器通过主区 key 切换淡入；画布 566×558、页面高度 900。
+- **Agent 入口联动**：运行页「进入 Agent 工作区」改为同页跳到 `?view=agents&skillId=…&autochat=1`（自动建会话，实测 conversation=21）；Agent 卡片「打开 Skill」回同一工作台 Skill 概览。
+- **移动端/深色适配**：导航按钮在所有页面显示，调试/运行/概览/对比/Agent（标题让位 58px）/工作流（让位 52px）均不重叠；Agent 卡片 390 下 230px 横滑；Agent/工作流深色画布统一 `#0e1016`。
+- **验证**：`probe-shell.js` 20 项（左栏标记全程保留、URL、Agent 布局、打开 Skill、进入 Agent、刷新、重定向）全过；`probe-shell2.js` 1280/390/深色全过；`audit-look.js` 20 项全过；新增 `skill-first-workspace-sections.test.tsx`（2 项：左栏常驻切换、深链进入）与视觉契约（固定左栏/主区动画/Agent 卡片行/旧地址重定向）；实拍 `browser/shell/`、`browser/look/` 已重拍。
 
 ## 同步核对
 

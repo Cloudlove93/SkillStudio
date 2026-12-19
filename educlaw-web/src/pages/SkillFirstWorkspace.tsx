@@ -132,6 +132,13 @@ const SkillDetailWorkspace = lazy(() =>
     (module) => ({ default: module.SkillDetailWorkspace }),
   ),
 );
+const AgentWorkspacePanel = lazy(() =>
+  import('../components/agent-workspace/AgentWorkspacePanel').then(
+    (module) => ({ default: module.AgentWorkspacePanel }),
+  ),
+);
+const WorkflowDemo = lazy(() => import('./WorkflowDemo'));
+const WorkflowLibrary = lazy(() => import('./WorkflowLibrary'));
 
 type StreamError = { code: string; message: string; retryable: boolean };
 
@@ -262,6 +269,10 @@ function SkillFirstWorkspaceContent() {
     useRef<Promise<GuidedCreationSessionDetail> | null>(null);
   const [multimodalCreationKey, setMultimodalCreationKey] = useState(0);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [workflowLibraryOpen, setWorkflowLibraryOpen] = useState(true);
+  const [workflowPackageId, setWorkflowPackageId] = useState<
+    string | undefined
+  >();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -801,6 +812,19 @@ function SkillFirstWorkspaceContent() {
       // Explicit "new Skill" actions clear session state themselves. Route
       // synchronization must not erase a draft that openSession just loaded.
       dispatchWorkspace({ type: 'navigate', view: 'create' });
+      return;
+    }
+    if (route.view === 'agents' || route.view === 'workflow') {
+      setSession(null);
+      setGenerationHistory(null);
+      setSelectedSessionId(null);
+      selectedRef.current = null;
+      setPendingGuidedMessage(null);
+      if (route.view === 'workflow') {
+        setWorkflowLibraryOpen(true);
+        setWorkflowPackageId(undefined);
+      }
+      dispatchWorkspace({ type: 'navigate', view: route.view });
       return;
     }
     if (PORTAL_VIEWS.has(route.view)) {
@@ -2240,6 +2264,8 @@ function SkillFirstWorkspaceContent() {
   const workspaceSkills = workspaceSkillKeys
     .map((key) => repositorySkills.find((skill) => skill.key === key))
     .filter((skill): skill is RepositorySkill => Boolean(skill));
+  const agentsView = workspaceState.activeView === 'agents';
+  const workflowView = workspaceState.activeView === 'workflow';
   const isRepositoryView =
     workspaceState.activeView === 'repository' ||
     workspaceState.activeView === 'my-skills';
@@ -2272,16 +2298,34 @@ function SkillFirstWorkspaceContent() {
       ? selectedSessionId
       : null;
   const activeDebugSkillKey = isDebugNavigation ? activeSkillKey : null;
-  const activeSidebarSection: InnoSkillNavSection | null =
-    isGenerationNavigation ||
-    isIndependentWorkspaceNavigation ||
-    selectedSidebarSessionId
-      ? null
-      : isRepositoryView || activeSkill
-        ? 'my-skills'
-        : workspaceState.activeView === 'create' || session
-          ? 'create'
-          : 'home';
+  const activeSidebarSection: InnoSkillNavSection | null = agentsView
+    ? 'agents'
+    : workflowView
+      ? 'workflow-library'
+      : isGenerationNavigation ||
+          isIndependentWorkspaceNavigation ||
+          selectedSidebarSessionId
+        ? null
+        : isRepositoryView || activeSkill
+          ? 'my-skills'
+          : workspaceState.activeView === 'create' || session
+            ? 'create'
+            : 'home';
+
+  // 预取常用视图代码块：切换 Agent / Skill / 工作流时不再闪「正在打开工作区」。
+  useEffect(() => {
+    if (!repositoryReady) return;
+    const timer = window.setTimeout(() => {
+      void import('../components/agent-workspace/AgentWorkspacePanel');
+      void import('../components/skill-workspace/SkillDetailWorkspace');
+      void import('./WorkflowLibrary');
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [repositoryReady]);
+  useEffect(() => {
+    if (!workflowView) return;
+    void import('./WorkflowDemo');
+  }, [workflowView]);
 
   const detailView = (
     [
@@ -2312,8 +2356,7 @@ function SkillFirstWorkspaceContent() {
       detailView === 'debug' ||
       detailView === 'versions' ||
       detailView === 'settings');
-  // 技能「页面」（概览 / 版本 / 设置 / 版本对比）不套全局侧栏，直接作为独立页面展示；
-  // 调试台（debug / run / optimize）保留侧栏作为会话与草稿的上下文导航。
+  // 左侧导航固定不动；概览 / 版本 / 设置 / 版本对比只收起右侧 inspector 轨。
   const isSkillFocusPage =
     Boolean(activeSkill) &&
     ['overview', 'versions', 'settings', 'arena'].includes(
@@ -2386,19 +2429,17 @@ function SkillFirstWorkspaceContent() {
 
   return (
     <div
-      className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${mobileNavOpen ? 'is-mobile-nav-open' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${isCreationHome ? 'is-create-home' : ''} ${isSkillHomeView ? 'is-skill-home' : ''} ${isSkillFocusPage ? 'is-focus-page' : ''}`}
+      className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${mobileNavOpen ? 'is-mobile-nav-open' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${isCreationHome ? 'is-create-home' : ''} ${isSkillHomeView ? 'is-skill-home' : ''} ${isSkillFocusPage ? 'is-focus-page' : ''} ${agentsView || workflowView ? 'is-embedded-page' : ''}`}
       style={
         {
           '--skill-context-current': inspectorState.open
             ? `${inspectorWidth}px`
-            : isSkillHomeView || isSkillFocusPage
+            : isSkillHomeView || isSkillFocusPage || agentsView || workflowView
               ? '0px'
               : '46px',
         } as React.CSSProperties
       }
     >
-      {isSkillFocusPage ? null : (
-        <>
       <button
         type="button"
         className="skill-mobile-nav-toggle"
@@ -2453,14 +2494,40 @@ function SkillFirstWorkspaceContent() {
           setMobileNavOpen(false);
           if (section === 'agents') {
             closeInspector({ force: true });
-            navigate('/agents');
+            dispatchWorkspace({ type: 'navigate', view: 'agents' });
+            const nextSearch = '?view=agents';
+            if (location.search !== nextSearch) {
+              navigate(
+                {
+                  pathname: location.pathname,
+                  search: nextSearch,
+                  hash: location.hash,
+                },
+                { replace: false },
+              );
+            }
             return;
           }
           if (section === 'workflow-library') {
             closeInspector({ force: true });
-            navigate('/workflow');
+            setWorkflowLibraryOpen(true);
+            setWorkflowPackageId(undefined);
+            dispatchWorkspace({ type: 'navigate', view: 'workflow' });
+            const nextSearch = '?view=workflow';
+            if (location.search !== nextSearch) {
+              navigate(
+                {
+                  pathname: location.pathname,
+                  search: nextSearch,
+                  hash: location.hash,
+                },
+                { replace: false },
+              );
+            }
             return;
           }
+          setWorkflowLibraryOpen(true);
+          setWorkflowPackageId(undefined);
           void openPortalView(section);
         }}
         onSelectDraft={(item) => void openSession(item)}
@@ -2480,8 +2547,6 @@ function SkillFirstWorkspaceContent() {
         onAdmin={() => navigate('/admin')}
         onLogout={logout}
       />
-        </>
-      )}
       <div className="skill-content-column">
         <div className="skill-main-column">
           <SkillPinnedUpdate
@@ -2492,22 +2557,70 @@ function SkillFirstWorkspaceContent() {
           <div
             id="main-content"
             tabIndex={-1}
-            className={`skill-main-stage ${isRepositoryView ? 'is-repository skill-primary-scroll-surface' : ''}`}
+            className={`skill-main-stage ${isRepositoryView ? 'is-repository skill-primary-scroll-surface' : ''} ${agentsView ? 'is-agents skill-primary-scroll-surface' : ''} ${workflowView ? 'is-workflow skill-primary-scroll-surface' : ''}`}
             key={
-              isRepositoryView
-                ? 'my-skills'
-                : activeSkill
-                  ? `skill-${activeSkill.packageId}-${activeSkill.skillId}`
-                  : generationHistory
-                    ? `history-${generationHistory.id}`
-                    : session?.id ||
-                      (workspaceState.activeView === 'home' ? 'home' : 'new')
+              agentsView
+                ? 'agents'
+                : workflowView
+                  ? `workflow-${workflowLibraryOpen ? 'library' : (workflowPackageId ?? 'new')}`
+                  : isRepositoryView
+                    ? 'my-skills'
+                    : activeSkill
+                      ? `skill-${activeSkill.packageId}-${activeSkill.skillId}`
+                      : generationHistory
+                        ? `history-${generationHistory.id}`
+                        : session?.id ||
+                          (workspaceState.activeView === 'home' ? 'home' : 'new')
             }
           >
             <Suspense
               fallback={<SkillWorkspaceLoadingState label="正在打开工作区" />}
             >
-              {workspaceState.activeView === 'home' ? (
+              {agentsView ? (
+                <div className="agent-workspace-shell agent-workspace-page">
+                  <AgentWorkspacePanel
+                    token={token}
+                    onOpenSkill={(skill) => {
+                      const key = `${skill.packageId}:${skill.skillId}`;
+                      const found = repositorySkills.find(
+                        (item) => item.key === key,
+                      );
+                      if (found) {
+                        setSelectedRepositorySkill(found);
+                        dispatchWorkspace({ type: 'navigate', view: 'overview' });
+                        replaceWorkspaceRoute('overview', key, true);
+                      } else {
+                        void openGeneratedSkill(skill.skillId);
+                      }
+                    }}
+                  />
+                </div>
+              ) : workflowView ? (
+                workflowLibraryOpen ? (
+                  <div className="workflow-page">
+                    <WorkflowLibrary
+                      token={token}
+                      onCreate={() => {
+                        setWorkflowPackageId(undefined);
+                        setWorkflowLibraryOpen(false);
+                      }}
+                      onOpen={(packageId) => {
+                        setWorkflowPackageId(packageId);
+                        setWorkflowLibraryOpen(false);
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div className="workflow-page is-editor">
+                    <WorkflowDemo
+                      embedded
+                      token={token}
+                      packageId={workflowPackageId}
+                      onOpenLibrary={() => setWorkflowLibraryOpen(true)}
+                    />
+                  </div>
+                )
+              ) : workspaceState.activeView === 'home' ? (
                 creationEntry
               ) : isRepositoryView ? (
                 <SkillRepositoryWorkspace
@@ -2524,11 +2637,17 @@ function SkillFirstWorkspaceContent() {
                 <SkillDetailWorkspace
                   token={token}
                   skill={activeSkill}
-                  onAttachToAgent={() =>
-                    navigate(
-                      `/agents?skillId=${encodeURIComponent(activeSkill.skillId)}&autochat=1`,
-                    )
-                  }
+                  onAttachToAgent={() => {
+                    const params = new URLSearchParams();
+                    params.set('view', 'agents');
+                    params.set('skillId', activeSkill.skillId);
+                    params.set('autochat', '1');
+                    navigate({
+                      pathname: location.pathname,
+                      search: `?${params.toString()}`,
+                      hash: location.hash,
+                    });
+                  }}
                   repositorySkill={currentRepositorySkill}
                   view={detailView}
                   versions={versions}

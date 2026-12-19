@@ -129,4 +129,56 @@ describe('Skill workspace visual contract', () => {
       /\.skill-(?:thinking|reasoning)[^{]*\{[^}]*(?:linear-gradient|radial-gradient)/s,
     );
   });
+
+  it('keeps the fixed sidebar shell, embeds Agent/Workflow as pages, and animates view changes motion-safely', () => {
+    const shell = read('./styles/workspace-shell.css');
+    const agent = read('../agent-workspace/agent-workspace.css');
+    const page = read('../../pages/SkillFirstWorkspace.tsx');
+    const app = read('../../App.tsx');
+
+    // 主区切换：上移淡入；标签切换只淡入；尊重减少动效偏好
+    expect(shell).toContain('@keyframes skill-view-in');
+    expect(shell).toMatch(
+      /\.skill-main-stage\s*\{[^}]*animation:\s*skill-view-in/s,
+    );
+    expect(shell).toMatch(
+      /\.skill-home-tab-panel\s*\{[^}]*animation:\s*skill-fade-in/s,
+    );
+    expect(shell).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.skill-main-stage[\s\S]*animation:\s*none/s,
+    );
+
+    // 固定左栏：聚焦页不再改单列；Agent/工作流在主区内滚动
+    expect(shell).not.toContain('.skill-workspace-root.is-focus-page {');
+    expect(shell).toMatch(
+      /\.skill-main-stage\.is-agents,\s*\.skill-main-stage\.is-workflow\s*\{[^}]*overflow-y:\s*auto/s,
+    );
+
+    // Agent 页面：不再叠第二根侧栏，列表改为顶部横向卡片行
+    expect(agent).toContain('.agent-workspace-page .agent-workspace-panel');
+    expect(agent).toMatch(
+      /\.agent-workspace-page \.agent-workspace-panel\s*\{[^}]*flex-direction:\s*column/s,
+    );
+    expect(agent).toMatch(
+      /\.agent-workspace-page \.agent-list\s*\{[^}]*flex-direction:\s*row/s,
+    );
+    expect(agent).not.toContain('.agent-workspace-embedded');
+    expect(agent).toMatch(
+      /\.agent-workspace-page \.agent-sidebar\s*\{[^}]*border-right:\s*0/s,
+    );
+
+    // 页面内切换：左栏始终渲染，Agent / 工作流 / 技能页都留在 /skills 工作台
+    expect(page).not.toContain('isSkillFocusPage ? null :');
+    expect(page).toContain('<AgentWorkspacePanel');
+    expect(page).toContain('<WorkflowLibrary');
+    expect(page).toContain('<WorkflowDemo');
+    expect(page).not.toContain("navigate('/agents')");
+    expect(page).not.toContain("navigate('/workflow')");
+    expect(page).toContain("dispatchWorkspace({ type: 'navigate', view: 'agents' })");
+
+    // 旧地址兼容：/agents 与 /workflow 重定向到带左栏的工作台
+    expect(app).toContain('function WorkspaceSectionRedirect');
+    expect(app).toContain('<WorkspaceSectionRedirect view="agents" />');
+    expect(app).toContain('<WorkspaceSectionRedirect view="workflow" />');
+  });
 });

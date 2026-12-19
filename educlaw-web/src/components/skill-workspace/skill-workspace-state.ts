@@ -12,7 +12,9 @@ export type SkillWorkspaceView =
   | 'optimize'
   | 'versions'
   | 'settings'
-  | 'report';
+  | 'report'
+  | 'agents'
+  | 'workflow';
 
 export interface SkillPinnedUpdate {
   id: string;
@@ -51,7 +53,9 @@ export function skillWorkspaceReducer(
       view === 'debug' ||
       view === 'arena' ||
       view === 'versions' ||
-      view === 'settings'
+      view === 'settings' ||
+      view === 'agents' ||
+      view === 'workflow'
     ) {
       return {
         ...state,

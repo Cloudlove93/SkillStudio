@@ -84,6 +84,7 @@
   padding: 8px 12px;
   text-align: left;
   cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 .isk-nav-button:hover {

@@ -29,14 +29,6 @@
 .skill-workspace-root.is-left-collapsed {
   --skill-sidebar-current: 58px;
 }
-.skill-workspace-root.is-focus-page {
-  grid-template-columns: minmax(0, 1fr);
-  padding-left: 0;
-}
-.skill-workspace-root.is-focus-page .skill-content-column {
-  border-left: 0;
-  border-radius: 0;
-}
 .skill-workspace-root.is-context-open {
   --skill-context-current: var(--skill-context-width);
 }
@@ -1931,12 +1923,79 @@
   }
 }
 
-/* 移动端：左上角固定导航按钮会与调试页返回按钮重叠，给带侧栏的页面让出位置。 */
+/* 视图切换动画：主区轻微上移淡入，技能页标签切换只做淡入，避免整页硬切。 */
+@keyframes skill-view-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes skill-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.skill-main-stage {
+  animation: skill-view-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.skill-home-tab-panel {
+  animation: skill-fade-in 200ms ease-out;
+}
+.skill-debug-run-page,
+.skill-arena-focus,
+.skill-optimize-workspace {
+  animation: skill-view-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .skill-main-stage,
+  .skill-home-tab-panel,
+  .skill-debug-run-page,
+  .skill-arena-focus,
+  .skill-optimize-workspace {
+    animation: none;
+  }
+}
+
+/* 固定左栏始终存在；Agent / 工作流是主区内的页面，滚动发生在主区内部。 */
+.skill-main-stage.is-agents,
+.skill-main-stage.is-workflow {
+  overflow-y: auto;
+  background: var(--workspace-canvas, #f6f6fb);
+}
+.skill-main-stage.is-agents > .agent-workspace-page,
+.skill-main-stage.is-workflow > .workflow-page {
+  min-height: 100%;
+}
+.workflow-page {
+  min-height: 100%;
+  background: var(--workspace-canvas, #f6f6fb);
+}
+.dark .workflow-page {
+  background: #0e1016;
+}
 @media (max-width: 767px) {
-  .skill-workspace-root:not(.is-focus-page) .skill-home-back {
+  /* 左上角固定导航按钮占位。 */
+  .skill-workspace-root .workflow-page {
+    padding-top: 52px;
+  }
+}
+
+/* 移动端：左上角固定导航按钮会与返回按钮重叠，给各页面返回入口让出位置。 */
+@media (max-width: 767px) {
+  .skill-workspace-root .skill-home-back {
     margin-left: 44px;
   }
-  .skill-workspace-root:not(.is-focus-page) .skill-debug-run-toolbar {
+  .skill-workspace-root .skill-debug-run-toolbar {
+    padding-left: 56px;
+  }
+  .skill-workspace-root .skill-focus-topbar {
     padding-left: 56px;
   }
 }
