@@ -496,17 +496,38 @@ export function SkillDetailWorkspace(props: Props) {
               threadId={props.selectedConversationId}
             />
           ) : props.view === 'arena' ? (
-            <SkillArenaWorkspace
-              token={props.token}
-              packageId={props.skill.packageId}
-              versions={props.versions}
-              currentVersionId={props.currentVersionId}
-              currentPackageVersionId={props.currentPackageVersionId}
-              onOptimizeAnswer={props.onOptimizeAnswer}
-              onCompleted={() => undefined}
-              rerunRequest={props.answerRerunRequest}
-              onRerunHandled={props.onRerunHandled}
-            />
+            <div className="skill-arena-focus">
+              <div className="skill-focus-topbar">
+                <button
+                  type="button"
+                  className="skill-text-button"
+                  onClick={() => props.onNavigate('overview')}
+                >
+                  <ArrowLeft size={15} aria-hidden="true" />
+                  返回 Skill 主页
+                </button>
+                <button
+                  type="button"
+                  className="skill-text-button"
+                  onClick={() => props.onNavigate('versions')}
+                >
+                  版本管理
+                </button>
+              </div>
+              <div className="skill-arena-focus-body">
+                <SkillArenaWorkspace
+                  token={props.token}
+                  packageId={props.skill.packageId}
+                  versions={props.versions}
+                  currentVersionId={props.currentVersionId}
+                  currentPackageVersionId={props.currentPackageVersionId}
+                  onOptimizeAnswer={props.onOptimizeAnswer}
+                  onCompleted={() => undefined}
+                  rerunRequest={props.answerRerunRequest}
+                  onRerunHandled={props.onRerunHandled}
+                />
+              </div>
+            </div>
           ) : null}
           {props.view === 'optimize' && (
             <SkillOptimizeWorkspace

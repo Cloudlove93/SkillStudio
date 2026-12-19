@@ -58,17 +58,7 @@
   color: var(--workspace-primary);
 }
 
-.agent-workspace-embedded {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.agent-workspace-embedded .agent-workspace-panel {
+.agent-workspace-panel {
   flex: 1;
   width: 100%;
   height: 100%;

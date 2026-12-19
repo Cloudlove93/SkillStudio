@@ -124,13 +124,23 @@ pnpm --filter educlaw-web exec vitest run src/components/skill-workspace/guided-
 
 后续默认由接手 AI 继续负责这个仓库。每次新会话先读本节和 [走查记录](acceptance/2026-12-11-innoskill-handoff-walkthrough.md)，再动代码；本节随状态更新。
 
-- 工作树/分支/HEAD 同上表；未提交状态：无。分支 `codex/innoskill-adaptive-creation` 已推送到 `Cloudlove93/SkillStudio`，当前 HEAD 为合并提交 `475e751`（合并 `main` 的 `afb80cd`），PR：https://github.com/Cloudlove93/SkillStudio/pull/10（目标 `main`，未合并）
-- 2026-12-19 合并 main 前端更新：采用 main 的 run/test 对话输入区（PR #11：免责声明「AI 生成内容请结合教学实际核实 · 请勿输入学生个人信息」、清空对话、深度思考开关、紧凑 helper 行与输入安全守卫），并接入 main 的「我的 Agent」工作区、「工作流库」、旧 Arena 会话历史（LegacyArenaHistory）与 Skill 详情的「进入 Agent 工作区」入口；保留本线四态对话共创、引导分级与保存后进入固定版本调试页（Skill-first）的流程。确认视图文案随 main 改为「确认这位 Agent 的工作方式」。
+- 工作树/分支/HEAD 同上表；未提交状态：无。分支 `codex/innoskill-adaptive-creation` 已推送到 `Cloudlove93/SkillStudio`；合并提交 `475e751`（合并 `main` 的 `afb80cd`）之上继续做了扁平化与全量复核修复，HEAD 以 `git log` 为准；PR：https://github.com/Cloudlove93/SkillStudio/pull/10（目标 `main`，未合并）
+- 2026-12-19 合并 main 前端更新：采用 main 的 run/test 对话输入区（PR #11：清空对话、深度思考开关、紧凑 helper 行与输入安全守卫；随 PR 带进来的免责声明随后按要求移除，见下条），并接入 main 的「我的 Agent」工作区、「工作流库」、旧 Arena 会话历史（LegacyArenaHistory）与 Skill 详情的「进入 Agent 工作区」入口；保留本线四态对话共创、引导分级与保存后进入固定版本调试页（Skill-first）的流程。确认视图文案随 main 改为「确认这位 Agent 的工作方式」。
 - 合并中同时修复 main 既有问题：Agent 工作区「恢复默认」调用不存在的 draftFrom/emptyDraft（改为 inputOf/emptyInput）；PR #11 视觉契约仍断言 44px（改 36px）；Compose 默认 origin 与测试不一致（测试改随 main 的 :8080）；手工编辑测试未预期 route 新传的 requestId；Agent 面板 3 个过期文案断言；工作流测试 any 与 lint。hashSkill 改为包含 bundle 内容、忽略来源字段（保证 bundle 版本哈希与旧无 bundle 哈希兼容）。
 - 合并后验收：web 485 项通过、server 1487 项通过（66 skipped）、`pnpm check:types` 新增诊断 0、`pnpm lint` 0 error（1 warning）、`pnpm build` 通过。8082 预览已用合并镜像重建：侧栏「新建 Skill / 我的 Agent / 技能库 / 工作流库」可用，运行页出现 PR #11 控件，四态创建与新手引导仍正常。
 - 2026-12-19 前端逐页检查：12 条路由 + 交互 + 四态创建闭环全部通过（0 控制台错误、0 失败请求、0 横向溢出，含 390×844 移动端）；恢复 Skill 级版本对比（合并时误删导致侧栏「版本对比」失效）并把「我的 Agent」跳转改为规范路径 `/agents`（刷新不再丢失）；展示页见 `C:/Users/19118/AppData/Local/EduSkill/handoff-20261211/demo/index.html`，截图在 `browser/audit/`。
 - 2026-12-19 前端扁平化（按产品反馈）：运行区删除「AI 生成内容请结合教学实际核实 · 请勿输入学生个人信息」及对应 CSS；「我的 Agent」改为独立页 `/agents`（AgentWorkspacePage，自带返回顶栏）、「工作流库」改为独立页 `/workflow`（新增 WorkflowPage）；Skill 概览/版本/管理设置/版本对比改为不套全局侧栏的聚焦页，调试台（debug/run/optimize）保留侧栏作为会话与草稿导航。测试与路由契约已同步，Web 485 + 契约 116 通过；逐页复核见 `browser/flat/`。
-- 未纳入本次合并的 main 行为（本线未采用）：main 将「无对话的 run/arena 视图」改为只读预览并只允许从 Agent 工作区发起对话；本线保留教师从调试页直接选版本新建对话运行。main 的「结果页恢复（resultSession）」与旧会话优先恢复的两条导航测试随之移除；Agent 结果页组件 GeneratedAgentResult 保留但本线保存后仍直接进入固定版本调试页。
+- 2026-12-19 全量复核（数据库门禁 + 真实交互）发现并修复：
+  - **改编迁移到新包失败**：main 合并带来的来源校验要求成对 `originPackageId`+`originSkillId`，而新生成 Skill 的快照只有指向自身的 `originPackageId`；「从已有版本改编 → 另存为新 Skill」因此报「Skill 来源不完整，请重新选择」。修：`adaptive-creation-base.ts` 读取底稿时用当前包内该 Skill 的行 ID 补齐 `originSkillId`（仅当来源为本包）。预览实测旧底稿与新生成底稿各改编成功，新包落库 `origin_package_id=3 / origin_skill_id=5`。
+  - **单 Skill 新会话被 Agent 策略拦截**：合并初 `arena.thread.create` 只放行 `optimize`，其余返回 422 `AGENT_REQUIRED`——导致保存后运行页首条消息、调试页新建对话、A/B 版本对比全部失败。本线保留 Skill-first，已放开 run/test/arena 的单 Skill 会话创建（optimize 仍标 `optimizationOnly`；旧 REST/compat 入口仍按 main 退役；Agent 工作区对话不受影响）。`actions.test.ts` 同步改为断言允许创建。
+  - **老 Skill 打不开创作记录**：草稿多时首屏 100 条全是草稿，已完成记录不在列表 → 点「创作记录」只弹「暂无可用的创作记录」。修：找不到时按 `status:['completed']` 再查一次；新增导航回归测试。实测 1:1 与 3:5 均可打开（最近生成 SKILL / 继续优化 / 生成记录 / 优化记录 / 全部对话记录）。
+  - **版本对比聚焦页没有返回入口**：侧栏隐藏后 `view=arena` 只能靠浏览器后退。修：加「返回 Skill 主页 / 版本管理」顶栏并补导航测试。
+  - **优化保存空改动生成幽灵版本**：模型声称改了但文件只多一个换行时仍会创建 package 版本（v4），而按去空白内容哈希不产生新 Skill 版本 → 提示「已保存为 Skill v4」但版本页只有 v1–v3。修：保存前比较前后快照的实质差异（trim 后 skillMd/agentMd/rubricMd/bundle），无变化直接报「没有产生实际差异」；新增单测。真实改动实测可正常生成 v4 且版本页一致。
+  - **其余门禁**：`generation-chain.postgres.test.ts` 启用即红（mock 缺 `checkDbConnection`、`getPackage` 不返回 model 却断言 `saved.model`）已修；DB 集成测试默认被跳过，需同时设 `TEST_ADAPTIVE_DATABASE_URL`/`DATABASE_URL`，另有 `GENERATION_CHAIN_POSTGRES_TESTS=1`、`HARDENING_POSTGRES_TESTS=1` 两组开关。
+  - 全量结果（带上述 DB 开关）：type 新增 0、lint 0 error（1 warning）、scripts 5、server 126 files / 1549 passed / 5 skipped（Gemini 外部依赖）、web 487、契约 116、build 通过。预览实测链路：单 Skill 新会话、A/B 版本对比、Agent 新会话与回复、工作流新建/校验/试跑/重开、版本编辑/对比/回退、四态创建、两种底稿改编、优化保存 v4、创作记录、404、暗色、移动端。
+  - **预览环境注意（重要）**：重建 server 必须走 `start.ps1`（或先导出 `LLM_BASE_URL/LLM_API_KEY/LLM_MODEL/LLM_BASELINE_MODEL/MEDIA_UPLOAD_TOKEN_SECRET/INTERNAL_WORKER_TOKENS` 再 compose up）。直接 `docker compose up -d --force-recreate educlaw-server` 会把 env 清空，实测症状：`RUN_FAILED`、"请先在个人设置配置 DeepSeek API Key"、个人 Key 保存 500。
+  - 预览数据已清理：保留 1:1（原始）与 3:5（本轮创建，v1–v4 一致）；删除测试产生的 `验收测试工作流`、两个改编副本与幽灵 v4。
+- 未纳入本次合并的 main 行为（本线未采用）：main 将「无对话的 run/arena 视图」改为只读预览并只允许从 Agent 工作区发起对话；本线保留教师从调试页直接选版本新建对话运行，并在合并后恢复了单 Skill 会话创建（main 的 `AGENT_REQUIRED` 拦截只保留给退役的旧 REST/compat 入口与 `optimizationOnly` 会话）。main 的「结果页恢复（resultSession）」与旧会话优先恢复的两条导航测试随之移除；Agent 结果页组件 GeneratedAgentResult 保留但本线保存后仍直接进入固定版本调试页。
 - 2026-12-12 验收：`pnpm check:types` 新增诊断 0；`pnpm lint` 通过；`pnpm test`（脚本/服务端/前端/media worker）通过；`pnpm build` 通过；数据库门禁 51 项通过；引导分级评测 24 例 exact 96%、adjacent 100%、stability 92%。
 - 2026-12-11 产品决定：取消行为态，保留对话萃取、材料提炼、改编迁移、专家编写四个能力；候选采纳只保留材料/底稿来源。已改 `SkillCreationHome` 方法列表、创建 Harness 候选提示词，并更新对应测试。
 - 同轮决定：素材菜单移除「课堂音视频 · 进入实录蒸馏工作台」入口（该路径未做好，不再作为创建入口）；媒体面板与已有媒体任务代码保留，不影响独立媒体路径。
@@ -139,7 +149,7 @@ pnpm --filter educlaw-web exec vitest run src/components/skill-workspace/guided-
 - 已验证：交接稿定向 53 项通过；数据库门禁 `adaptive-creation-service.integration.test.ts` 35 项通过（共 88 项）。`pnpm check:types` 新增诊断 0。四态改动后复跑 53 项仍通过，并新增 12 项创建方式/引导测试。
 - 浏览器复核（8082）：仅描述课堂做法时不再出现候选；上传 `material.txt` 后出现 4 条候选，出处均为 `material.txt`；教师追问“要不要写进 Skill”时系统反问而不自动生成候选。
 - 隔离预览仍在运行：`http://127.0.0.1:8082/skills`（合成教师身份 + 本机模型镜像，仅本机，勿对外）。走查文本与截图在 `C:/Users/19118/AppData/Local/EduSkill/handoff-20261211/browser/`，栈配置在同目录。
-- 已知优先风险：`personal-key.ts` 写死 `api.deepseek.com`/`deepseek-flash` 与部署 `LLM_BASE_URL` 不一致；迁移删旧唯一索引且不可回滚；预览失败被 409 掩盖且无日志；整理总结与预览的 goal 门禁不一致；候选重复；新线最终生成仍为单文件 SKILL.md（旧共创与底稿改编才是多文件 Bundle）。
+- 已知优先风险：`personal-key.ts` 写死 `api.deepseek.com`/`deepseek-flash` 与部署 `LLM_BASE_URL` 不一致（预览靠本地 `deepseek-mirror` 绕开）；预览重启若漏了 `start.ps1` 的环境变量会表现为模型/密钥不可用；迁移删旧唯一索引且不可回滚；预览失败被 409 掩盖且无日志；整理总结与预览的 goal 门禁不一致；候选重复；新线最终生成仍为单文件 SKILL.md（旧共创与底稿改编才是多文件 Bundle）；优化对话依赖模型给出真实文件改动，空白改动现在会被拒绝而不是生成新版本。
 - 下一步顺序：① 处理模型入口硬编码；② 修迁移可逆、错误可见性和门禁一致性；③ 新线生成接入多文件 Bundle（优先复用 `buildDialogueSkillBundle` 或 Arena Pi Bundle Creator）；④ 建生成质量基准并与 InnoAgent 对比；⑤ 真实网关/目标环境验收。
 - 操作边界：不要 `git clean`、不要在现工作树 reset/stash；不要动 8081 旧预览；交接只传配置键名与脱敏结果。
 

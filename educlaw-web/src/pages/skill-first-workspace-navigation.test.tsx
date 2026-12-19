@@ -1277,6 +1277,84 @@ it('resumes an unfinished guided draft after opening the Skill repository', asyn
   });
 });
 
+it('returns from the focused version-compare page to the Skill home and version management', async () => {
+  await Promise.all([
+    import('../components/skill-workspace/SkillDetailWorkspace'),
+    import('../components/skill-workspace/SkillArenaWorkspace'),
+  ]);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=arena&skill=7%3A11']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(container.textContent).toContain('版本对比');
+    expect(button('返回 Skill 主页')).toBeDefined();
+  });
+  await act(async () => button('返回 Skill 主页')!.click());
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(
+      new URLSearchParams(
+        container.querySelector('[data-route]')!.textContent!,
+      ).get('view'),
+    ).toBe('overview');
+  });
+  await act(async () => button('版本管理')!.click());
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(
+      new URLSearchParams(
+        container.querySelector('[data-route]')!.textContent!,
+      ).get('view'),
+    ).toBe('versions');
+  });
+});
+
+it('opens the creation history for an older Skill when the first page only lists drafts', async () => {
+  api.listGuidedCreations
+    .mockResolvedValueOnce({ items: [unfinishedGuidedDraft] })
+    .mockResolvedValueOnce({ items: [completedGuidedCreation] });
+  api.getGuidedCreationDetail.mockResolvedValue(completedGuidedCreation);
+  await Promise.all([
+    import('../components/skill-workspace/SkillDetailWorkspace'),
+    import('../components/skill-workspace/SkillGenerationHistoryPanel'),
+    import('../components/skill-workspace/SkillRunWorkspace'),
+  ]);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/?view=overview&skill=7%3A11']}>
+        <SkillFirstWorkspace />
+        <RouteEvidence />
+      </MemoryRouter>,
+    ),
+  );
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(button('创作记录')).toBeDefined();
+  });
+  await act(async () => button('创作记录')!.click());
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(api.listGuidedCreations).toHaveBeenLastCalledWith('test-token', {
+      status: ['completed'],
+      limit: 100,
+    });
+    expect(api.getGuidedCreationDetail).toHaveBeenCalledWith('test-token', {
+      session_id: 'generated-1',
+    });
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('create');
+    expect(container.textContent).toContain('生成记录');
+  });
+});
+
 it('opens the repository card homepage at the current version while version management stays list-only', async () => {
   const newerVersion = {
     ...version,

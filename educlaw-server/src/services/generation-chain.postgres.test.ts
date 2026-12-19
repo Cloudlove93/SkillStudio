@@ -13,6 +13,9 @@ beforeAll(async () => {
   db = await isolatedPostgres();
   vi.doMock('./db.js', () => ({
     query: (sql: string, values?: unknown[]) => db.pool.query(sql, values),
+    checkDbConnection: async () => {
+      await db.pool.query('select 1');
+    },
     withTransaction: async (work: (client: PoolClient) => Promise<unknown>) => {
       const client = await db.pool.connect();
       try {
@@ -152,7 +155,12 @@ it.runIf(enabled)(
       'generation-chain-owner',
       origin.packageId,
     );
-    expect(saved.model).toBe('test-model');
+    // getPackage 不返回 model（Agent 工作区走独立的 agents API），这里直接核对落库的模型。
+    const savedModel = await db.pool.query<{ model: string }>(
+      'select model from agent_packages where id = $1',
+      [origin.packageId],
+    );
+    expect(savedModel.rows[0]?.model).toBe('test-model');
     expect(saved.snapshot.skills).toHaveLength(1);
 
     const listed = await skills.listRepositorySkills({

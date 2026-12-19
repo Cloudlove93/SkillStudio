@@ -120,7 +120,7 @@
 
 合并内容：
 
-- **对话输入区（PR #11）**：run/test 输入区采用 main 版本，含「AI 生成内容请结合教学实际核实 · 请勿输入学生个人信息」、清空对话、深度思考开关、紧凑 helper 行与输入安全守卫；对应 CSS 随 main。
+- **对话输入区（PR #11）**：run/test 输入区采用 main 版本，含清空对话、深度思考开关、紧凑 helper 行与输入安全守卫；免责声明随 PR 带入后按产品要求移除（见下文「前端扁平化与文案调整」）。
 - **Agent 工作区与工作流库**：侧栏新增「我的 Agent」「工作流库」，`/agents` 与 `/workflow` 路由可用；Agent 工作区可绑定本仓库 Skill 并发起运行/测试对话；Skill 详情运行页新增「进入 Agent 工作区」。
 - **旧 Arena 会话**：选中单侧旧会话时显示 LegacyArenaHistory，不再误报版本绑定失败。
 - **保留本线**：四态对话共创（对话/材料/改编/规格）、引导分级、候选采纳、预览保存后进入固定版本调试页（Skill-first）；确认视图文案随 main 改为「确认这位 Agent 的工作方式」。
@@ -141,7 +141,7 @@
 8082 预览用合并后源码镜像重建并实测（`merge-*.txt/png`）：
 
 - 侧栏显示「新建 Skill / 我的 Agent / 技能库 / 工作流库」，添加素材菜单仍无「课堂音视频」；
-- 调试 Skill 运行页出现「返回调试会话」「进入 Agent 工作区」「本对话固定使用 v1」，输入区含深度思考、清空对话、Enter 发送提示与免责声明；
+- 调试 Skill 运行页出现「返回调试会话」「进入 Agent 工作区」「本对话固定使用 v1」，输入区含深度思考、清空对话、Enter 发送提示（免责声明随后按要求移除）；
 - `/agents` 正常打开，已绑定 Skill 并可新建运行/测试对话；
 - 四态创建与新手引导仍正常（「用日常的话说说课堂情况就行…」，回答带具体例子，不产生候选）。
 
@@ -165,6 +165,29 @@
 - **Skill 页面独立呈现**：技能概览、版本管理、管理设置、版本对比（`view=overview|versions|settings|arena`）不再套全局侧栏，整页只有「返回 Skill 仓库 + Skill 标题/标签页 + 内容」；调试台（`debug|run|optimize`）保留侧栏作为会话与未完成草稿的上下文导航。侧栏隐藏后，版本页返回仓库改用页头「返回 Skill 仓库」。
 - 同步更新：`app-routes.test.ts` 路由契约（`/workflow` → `WorkflowPage`、`/agents` → `AgentWorkspacePage`）；两条版本页测试改用「返回 Skill 仓库」回仓库。
 - 验证：Web 485 项 + 契约 116 项通过；类型门禁新增 0；lint 0 error；build 通过；8082 合并镜像重建后逐页复核（`browser/flat/`）：首页/技能库/调试台保留侧栏，Agent 与工作流为独立页，Skill 概览/版本/对比为聚焦页，运行页已无免责声明且保留深度思考、清空对话、发送提示；390×844 五个页面均无横向溢出；0 控制台错误、0 失败请求。
+
+### 2026-12-19 全量复核（数据库门禁 + 真实交互）
+
+在扁平化之后把所有能开的门禁与真实链路重跑一遍，发现并修掉以下问题（均已在 8082 预览复核）：
+
+**数据库 / 服务端**
+
+- 打开 `TEST_ADAPTIVE_DATABASE_URL`/`DATABASE_URL`（`innoskill_adaptive_test`）并加 `GENERATION_CHAIN_POSTGRES_TESTS=1`、`HARDENING_POSTGRES_TESTS=1` 后，原先默认跳过的 DB 门禁全部运行。
+- **改编迁移到新包失败（真问题）**：新生成 Skill 的快照只有 `originPackageId`（指向自身）、没有 `originSkillId`；合并进来的来源校验要求跨包来源成对出现，导致「从已有版本改编 → 另存为新 Skill」报「Skill 来源不完整，请重新选择」。修：`adaptive-creation-base.ts` 读取底稿时，若 `originPackageId` 是本包且缺 `originSkillId`，用当前包内该 Skill 的行 ID 补齐。预览实测：旧底稿（12-11 无来源字段）与新生成底稿（pkg 3）各改编成功，新包落库 `origin_package_id=3 / origin_skill_id=5`。
+- `generation-chain.postgres.test.ts` 启用即红：mock 缺 `checkDbConnection`；`getPackage` 不返回 model 却断言 `saved.model`。已补 mock 并改为核对 `agent_packages.model`。
+- 结果：server 126 files passed / 1 skipped（Gemini 外部依赖），1549 passed / 5 skipped。
+
+**真实交互（8082）**
+
+- **单 Skill 新会话被 Agent 策略拦截（真问题）**：main 把 `arena.thread.create` 限制为只允许 `optimize`，run/test/arena 返回 422 `AGENT_REQUIRED`（「请从“我的 Agent”进入对话…」）。合并后导致：保存后运行页发第一条消息失败、调试页「新建对话」失败、A/B「运行版本对比」失败。本线保留 Skill-first，已恢复 run/test/arena 的单 Skill 会话创建；optimize 仍标 `optimizationOnly`；旧 REST/compat 入口仍按 main 退役；Agent 工作区对话照常。`actions.test.ts` 同步改为断言允许创建。
+- **老 Skill 创作记录打不开**：草稿多时首屏 100 条全是草稿，已完成记录不在 `sessions` 中 → 点「创作记录」只弹「暂无可用的创作记录」。修：找不到时按 `status:['completed']` 再查一次；新增导航回归测试。1:1 与 3:5 实测都能打开（最近生成 SKILL / 继续优化 / 生成记录 / 优化记录 / 全部对话记录）。
+- **版本对比聚焦页没有返回入口**：侧栏隐藏后 `view=arena` 只能靠浏览器后退。修：arena 聚焦页加「返回 Skill 主页 / 版本管理」顶栏；新增导航测试；实测返回 overview 正常。
+- **优化保存空改动生成幽灵版本**：模型声称改了但文件只多一个换行时，仍创建 package v4 而 Skill 版本按去空白哈希不变 → 提示「已保存为 Skill v4」但版本页只有 v1–v3。修：`interactive-optimization-service` 保存前比较前后快照的实质差异（trim 后 skillMd/agentMd/rubricMd/bundle），无变化直接报「没有产生实际差异」；新增单测。随后用真实改动复测：生成 v4，版本页 4 行一致。
+- **预览环境踩坑（记录）**：重建 server 必须走 `start.ps1` 或先导出模型/密钥环境变量；直接 `docker compose up -d --force-recreate educlaw-server` 会把 env 清空，症状是 `RUN_FAILED`、「请先在个人设置配置 DeepSeek API Key」、个人 Key 保存 500。已在 HANDOFF 风险节记录。
+- 其余实测通过：单 Skill 新建对话并回复（自动带 conversation、侧栏最近调试与技能菜单出现）；侧栏技能菜单 → 版本对比 A/B 各自回答；Agent 新建运行对话并回复、刷新保持；工作流新建→校验→整体试跑→回库→重开；版本预览→编辑→保存为新版本→内容对比→回退→仓库卡片；四态创建闭环；两种底稿改编；优化保存；管理设置、导出、删除确认、404、`/legacy` 重定向、暗色（Agent/工作流/Skill 聚焦页）、移动端 390×844 五个页面无横向溢出。
+- 预览数据清理：保留 1:1 与 3:5，删除测试产生的 `验收测试工作流`、两个改编副本与幽灵 v4；现为 2 个 Skill / 2 个 Agent。
+
+**最终门禁**：`pnpm check`（带 DB 开关）通过 —— type 新增 0、lint 0 error（1 warning：WorkflowLibrary hook 依赖）、scripts 5、server 1549、web 487、契约 116、build 通过；0 控制台错误、0 失败请求。
 
 ## 同步核对
 

@@ -1979,17 +1979,33 @@ function SkillFirstWorkspaceContent() {
     dispatchWorkspace({ type: 'dismiss-update' });
   };
 
-  const openSkillGenerationHistory = (skill: RepositorySkill) => {
-    const summary = findLatestGuidedCreationForSkill(
+  const openSkillGenerationHistory = async (skill: RepositorySkill) => {
+    let summary = findLatestGuidedCreationForSkill(
       sessions,
       skill.packageId,
       skill.skillId,
     );
     if (!summary) {
+      // 草稿很多时首屏 100 条可能全是草稿；创作记录按已完成记录再查一次。
+      try {
+        const completed = await liteApi.listGuidedCreations(token, {
+          status: ['completed'],
+          limit: 100,
+        });
+        summary = findLatestGuidedCreationForSkill(
+          completed.items,
+          skill.packageId,
+          skill.skillId,
+        );
+      } catch {
+        summary = null;
+      }
+    }
+    if (!summary) {
       toast.info('暂无可用的创作记录');
       return;
     }
-    void openGenerationHistory(summary);
+    await openGenerationHistory(summary);
   };
 
   const continueGenerationOptimization = async (

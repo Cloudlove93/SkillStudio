@@ -953,6 +953,26 @@
   padding: 8px 11px;
   font-size: var(--workspace-text-xs);
 }
+.skill-arena-focus {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.skill-focus-topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.skill-arena-focus-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
 .skill-arena-workspace {
   display: flex;
   width: min(1080px, 100%);

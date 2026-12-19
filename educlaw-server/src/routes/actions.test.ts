@@ -675,8 +675,14 @@ describe('POST /api action dispatcher', () => {
   });
 
   it.each([undefined, 'run', 'test', 'arena'])(
-    'rejects legacy %s conversation creation before service dispatch',
+    'keeps Skill-first debug/compare conversation creation for surface=%s',
     async (surface) => {
+      createArenaThreadMock.mockResolvedValueOnce({
+        id: 93,
+        packageId: 7,
+        title: 'Fixture',
+        arenaKind: 'skill_arena',
+      });
       const { server, url } = await listen(await createApp());
       try {
         const response = await fetch(`${url}/api`, {
@@ -687,11 +693,19 @@ describe('POST /api action dispatcher', () => {
             payload: { surface, idempotencyKey: 'old-entry', basePackageVersionId: '33' },
           }),
         });
-        expect(response.status).toBe(422);
-        expect(await response.json()).toMatchObject({
-          code: 'AGENT_REQUIRED', message: expect.stringContaining('我的 Agent'),
+        expect(response.status).toBe(200);
+        expect(createArenaThreadMock).toHaveBeenCalledWith({
+          authUserId: 'owner',
+          packageId: '7',
+          arenaKind: 'skill_arena',
+          basePackageVersionId: '33',
+          idempotencyKey: 'old-entry',
+          left: null,
+          right: null,
+          model: undefined,
+          surface,
+          optimizationOnly: false,
         });
-        expect(createArenaThreadMock).not.toHaveBeenCalled();
       } finally {
         await close(server);
       }

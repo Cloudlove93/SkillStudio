@@ -70,6 +70,27 @@ describe("interactive-optimization-service", () => {
     expect(applyOptimizedSnapshotMock).toHaveBeenCalledTimes(1);
   });
 
+  it("rejects a whitespace-only file change before creating a version", async () => {
+    const skill = { id: 's', dirName: 'feedback', name: '反馈', description: '课堂反馈', skillMd: '---\nname: feedback\ndescription: 课堂反馈\n---\n# 课堂反馈\n\n- 规则' };
+    getPackageMock.mockResolvedValue({ snapshot: { name: '反馈', description: '', versionLabel: 'v1', agentMd: '# Agent', rubricMd: '', skills: [skill] } });
+    const { skillContentHash } = await import('./skill-file-optimization.js');
+    const { applyInteractiveChanges } = await loadService();
+    await expect(
+      applyInteractiveChanges('user', '1', [{
+        id: 'c',
+        target: 'skill',
+        targetId: 'feedback',
+        targetName: '反馈',
+        original: skill.skillMd,
+        modified: skill.skillMd,
+        reason: '只多了一个换行',
+        baseContentHash: skillContentHash(skill),
+        fileChanges: [{ path: 'SKILL.md', operation: 'update', reason: '换行', content: skill.skillMd + '\n' }],
+      }], undefined, undefined, undefined, 'feedback'),
+    ).rejects.toThrow('没有产生实际差异');
+    expect(applyOptimizedSnapshotMock).not.toHaveBeenCalled();
+  });
+
   it("replays saved sessions without creating duplicate versions and rejects divergent retries", async () => {
     const change = { id: 'c', target: 'skill' as const, targetId: 'feedback', original: '# Skill', modified: '# Skill\n更新', reason: '更新' };
     getPackageMock.mockResolvedValue({ snapshot: { skills: [] } });

@@ -80,6 +80,14 @@ async function readBase(
         409,
       );
     }
+    // 自生成 Skill 的快照可能只有 originPackageId、缺少 originSkillId；
+    // 改编到新包时来源校验需要成对的 originPackageId + originSkillId，这里用当前包内该 Skill 的行 ID 补齐。
+    const baseSkill =
+      version.skill.originPackageId &&
+      !version.skill.originSkillId &&
+      version.skill.originPackageId === version.packageId
+        ? { ...version.skill, originSkillId: version.skillId }
+        : version.skill;
     return {
       base: {
         packageId: version.packageId,
@@ -87,7 +95,7 @@ async function readBase(
         skillVersionId: version.id,
         skillVersionNumber: version.versionNumber,
         expectedPackageVersionId: currentPackageVersionId,
-        skill: version.skill,
+        skill: baseSkill,
       },
       currentPackageSnapshot,
     };

@@ -445,6 +445,39 @@ function normalizeAdoptedSkillMarkdown(
   };
 }
 
+/** 只有真正的内容变化才值得创建新版本；仅换行/空白差异不算。 */
+function snapshotHasMeaningfulDiff(
+  previous: AgentPackageSnapshot,
+  next: AgentPackageSnapshot,
+): boolean {
+  if (String(previous.agentMd || "").trim() !== String(next.agentMd || "").trim())
+    return true;
+  if (
+    String(previous.rubricMd || "").trim() !==
+    String(next.rubricMd || "").trim()
+  )
+    return true;
+  const before = Array.isArray(previous.skills) ? previous.skills : [];
+  const after = Array.isArray(next.skills) ? next.skills : [];
+  if (before.length !== after.length) return true;
+  return after.some((skill, index) => {
+    const current = before[index];
+    if (!current) return true;
+    return (
+      String(current.id || "") !== String(skill.id || "") ||
+      String(current.dirName || "").trim() !==
+        String(skill.dirName || "").trim() ||
+      String(current.name || "").trim() !== String(skill.name || "").trim() ||
+      String(current.description || "").trim() !==
+        String(skill.description || "").trim() ||
+      String(current.skillMd || "").trim() !==
+        String(skill.skillMd || "").trim() ||
+      JSON.stringify(current.bundle ?? null) !==
+        JSON.stringify(skill.bundle ?? null)
+    );
+  });
+}
+
 function buildInteractiveSnapshotFromAdoptions(
   pkg: Awaited<ReturnType<typeof getPackage>>,
   adoptedChanges: AdoptedChange[],
@@ -1025,6 +1058,11 @@ export async function applyInteractiveChanges(
     assertSkillOnlyChanges(changes, boundTargetSkillDirName);
   }
   const normalizedSnapshot = buildInteractiveSnapshotFromAdoptions(pkg, changes);
+  if (!snapshotHasMeaningfulDiff(pkg.snapshot, normalizedSnapshot)) {
+    throw new Error(
+      "采纳的修改没有产生实际差异，请确认已采纳的内容确实包含修改后的完整内容。",
+    );
+  }
 
   await applyOptimizedSnapshot(userId, packageId, normalizedSnapshot, "interactive", note, versionId);
   const versions = await listVersions(userId, packageId);
