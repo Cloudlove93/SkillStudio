@@ -362,6 +362,11 @@
   display: none;
 }
 
+/* 创作对话：右边就是对话本身，不显示右侧收起条/摘要面板。 */
+.skill-workspace-root.is-creation-chat .workspace-inspector {
+  display: none;
+}
+
 .skill-content-page {
   width: 100%;
   padding: 36px clamp(28px, 4vw, 48px) 80px;

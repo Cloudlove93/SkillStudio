@@ -2181,3 +2181,55 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ── 对话内联卡片：整理总结 / 生成前确认 / 正在生成 / 已保存 ── */
+.skill-chat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 4px 0 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--workspace-border);
+  border-radius: 14px;
+  background: var(--workspace-surface);
+  box-shadow: 0 6px 20px rgba(27, 27, 35, 0.05);
+}
+.skill-chat-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.skill-chat-card-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--workspace-ink);
+}
+.skill-chat-card-head p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--workspace-muted);
+}
+.skill-chat-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.skill-chat-card .skill-confirm-grid {
+  margin: 0;
+}
+.skill-chat-card.is-generating .skill-phase-list {
+  width: 100%;
+  margin: 0;
+}
+.skill-chat-card.is-review > .adaptive-creation {
+  padding-block: 0;
+}
+.skill-chat-card.is-review .adaptive-review-actions {
+  margin-top: 2px;
+}
+.dark .skill-chat-card {
+  box-shadow: none;
+}

@@ -850,3 +850,80 @@
     flex-direction: column;
   }
 }
+
+/* ── 正常对话：Agent 会话页只显示对话（会话列表在全局左栏） ── */
+.skill-main-stage.is-agents:has(.agent-workspace-panel.is-chat-only) {
+  overflow: hidden;
+}
+.agent-workspace-page:has(.agent-workspace-panel.is-chat-only) {
+  height: 100%;
+  min-height: 0;
+}
+.agent-workspace-page .agent-workspace-panel.is-chat-only {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  background: var(--workspace-canvas);
+}
+.agent-chat-topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 12px clamp(18px, 3.2vw, 44px);
+  border-bottom: 1px solid var(--workspace-border);
+  background: var(--workspace-canvas);
+}
+.agent-chat-topbar-title {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+.agent-chat-topbar-title strong {
+  overflow: hidden;
+  color: var(--workspace-ink);
+  font-size: 15px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-chat-topbar .agent-eyebrow {
+  font-size: 11px;
+}
+.agent-chat-topbar .agent-actions {
+  flex: none;
+}
+.agent-chat-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+.agent-chat-stage > .agent-conversation {
+  flex: 1;
+  min-height: 0;
+}
+.agent-chat-stage .agent-bound-skills {
+  max-height: 180px;
+  padding: 10px clamp(18px, 3.2vw, 44px);
+}
+.agent-chat-stage .skill-flat-conversation {
+  padding-inline: clamp(18px, 3.2vw, 44px);
+}
+@media (max-width: 767px) {
+  .agent-chat-topbar {
+    padding: 10px 14px 10px 58px;
+  }
+  .agent-chat-topbar-title strong {
+    font-size: 14px;
+  }
+}

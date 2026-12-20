@@ -17,7 +17,6 @@ import { liteApi } from '../../api/lite-api';
 import { getConversationSurface } from './skill-conversation-list';
 import { SkillHomeShell, type SkillHomeView } from './SkillHomeShell';
 import { SkillContentWorkspace } from './SkillContentWorkspace';
-import { SkillDebugWorkspace } from './SkillDebugWorkspace';
 import { SkillManagementWorkspace } from './SkillManagementWorkspace';
 import type { RepositorySkill } from './SkillRepositoryWorkspace';
 
@@ -122,8 +121,6 @@ export function SkillDetailWorkspace(props: Props) {
   const [selectedRunVersionId, setSelectedRunVersionId] = useState('');
   const runVersionRequest = props.runVersionRequest;
   const onRunVersionRequestHandled = props.onRunVersionRequestHandled;
-  const onLoadMoreVersions = props.onLoadMoreVersions;
-  const debugVersionLoadCount = useRef(-1);
   useEffect(() => {
     if (
       selectedRunVersionId &&
@@ -246,29 +243,9 @@ export function SkillDetailWorkspace(props: Props) {
     : selectedRunVersion;
   const selectedRerun = useRef<string | null>(null);
   const homeView: SkillHomeView | null =
-    ['overview', 'versions', 'history', 'debug', 'settings'].includes(props.view)
+    ['overview', 'versions', 'history', 'settings'].includes(props.view)
       ? (props.view as SkillHomeView)
       : null;
-  useEffect(() => {
-    if (
-      props.view !== 'debug' ||
-      props.versionsLoading ||
-      props.versionsLoadingMore ||
-      !props.versionsHasMore ||
-      !onLoadMoreVersions ||
-      debugVersionLoadCount.current === props.versions.length
-    )
-      return;
-    debugVersionLoadCount.current = props.versions.length;
-    void onLoadMoreVersions();
-  }, [
-    props.view,
-    props.versions.length,
-    props.versionsHasMore,
-    props.versionsLoading,
-    props.versionsLoadingMore,
-    onLoadMoreVersions,
-  ]);
   const openCurrentVersionDebug = () => {
     if (!currentVersion || currentVersion.status !== 'active') return;
     const latest = props.conversations.find(
@@ -365,21 +342,6 @@ export function SkillDetailWorkspace(props: Props) {
                   }
                 />
               ) : null}
-              {props.view === 'debug' ? (
-                <SkillDebugWorkspace
-                  token={props.token}
-                  packageId={props.skill.packageId}
-                  versions={props.versions}
-                  currentVersionId={props.currentVersionId}
-                  conversations={props.conversations}
-                  loading={props.versionsLoading}
-                  hasMoreVersions={props.versionsHasMore}
-                  loadingMoreVersions={props.versionsLoadingMore}
-                  onLoadMoreVersions={props.onLoadMoreVersions}
-                  onOpenConversation={props.onOpenConversation}
-                  onNewConversation={props.onStartConversation}
-                />
-              ) : null}
               {props.view === 'settings' && props.repositorySkill ? (
                 <SkillManagementWorkspace
                   token={props.token}
@@ -401,10 +363,10 @@ export function SkillDetailWorkspace(props: Props) {
                 <button
                   type="button"
                   className="skill-text-button"
-                  onClick={() => props.onNavigate('debug')}
+                  onClick={() => props.onNavigate('overview')}
                 >
                   <ArrowLeft size={15} aria-hidden="true" />
-                  返回调试会话
+                  返回 Skill 主页
                 </button>
                 {props.onAttachToAgent ? (
                   <button type="button" onClick={props.onAttachToAgent}>

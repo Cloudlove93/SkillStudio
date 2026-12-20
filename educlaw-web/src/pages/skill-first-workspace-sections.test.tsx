@@ -21,6 +21,23 @@ const api = vi.hoisted(() => ({
   getArenaThreadDetail: vi.fn(),
   createArenaThread: vi.fn(),
 }));
+const agents = vi.hoisted(() => ({
+  list: vi.fn(async (): Promise<Array<{ id: string; name: string }>> => []),
+  listConversations: vi.fn(
+    async (): Promise<
+      Array<{
+        id: number;
+        packageId: number;
+        title: string;
+        arenaKind: string;
+        createdAt: string;
+        updatedAt: string;
+        skillArenaConfig: null;
+      }>
+    > => [],
+  ),
+}));
+vi.mock('../api/agents', () => ({ agentsApi: agents }));
 vi.mock('../api/lite-api', () => ({ liteApi: api }));
 vi.mock('../stores/auth', () => ({
   useAuthStore: (select: (state: object) => unknown) =>
@@ -123,6 +140,8 @@ async function click(element: HTMLElement | undefined | null) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  agents.list.mockResolvedValue([]);
+  agents.listConversations.mockResolvedValue([]);
   api.adaptiveCreationCapability.mockResolvedValue({ enabled: false });
   api.listRepositorySkills.mockResolvedValue({
     items: [
@@ -242,4 +261,41 @@ it('opens Agent, Workflow and Skill pages from deep links inside the fixed shell
   });
   expect(navButton('技能库')?.classList.contains('is-active')).toBe(true);
   expect(container.querySelector('.workspace-inspector')).not.toBeNull();
+});
+
+it('lists Agent conversations in the sidebar and opens them inside the fixed shell', async () => {
+  agents.list.mockResolvedValue([{ id: 'a1', name: '课程助手' }]);
+  agents.listConversations.mockResolvedValue([
+    {
+      id: 91,
+      packageId: 7,
+      title: '帮我设计一节课',
+      arenaKind: 'skill_arena',
+      createdAt: '2026-12-20T00:00:00Z',
+      updatedAt: '2026-12-20T01:00:00Z',
+      skillArenaConfig: null,
+    },
+  ]);
+  await mount('/skills?view=agents');
+  await waitFor(() =>
+    expect(container.querySelector('.isk-agent-conversation')).not.toBeNull(),
+  );
+  const row = container.querySelector<HTMLButtonElement>(
+    '.isk-agent-conversation',
+  )!;
+  expect(row.textContent).toContain('帮我设计一节课');
+  expect(row.textContent).toContain('课程助手');
+  expect(sidebar()).not.toBeNull();
+
+  await click(row);
+  await waitFor(() => {
+    expect(routeSearch()).toContain('view=agents');
+    expect(routeSearch()).toContain('agentId=a1');
+    expect(routeSearch()).toContain('conversation=91');
+  });
+  expect(sidebar()).not.toBeNull();
+  expect(
+    container.querySelector('.isk-agent-conversation.is-active'),
+  ).not.toBeNull();
+  expect(container.querySelector('[data-probe="agent-panel"]')).not.toBeNull();
 });

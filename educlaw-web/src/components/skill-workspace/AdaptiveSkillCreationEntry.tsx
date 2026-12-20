@@ -28,7 +28,6 @@ import {
 } from '../ui/dialog';
 import {
   GuidedAssistantMessage,
-  GuidedConfirmationFrame,
   GuidedConversationFrame,
 } from './GuidedConversationFrame';
 import { collectConversationTurns } from './conversation-turn-navigation';
@@ -79,6 +78,8 @@ export function AdaptiveSkillCreationEntry({
   home,
   repositorySkills,
   onOpenRepository,
+  onOpenSavedSkill,
+  onOptimizeSavedSkill,
   guided,
   onGuidedUpdate,
   summarizeGuided,
@@ -91,6 +92,14 @@ export function AdaptiveSkillCreationEntry({
   home: SkillCreationHomeProps;
   repositorySkills: readonly AdaptiveRepositorySkill[];
   onOpenRepository: () => void;
+  onOpenSavedSkill?: (saved: {
+    packageId: string;
+    skillVersionId: string;
+  }) => void;
+  onOptimizeSavedSkill?: (saved: {
+    packageId: string;
+    skillVersionId: string;
+  }) => void;
   guided: GuidedCreationSessionDetail | null;
   onGuidedUpdate: (
     detail: GuidedCreationSessionDetail,
@@ -939,6 +948,15 @@ export function AdaptiveSkillCreationEntry({
           </p>
         )}
         <div className="adaptive-review-buttons">
+          {confirmationOpen && (
+            <button
+              className="skill-secondary-button"
+              type="button"
+              onClick={() => setConfirmationOpen(false)}
+            >
+              继续补充
+            </button>
+          )}
           {generating && (
             <button
               className="skill-secondary-button"
@@ -1022,15 +1040,26 @@ export function AdaptiveSkillCreationEntry({
       {saved ? (
         <section className="adaptive-creation-card" aria-label="保存结果">
           <h2>已保存为正式版本</h2>
-          <p>
-            {preview?.name} · 版本 {saved.skillVersionId}
-          </p>
+          <p>{preview?.name}</p>
           <div className="adaptive-creation-actions">
-            <button
-              type="button"
-              className="adaptive-creation-primary"
-              onClick={onOpenRepository}
-            >
+            {onOpenSavedSkill && (
+              <button
+                type="button"
+                className="adaptive-creation-primary"
+                onClick={() => onOpenSavedSkill(saved)}
+              >
+                打开 Skill 主页
+              </button>
+            )}
+            {onOptimizeSavedSkill && (
+              <button
+                type="button"
+                onClick={() => onOptimizeSavedSkill(saved)}
+              >
+                继续优化
+              </button>
+            )}
+            <button type="button" onClick={onOpenRepository}>
               打开 Skill 库
             </button>
             {load.status === 'ready' && load.canStart && (
@@ -1646,7 +1675,9 @@ export function AdaptiveSkillCreationEntry({
       session?.id === guided.adaptive_session_id ? session : null;
     const concise = adaptiveGuidanceStyle(activeDraft) === 'concise';
     const level = activeDraft?.guidanceLevel ?? 'intermediate';
-    const composerPlaceholder = activeDraft?.preview
+    const composerPlaceholder = saved
+      ? '想再改一改，或直接说下一个想创建的 Skill…'
+      : activeDraft?.preview
       ? concise
         ? '补充本轮变更或约束…'
         : '说说想改哪一处，例如把反馈缩成两句…'
@@ -1737,11 +1768,21 @@ export function AdaptiveSkillCreationEntry({
           composerPlaceholder,
           fileTypes: materialTypes,
           conversationTools:
-            session?.id === guided.adaptive_session_id
+            session?.id === guided.adaptive_session_id && !saved
               ? conversationTools
               : null,
           conversationResult: renderConversationResult(),
-          resultScrollKey: `${preview?.hash ?? ''}:${preview?.stale ?? ''}:${generating}:${reviewPending}`,
+          inlineReview:
+            confirmationOpen || saved ? (
+              <section
+                className="skill-chat-card is-review"
+                aria-label="Skill 创建进展"
+              >
+                {review}
+                {confirmationOpen && !saved ? renderReviewActions() : null}
+              </section>
+            ) : null,
+          resultScrollKey: `${preview?.hash ?? ''}:${preview?.stale ?? ''}:${generating}:${reviewPending}:${confirmationOpen}`,
         }}
       />
     );
@@ -1778,25 +1819,10 @@ export function AdaptiveSkillCreationEntry({
       </>
     ) : null;
 
-  if (load.status === 'ready' && session && confirmationOpen) {
-    return (
-      <GuidedConfirmationFrame
-        onBack={() => setConfirmationOpen(false)}
-        adaptiveReview
-        previewName={!saved ? preview?.name : undefined}
-        subtitle={
-          preview ? undefined : '核对这次共创的要点，准备好后生成预览。'
-        }
-        footer={renderReviewActions()}
-      >
-        {review}
-      </GuidedConfirmationFrame>
-    );
-  }
-
   const showConversation =
     load.status === 'ready' &&
     (busy === 'turn' ||
+      confirmationOpen ||
       session?.evidence.length ||
       session?.adaptation ||
       session?.zipBaseUpload ||

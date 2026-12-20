@@ -33,6 +33,12 @@ export type InnoSkillNavSection =
   | 'workflow-library'
   | 'create';
 
+export type AgentConversationSidebarItem = {
+  agentId: string;
+  agentName: string;
+  thread: ArenaThread;
+};
+
 type Props = {
   sessions: GuidedCreationSession[];
   selectedSessionId: string | null;
@@ -74,6 +80,9 @@ type Props = {
     title: string,
   ) => Promise<void> | void;
   onConversationDelete?: (thread: ArenaThread) => Promise<void> | void;
+  agentConversations?: AgentConversationSidebarItem[];
+  selectedAgentConversationKey?: string | null;
+  onSelectAgentConversation?: (item: AgentConversationSidebarItem) => void;
   onAdmin: () => void;
   onLogout: () => void;
 };
@@ -373,6 +382,31 @@ export function InnoSkillSidebar(props: Props) {
                   onConversationDelete={props.onConversationDelete!}
                 />
               ) : null}
+            </div>
+          </>
+        ) : null}
+
+        {props.agentConversations?.length ? (
+          <>
+            <span className="isk-sidebar-section-label is-compact">
+              <Bot size={16} aria-hidden="true" />
+              <span>Agent 对话</span>
+            </span>
+            <div className="isk-sidebar-history-list is-agent-history">
+              {props.agentConversations.map((item) => {
+                const key = `${item.agentId}:${item.thread.id}`;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`skill-session-item isk-agent-conversation${props.selectedAgentConversationKey === key ? ' is-active' : ''}`}
+                    onClick={() => props.onSelectAgentConversation?.(item)}
+                  >
+                    <span>{item.thread.title || '新对话'}</span>
+                    <em>{item.agentName}</em>
+                  </button>
+                );
+              })}
             </div>
           </>
         ) : null}

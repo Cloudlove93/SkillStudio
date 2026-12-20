@@ -213,6 +213,23 @@
 - **移动端/深色适配**：导航按钮在所有页面显示，调试/运行/概览/对比/Agent（标题让位 58px）/工作流（让位 52px）均不重叠；Agent 卡片 390 下 230px 横滑；Agent/工作流深色画布统一 `#0e1016`。
 - **验证**：`probe-shell.js` 20 项（左栏标记全程保留、URL、Agent 布局、打开 Skill、进入 Agent、刷新、重定向）全过；`probe-shell2.js` 1280/390/深色全过；`audit-look.js` 20 项全过；新增 `skill-first-workspace-sections.test.tsx`（2 项：左栏常驻切换、深链进入）与视觉契约（固定左栏/主区动画/Agent 卡片行/旧地址重定向）；实拍 `browser/shell/`、`browser/look/` 已重拍。
 
+### 2026-12-20 正常对话化（左侧会话栏 + 右侧对话）
+
+反馈：「这样对话太难受了，你直接跟别的一样正常的对话形式不行吗，非得一层层推吗，我们本身首页左侧栏就是会话栏设计好，右边是对话不就好了吗，好好打磨好」。据此把三类对话都收敛为「左栏会话 + 右侧纯对话」：
+
+- **创作对话（新建 Skill / 草稿 / 最近生成）**：
+  - 去掉「共创进度 / 已完成 x/5 / 当前环节」与 5 步阶段条（`skill-guided-progress`、`skill-interview-steps`），AI 按原有四态/引导逻辑自然追问；右侧不再自动弹出「需求摘要」inspector（创作对话隐藏右侧收起条，`is-creation-chat`）。
+  - 「整理总结」不再整页切确认页（创作流程移除 `GuidedConfirmationFrame`）：adaptive 路径在对话内显示「共创要点」卡（`adaptive-conversation-result`）→「生成预览」→ 对话内预览卡 + 预览对话框（有待核对做法时按钮变为「继续生成预览」）→「保存为正式版本」→ 对话内「已保存为正式版本」卡；非 adaptive 的 guided 确认/生成/已保存改为对话内卡片（`skill-chat-card is-confirm / is-generating / is-saved`）。
+  - 保存后**不再自动跳运行页**：`applyAdaptiveGuidedDetail` 完成时留在创作对话并刷新仓库；已保存卡提供 打开 Skill 主页 / 继续优化 / 打开 Skill 库 / 创建另一个 Skill；saved 后隐藏候选采纳工具，输入框提示「想再改一改，或直接说下一个想创建的 Skill…」；保存卡不再暴露内部版本 id。
+  - 侧栏「最近生成 Skill」与已生成会话改为打开**创作对话**（`openSession` → `view=create`；`activeSkill` 的 completed 回退在 create/home 不生效）；「创作记录」tab 仍保留为记录页；保存卡的「继续优化」进入优化对话（`view=optimize`）。
+  - 全流程实测（会话 174 → 新 Skill `7:14 初二错题整理与重做`）：4 轮自然追问 → 整理总结（对话内「共创要点」）→ 生成预览 → 保存（对话内「已保存为正式版本」）→ 打开 Skill 主页；全程同一对话、无整页跳转；`browser/chat/flow2-*`、`flow4-*`。
+- **Skill 对话（使用与调试 / 调试 Skill / 侧栏调试会话）**：直接进入对话——有会话开最近一条，无会话直接开新对话；不再经过「调试工作区」列表页。旧 `?view=debug&skill=…` 地址映射为 `view=run` 并自动打开最近一条会话；运行页左上由「返回调试会话」改为「返回 Skill 主页」。`SkillDebugWorkspace` 不再被路由使用（组件暂留）。
+- **Agent 对话**：管理页（卡片 + 配置）与对话页分离——管理页 `对话 (N)` 直接进入对话（有会话开最近一条，没有则新建）；对话页只有顶栏（`Agent 配置` / `Agent 对话 · 名称` / `新建对话`）+ 对话与输入区，无卡片、无 tab、无内嵌对话历史列。侧栏新增「Agent 对话」列最近 8 条 Agent 会话（标题 + Agent 名），点击直达对话并高亮；`我的 Agent` 回管理、`Agent 配置` 回配置；对话页 `:has(.is-chat-only)` 固定视口高度内部滚动。
+- **侧栏 = 会话栏**：最近生成 Skill（→创作对话）、未完成草稿、最近调试 Skill（当前 Skill 的会话）、Agent 对话；管理入口（新建 Skill / 我的 Agent / 技能库 / 工作流库）保留在上方。
+- **URL/状态修复**：离开 Agent/Skill 对话清理另一类参数（`agentId`/`skillId`/`autochat`；非 `run` 清 `conversation`）；Skill 会话参数同步跳过 agents/workflow 视图；Agent 页 `replaceState` 切换会话后侧栏高亮优先用最新 URL 快照（修复新建对话后高亮滞后）；`openRecentDebugSkill` 先加载会话再激活 Skill（避免激活触发 expanded key 同步中断加载）；加载失败回退到该 Skill 主页。
+- **预览数据整理**：3 个 Skill（`1:1`、`3:5`、今日新生成 `7:14 初二错题整理与重做` v1）、3 个 Agent（新 Skill 自动带 1 个 Agent）、1 条待确认草稿（`25`，打开即见对话内「共创要点」）、3 条创作会话（`1`/`167`/`174`）、Skill 会话 `1`/`18`、优化会话 `20`、Agent 对话 `25`（已用真实问答生成）；清空探测中产生的空 Agent 会话（21–24、26–28）。
+- **测试与验证**：Web **493** 项（新增 Agent chat-only 测试、侧栏 Agent 会话测试、chat-first 视觉契约；更新 debug/历史/进度 UI 相关测试）；`probe-final-chat2.js` 13 项全过；`probe-chat2.js`（1280/390/深色）全过；`probe-create-flow2/4.js` 全流程通过；`capture-final.js` 移动端/深色实拍通过；0 控制台错误、0 失败请求。实拍：`browser/final/`、`browser/chat/`。
+
 ## 同步核对
 
 - 交接稿两组定向测试复跑通过：后端 22 项、前端 31 项，合计 53 项，与交接稿一致。

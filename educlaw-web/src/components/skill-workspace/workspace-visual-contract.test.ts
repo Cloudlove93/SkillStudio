@@ -130,6 +130,37 @@ describe('Skill workspace visual contract', () => {
     );
   });
 
+  it('keeps creation and Agent conversations as chat-first pages with sessions in the left sidebar', () => {
+    const home = read('./styles/skill-home.css');
+    const agent = read('../agent-workspace/agent-workspace.css');
+    const portal = read('./styles/innoskill-portal.css');
+    const page = read('../../pages/SkillFirstWorkspace.tsx');
+    const panel = read('../agent-workspace/AgentWorkspacePanel.tsx');
+
+    // 创作对话：不显示右侧摘要/进度面板；确认、生成、已保存都作为对话内卡片
+    expect(home).toMatch(
+      /\.skill-workspace-root\.is-creation-chat \.workspace-inspector\s*\{[^}]*display:\s*none/s,
+    );
+    expect(page).toContain("isCreationChat ? 'is-creation-chat' : ''");
+    expect(page).not.toMatch(/const start = \(\n[\s\S]*?openInspector\(/);
+
+    // Agent 对话：只显示对话页；侧栏列出 Agent 会话
+    expect(agent).toMatch(
+      /\.agent-workspace-page \.agent-workspace-panel\.is-chat-only\s*\{[^}]*flex-direction:\s*column/s,
+    );
+    expect(agent).toMatch(/\.agent-chat-topbar\s*\{[^}]*display:\s*flex/s);
+    expect(agent).toMatch(
+      /\.skill-main-stage\.is-agents:has\(\.agent-workspace-panel\.is-chat-only\)\s*\{[^}]*overflow:\s*hidden/s,
+    );
+    expect(portal).toContain('.isk-sidebar-history-list.is-agent-history');
+    expect(panel).toContain('agent-workspace-panel is-chat-only');
+    expect(panel).toContain('agent-chat-topbar');
+    expect(page).toContain('onSelectAgentConversation');
+    expect(page).toContain("view === 'debug'");
+    expect(page).toContain('void openSkillDebugChat()');
+    expect(page).not.toContain('navigateWorkspaceView(\'debug\'');
+  });
+
   it('keeps the fixed sidebar shell, embeds Agent/Workflow as pages, and animates view changes motion-safely', () => {
     const shell = read('./styles/workspace-shell.css');
     const agent = read('../agent-workspace/agent-workspace.css');

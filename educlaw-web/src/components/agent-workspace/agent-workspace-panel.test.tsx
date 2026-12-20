@@ -605,3 +605,33 @@ it('ignores late provisioning after the user selects another Agent', async () =>
   expect(window.location.search).not.toContain('agentId=2');
   expect(container.querySelector('h1')?.textContent).toBe('课程助手');
 });
+
+it('opens a conversation as a normal chat page and returns to Agent 配置', async () => {
+  api.listConversations.mockResolvedValue([thread()]);
+  window.history.replaceState({}, '', '/agents?agentId=1');
+  await render();
+  await vi.waitFor(() =>
+    expect(buttonContaining('对话 (1)')).toBeDefined(),
+  );
+
+  await clickContaining('对话 (1)');
+  await vi.waitFor(() => {
+    expect(container.querySelector('.agent-chat-topbar')).not.toBeNull();
+    expect(container.querySelector('.agent-sidebar')).toBeNull();
+    expect(container.querySelector('.agent-tabs')).toBeNull();
+    expect(container.querySelector('.agent-conversation-list')).toBeNull();
+    expect(container.querySelector('output')?.textContent).toContain('91:');
+    expect(window.location.search).toContain('conversation=91');
+    expect(container.querySelector('.agent-chat-topbar')?.textContent).toContain(
+      '新建对话',
+    );
+  });
+
+  await clickContaining('Agent 配置');
+  await vi.waitFor(() => {
+    expect(container.querySelector('.agent-tabs')).not.toBeNull();
+    expect(container.querySelector('.agent-sidebar')).not.toBeNull();
+    expect(container.querySelector('.agent-chat-topbar')).toBeNull();
+    expect(window.location.search).not.toContain('conversation=');
+  });
+});

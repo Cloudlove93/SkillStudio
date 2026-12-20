@@ -149,27 +149,33 @@ describe('Skill-first workspace UI contract', () => {
     expect(source).not.toContain('skill-template-start');
   });
 
-  it('shows the current co-creation stage without adding another content layer', () => {
+  it('keeps creation confirmation and generation states inside the chat instead of a stage layer', () => {
     const source = read('./GuidedSkillCreationPanel.tsx');
+    const adaptive = read('./AdaptiveSkillCreationEntry.tsx');
     const inspector = read('./SkillInspectorContent.tsx');
     const css = workspaceCss();
 
-    expect(source).toContain('skill-guided-progress');
-    expect(source).toContain('deriveGuidedCreationProgress(props.session, adaptive?.focusDimension)');
-    expect(source).toContain('educationProgress.completedStepCount');
-    expect(source).toContain('educationProgress.totalStepCount');
-    expect(source).toContain(
-      '`当前环节：${educationProgress.currentStepLabel}`',
-    );
-    expect(source).toContain('props.session.flow_version >= 3');
-    expect(source).toContain('props.session.confirmed_stages.length');
-    expect(source).toContain('total: 6');
+    // 不再显示「共创进度 / 阶段条」，也不再整页切到确认页/生成页
+    expect(source).not.toContain('skill-guided-progress');
+    expect(source).not.toContain('skill-interview-steps');
+    expect(source).not.toContain('deriveGuidedCreationProgress');
+    expect(source).not.toContain('GuidedConfirmationFrame');
+    expect(source).toContain('skill-chat-card is-confirm');
+    expect(source).toContain('确认并生成 Skill');
+    expect(source).toContain('继续修改');
+    expect(source).toContain('skill-chat-card is-generating');
+    expect(source).toContain('skill-chat-card is-saved');
+    expect(source).toContain('打开 Skill 主页');
+    expect(source).toContain('继续优化');
+    expect(adaptive).not.toContain('GuidedConfirmationFrame');
+    expect(adaptive).toContain('inlineReview');
+    expect(adaptive).toContain('skill-chat-card is-review');
+
+    // 右侧进度仍只保留在 Skill 页的 inspector 中（非创作对话）
     expect(inspector).toContain('deriveGuidedCreationProgress(session)');
-    expect(inspector).toContain('progress.completedStepCount');
-    expect(inspector).toContain('progress.totalStepCount');
     expect(inspector).toContain('需求完整度');
-    expect(inspector).toContain('skill-guided-summary-groups');
-    expect(css).toMatch(/\.skill-guided-progress\s*\{[^}]*display:\s*flex;/s);
+    expect(css).toMatch(/\.skill-chat-card\s*\{[^}]*border-radius:/s);
+    expect(css).toMatch(/\.skill-chat-card-actions\s*\{[^}]*display:\s*flex/s);
     expect(css).not.toContain('.skill-guided-stage-card');
   });
 

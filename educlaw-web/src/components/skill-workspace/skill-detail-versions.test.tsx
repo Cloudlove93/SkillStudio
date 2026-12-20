@@ -91,14 +91,14 @@ it('offers the Agent entry while retaining the pinned historical conversation', 
   expect(p.onStartConversation).not.toHaveBeenCalled();
   expect(container.querySelector('output')?.textContent).toBe('91:1');
 });
-it('returns from a concrete conversation to the deterministic debug sessions view', async () => {
+it('returns from a concrete conversation to the Skill home', async () => {
   const p = props();
   await render(p);
   const back = Array.from(container.querySelectorAll('button')).find((button) =>
-    button.textContent?.includes('返回调试会话'),
+    button.textContent?.includes('返回 Skill 主页'),
   );
   await act(async () => back?.click());
-  expect(p.onNavigate).toHaveBeenCalledWith('debug');
+  expect(p.onNavigate).toHaveBeenCalledWith('overview');
 });
 it('uses an explicit version request only for a new conversation', async () => {
   const handled = vi.fn();

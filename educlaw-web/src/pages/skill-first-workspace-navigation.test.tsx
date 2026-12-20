@@ -909,8 +909,11 @@ it('resumes an unfinished guided draft after entering a Skill conversation from 
   });
 });
 
-it('restores the debug session workspace from the URL instead of falling back to overview', async () => {
-  await import('../components/skill-workspace/SkillDetailWorkspace');
+it('opens the latest conversation when an old debug-session URL is restored', async () => {
+  await Promise.all([
+    import('../components/skill-workspace/SkillDetailWorkspace'),
+    import('../components/skill-workspace/SkillRunWorkspace'),
+  ]);
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={['/?view=debug&skill=7%3A11']}>
@@ -922,17 +925,17 @@ it('restores the debug session workspace from the URL instead of falling back to
 
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(container.querySelector('.skill-debug-page')).not.toBeNull();
+    expect(container.querySelector('.skill-debug-run-page')).not.toBeNull();
+    expect(container.querySelector('.skill-debug-page')).toBeNull();
     expect(container.textContent).toContain('Conversation 92');
-    expect(
-      new URLSearchParams(
-        container.querySelector('[data-route]')!.textContent!,
-      ).get('view'),
-    ).toBe('debug');
+    const params = new URLSearchParams(
+      container.querySelector('[data-route]')!.textContent!,
+    );
+    expect(params.get('view')).toBe('run');
+    expect(params.get('conversation')).toBe('92');
   });
 });
-
-it('renders a real conversation outside the Skill home shell and returns deterministically to debug history', async () => {
+it('renders a real conversation outside the Skill home shell and returns to the Skill home', async () => {
   await Promise.all([
     import('../components/skill-workspace/SkillDetailWorkspace'),
     import('../components/skill-workspace/SkillRunWorkspace'),
@@ -952,7 +955,7 @@ it('renders a real conversation outside the Skill home shell and returns determi
     await act(async () => {});
     expect(container.querySelector('.skill-debug-run-page')).not.toBeNull();
     expect(container.querySelector('.skill-home-shell')).toBeNull();
-    expect(button('返回调试会话')).toBeDefined();
+    expect(button('返回 Skill 主页')).toBeDefined();
     expect(
       new URLSearchParams(
         container.querySelector('[data-route]')!.textContent!,
@@ -961,19 +964,18 @@ it('renders a real conversation outside the Skill home shell and returns determi
   });
   expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
 
-  await act(async () => button('返回调试会话')!.click());
+  await act(async () => button('返回 Skill 主页')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     const params = new URLSearchParams(
       container.querySelector('[data-route]')!.textContent!,
     );
-    expect(params.get('view')).toBe('debug');
+    expect(params.get('view')).toBe('overview');
     expect(params.has('conversation')).toBe(false);
     expect(container.querySelector('.skill-home-shell')).not.toBeNull();
-    expect(container.textContent).toContain('Conversation 92');
+    expect(navButton('技能库')?.classList.contains('is-active')).toBe(true);
   });
 });
-
 it('opens the most recently updated conversation bound to the current version from quick debug', async () => {
   await Promise.all([
     import('../components/skill-workspace/SkillDetailWorkspace'),
@@ -1046,7 +1048,7 @@ it('opens the latest conversation and uniquely highlights a clicked recent debug
   expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
 });
 
-it('opens and expands a recent debug Skill before its conversations finish loading', async () => {
+it('shows the clicked debug Skill loading and then opens its latest conversation', async () => {
   const pending = deferred<{ items: typeof threads; nextCursor: null }>();
   api.listThreadPage.mockReturnValue(pending.promise);
   await Promise.all([
@@ -1078,15 +1080,15 @@ it('opens and expands a recent debug Skill before its conversations finish loadi
   );
 
   await vi.waitFor(() => {
-    const params = new URLSearchParams(
-      container.querySelector('[data-route]')!.textContent!,
-    );
-    expect(params.get('view')).toBe('debug');
-    expect(params.get('skill')).toBe('7:11');
     expect(
       container.querySelector('.isk-sidebar-current-skill'),
     ).not.toBeNull();
-    expect(container.querySelector('.skill-debug-page')).not.toBeNull();
+    expect(container.querySelector('.skill-debug-page')).toBeNull();
+    expect(
+      new URLSearchParams(
+        container.querySelector('[data-route]')!.textContent!,
+      ).get('view'),
+    ).toBe('home');
   });
 
   await act(async () => pending.resolve({ items: threads, nextCursor: null }));
@@ -1096,10 +1098,10 @@ it('opens and expands a recent debug Skill before its conversations finish loadi
     );
     expect(params.get('view')).toBe('run');
     expect(params.get('conversation')).toBe('92');
+    expect(container.querySelector('.skill-debug-run-page')).not.toBeNull();
   });
 });
-
-it('keeps the clicked recent debug Skill open when conversation loading fails', async () => {
+it('falls back to the clicked Skill home when its conversations fail to load', async () => {
   api.listThreadPage.mockRejectedValue(new Error('对话列表暂时不可用'));
   await import('../components/skill-workspace/SkillDetailWorkspace');
   await act(async () =>
@@ -1130,16 +1132,13 @@ it('keeps the clicked recent debug Skill open when conversation loading fails', 
     const params = new URLSearchParams(
       container.querySelector('[data-route]')!.textContent!,
     );
-    expect(params.get('view')).toBe('debug');
+    expect(params.get('view')).toBe('overview');
     expect(params.get('skill')).toBe('7:11');
-    expect(
-      container.querySelector('.isk-sidebar-current-skill'),
-    ).not.toBeNull();
-    expect(container.querySelector('.skill-debug-page')).not.toBeNull();
+    expect(container.querySelector('.skill-debug-page')).toBeNull();
+    expect(container.querySelector('.skill-home-shell')).not.toBeNull();
   });
 });
-
-it('keeps only the generated Skill highlighted after continuing optimization', async () => {
+it('continues optimization from the creation chat and keeps only that session highlighted', async () => {
   api.listGuidedCreations.mockResolvedValue({
     items: [completedGuidedCreation],
   });
@@ -1150,7 +1149,7 @@ it('keeps only the generated Skill highlighted after continuing optimization', a
     session: { id: 'session-1' },
   });
   await Promise.all([
-    import('../components/skill-workspace/SkillGenerationHistoryPanel'),
+    import('../components/skill-workspace/GuidedSkillCreationPanel'),
     import('../components/skill-workspace/SkillOptimizeWorkspace'),
   ]);
   await act(async () =>
@@ -1176,20 +1175,16 @@ it('keeps only the generated Skill highlighted after continuing optimization', a
       )!
       .click(),
   );
-  await vi.waitFor(() =>
+  await vi.waitFor(() => {
+    expect(container.querySelector('.skill-chat-card.is-saved')).not.toBeNull();
+    expect(button('继续优化')).toBeDefined();
     expect(
-      container.querySelector<HTMLButtonElement>(
-        '.skill-generation-history-continue-button',
-      ),
-    ).not.toBeNull(),
-  );
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>(
-        '.skill-generation-history-continue-button',
-      )!
-      .click(),
-  );
+      new URLSearchParams(
+        container.querySelector('[data-route]')!.textContent!,
+      ).get('view'),
+    ).toBe('create');
+  });
+  await act(async () => button('继续优化')!.click());
 
   await vi.waitFor(() => {
     const params = new URLSearchParams(
@@ -1206,7 +1201,6 @@ it('keeps only the generated Skill highlighted after continuing optimization', a
   expect(navButton('新建 Skill')?.classList.contains('is-active')).toBe(false);
   expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
 });
-
 it('starts a current-version draft when quick debug has no existing conversation', async () => {
   api.listThreadPage.mockResolvedValue({ items: [], nextCursor: null });
   await Promise.all([

@@ -20,6 +20,7 @@ import type {
 import { toast } from 'sonner';
 import { Menu, X } from 'lucide-react';
 import { liteApi, type GuidedCreationSseEvent } from '../api/lite-api';
+import { agentsApi } from '../api/agents';
 import { useAuthStore } from '../stores/auth';
 import { SkillImportDialog } from '../components/skill-workspace/SkillImportDialog';
 import { SkillExportDialog } from '../components/skill-workspace/SkillExportDialog';
@@ -47,6 +48,7 @@ import {
 } from '../components/skill-workspace/SkillWorkspaceSidebar';
 import {
   InnoSkillSidebar,
+  type AgentConversationSidebarItem,
   type InnoSkillNavSection,
 } from '../components/skill-workspace/InnoSkillSidebar';
 import { SkillPinnedUpdate } from '../components/skill-workspace/SkillPinnedUpdate';
@@ -173,10 +175,6 @@ function createRequestId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function canDockGuidedSummary() {
-  return !window.matchMedia?.('(max-width: 767px)').matches;
-}
-
 export default function SkillFirstWorkspace() {
   return (
     <WorkspaceInspectorProvider>
@@ -269,6 +267,13 @@ function SkillFirstWorkspaceContent() {
     useRef<Promise<GuidedCreationSessionDetail> | null>(null);
   const [multimodalCreationKey, setMultimodalCreationKey] = useState(0);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [agentConversations, setAgentConversations] = useState<
+    AgentConversationSidebarItem[]
+  >([]);
+  const [agentUrlState, setAgentUrlState] = useState(() =>
+    typeof window !== 'undefined' ? window.location.search : '',
+  );
+  const [agentsResetKey, setAgentsResetKey] = useState(0);
   const [workflowLibraryOpen, setWorkflowLibraryOpen] = useState(true);
   const [workflowPackageId, setWorkflowPackageId] = useState<
     string | undefined
@@ -310,6 +315,7 @@ function SkillFirstWorkspaceContent() {
   const runVersionRequestId = useRef(0);
   const [conversationLoading, setConversationLoading] = useState(false);
   const conversationLoadRef = useRef(0);
+  const autoOpenLatestConversationRef = useRef(false);
   const [expandedDebugSkillKey, setExpandedDebugSkillKey] = useState<
     string | null
   >(null);
@@ -345,7 +351,12 @@ function SkillFirstWorkspaceContent() {
   const activeRunRef = useRef<string | null>(null);
   const activeSkill: SkillDetailSelection | null =
     selectedRepositorySkill ??
-    (session?.status === 'completed' && session.package_id && session.skill_id
+    // 创作对话里即使会话已完成，也留在对话中展示「已保存」卡片，不要被当成 Skill 页面。
+    (workspaceState.activeView !== 'create' &&
+    workspaceState.activeView !== 'home' &&
+    session?.status === 'completed' &&
+    session.package_id &&
+    session.skill_id
       ? {
           packageId: session.package_id,
           skillId: session.skill_id,
@@ -411,6 +422,22 @@ function SkillFirstWorkspaceContent() {
         params.delete('inspector');
         params.delete('inspectorItem');
         baseSearch = params.toString() ? `?${params.toString()}` : '';
+      }
+      {
+        // 离开 Agent / Skill 对话时清掉另一类对话的参数，避免把 Agent 会话 id 带到 Skill 对话里。
+        const params = new URLSearchParams(baseSearch);
+        let changed = false;
+        for (const key of ['agentId', 'skillId', 'autochat']) {
+          if (params.has(key)) {
+            params.delete(key);
+            changed = true;
+          }
+        }
+        if (view !== 'run' && params.has('conversation')) {
+          params.delete('conversation');
+          changed = true;
+        }
+        if (changed) baseSearch = params.toString() ? `?${params.toString()}` : '';
       }
       const nextSearch = writeSkillWorkspaceSearch(baseSearch, {
         view,
@@ -525,7 +552,7 @@ function SkillFirstWorkspaceContent() {
       if (!initialConversationId.current) setSelectedConversationId(null);
       setRunningConversationIds(new Set());
       setCompletedConversationIds(new Set());
-      return;
+      return [];
     }
     setRunningConversationIds(new Set());
     setCompletedConversationIds(new Set());
@@ -562,6 +589,8 @@ function SkillFirstWorkspaceContent() {
         );
       if (requestNo !== conversationLoadRef.current) return;
       setConversations(next);
+      const autoLatest = autoOpenLatestConversationRef.current;
+      autoOpenLatestConversationRef.current = false;
       void discoverActiveSkillRuns(
         next.map((thread) => String(thread.id)),
         async (id) => {
@@ -572,20 +601,26 @@ function SkillFirstWorkspaceContent() {
           setRunningConversationIds((current) => new Set(current).add(id)),
         () => requestNo === conversationLoadRef.current,
       );
-      setSelectedConversationId((current) =>
-        (current ?? initialConversationId.current) &&
-        next.some(
-          (thread) =>
-            String(thread.id) === (current ?? initialConversationId.current),
-        )
-          ? (current ?? initialConversationId.current)
-          : null,
-      );
+      if (autoLatest && next[0]) {
+        setSelectedConversationId(String(next[0].id));
+      } else {
+        setSelectedConversationId((current) =>
+          (current ?? initialConversationId.current) &&
+          next.some(
+            (thread) =>
+              String(thread.id) === (current ?? initialConversationId.current),
+          )
+            ? (current ?? initialConversationId.current)
+            : null,
+        );
+      }
       initialConversationId.current = null;
+      return next;
     } catch (loadError) {
       toast.error(
         loadError instanceof Error ? loadError.message : '对话加载失败',
       );
+      return [];
     } finally {
       if (requestNo === conversationLoadRef.current)
         setConversationLoading(false);
@@ -790,18 +825,23 @@ function SkillFirstWorkspaceContent() {
           setSelectedSessionId(null);
           selectedRef.current = null;
         }
-        const restoredView = [
-          'overview',
-          'debug',
-          'run',
-          'test',
-          'arena',
-          'optimize',
-          'versions',
-          'settings',
-        ].includes(route.view)
-          ? route.view
-          : 'overview';
+        const restoredView: SkillWorkspaceView =
+          route.view === 'debug'
+            ? 'run'
+            : route.view === 'overview' ||
+                route.view === 'run' ||
+                route.view === 'test' ||
+                route.view === 'arena' ||
+                route.view === 'optimize' ||
+                route.view === 'versions' ||
+                route.view === 'settings'
+              ? route.view
+              : 'overview';
+        if (route.view === 'debug') {
+          // 旧的调试列表地址：直接打开该 Skill 最近一次对话。
+          autoOpenLatestConversationRef.current = true;
+          replaceWorkspaceRoute('run', route.skillKey, false, true);
+        }
         dispatchWorkspace({ type: 'navigate', view: restoredView });
         return;
       }
@@ -840,6 +880,7 @@ function SkillFirstWorkspaceContent() {
   }, [
     cancelOpeningSession,
     location.search,
+    replaceWorkspaceRoute,
     repositoryReady,
     repositorySkills,
     sessions,
@@ -1060,18 +1101,15 @@ function SkillFirstWorkspaceContent() {
         setSelectedSessionId(next.id);
         setDocuments(next.documents);
         if (next.status === 'completed') {
+          // 留在对话里展示「已保存」卡片，不把老师推去另一个页面。
           navigateWorkspaceView(
-            'run',
-            next.package_id && next.skill_id
-              ? `${next.package_id}:${next.skill_id}`
-              : null,
+            'create',
+            null,
+            false,
+            false,
+            next.adaptive_session_id ? next.id : undefined,
           );
-          publishUpdate({
-            id: 'skill-created',
-            title: 'Skill 已创建完成',
-            message: '格式校验、保存和重新加载验证均已通过。',
-            actionLabel: '查看 Skill',
-          });
+          toast.success('Skill 已生成并保存');
         } else {
           navigateWorkspaceView(
             'create',
@@ -1080,23 +1118,9 @@ function SkillFirstWorkspaceContent() {
             false,
             next.adaptive_session_id ? next.id : undefined,
           );
-          publishUpdate(
-            {
-              id: 'creation-updated',
-              title: '创建草案已更新',
-              message: '新的需求信息已保存，右侧栏同步整理当前确认状态。',
-              actionLabel: '查看创建状态',
-            },
-            !next.adaptive_session_id,
-          );
         }
       } else if (next.status === 'completed' && next.skill_id) {
-        toast.success('Skill 已生成完成', {
-          action: {
-            label: '打开 Skill',
-            onClick: () => void openSession(next),
-          },
-        });
+        toast.success('Skill 已生成完成，可在技能库中查看');
       }
     }
   };
@@ -1132,7 +1156,6 @@ function SkillFirstWorkspaceContent() {
     existingSessionId: string | null = null,
     existingRevisionNo = 0,
   ) => {
-    openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
     setSelectedSessionId(existingSessionId);
     selectedRef.current = existingSessionId;
     setSelectedRepositorySkill(null);
@@ -1197,7 +1220,6 @@ function SkillFirstWorkspaceContent() {
       start(content);
       return;
     }
-    openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
     const sessionId = session.id;
     const clientMessageId = createRequestId('message');
     setPendingGuidedMessage(
@@ -1226,12 +1248,6 @@ function SkillFirstWorkspaceContent() {
 
   const confirm = () => {
     if (!session) return;
-    publishUpdate({
-      id: 'skill-generating',
-      title: '正在生成 Skill',
-      message: '系统正在生成文件、校验结构并保存首个版本。',
-      actionLabel: '查看生成状态',
-    });
     const sessionId = session.id;
     const requestId = createRequestId('finalize');
     const action = () =>
@@ -1254,9 +1270,6 @@ function SkillFirstWorkspaceContent() {
 
   const summarize = async () => {
     if (!session) return false;
-    if (!session.adaptive_session_id) {
-      openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
-    }
     const sessionId = session.id;
     const revisionNo = session.revision_no;
     const action = async () => {
@@ -1343,11 +1356,11 @@ function SkillFirstWorkspaceContent() {
         openingSessionRef.current = null;
         closeInspector({ force: true });
         navigateWorkspaceView(
-          'run',
-          detail.package_id && detail.skill_id
-            ? `${detail.package_id}:${detail.skill_id}`
-            : null,
+          'create',
+          null,
           true,
+          false,
+          detail.adaptive_session_id ? detail.id : undefined,
         );
         dispatchWorkspace({ type: 'dismiss-update' });
       } else {
@@ -1356,9 +1369,6 @@ function SkillFirstWorkspaceContent() {
           !parseSkillWorkspaceSearch(location.search).skillKey
         ) {
           openingSessionRef.current = null;
-        }
-        if (detail.adaptive_session_id && canDockGuidedSummary()) {
-          openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
         }
         navigateWorkspaceView(
           'create',
@@ -1415,18 +1425,14 @@ function SkillFirstWorkspaceContent() {
     setCreateMode('conversation');
     setSession(detail);
     if (detail.status === 'completed' && detail.package_id && detail.skill_id) {
-      const key = `${detail.package_id}:${detail.skill_id}`;
+      // 保存完成仍留在创建对话里，由对话中的「已保存」卡片提供下一步入口。
       void refreshRepository()
         .then(() => {
           if (selectedRef.current !== detail.id) return;
           closeInspector({ force: true });
-          navigateWorkspaceView('run', key);
         })
         .catch(() => toast.error('Skill 已保存，仓库列表暂未同步。'));
     } else if (opening) {
-      if (canDockGuidedSummary()) {
-        openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
-      }
       navigateWorkspaceView('create', null, false, false, detail.id);
     }
   };
@@ -1806,6 +1812,12 @@ function SkillFirstWorkspaceContent() {
 
   useEffect(() => {
     if (initialConversationId.current) return;
+    // Agent / 工作流视图的 conversation 参数由各自页面维护，不能被 Skill 会话同步覆盖。
+    if (
+      workspaceState.activeView === 'agents' ||
+      workspaceState.activeView === 'workflow'
+    )
+      return;
     // Let explicit view navigation commit before synchronizing its conversation.
     if (
       parseSkillWorkspaceSearch(location.search).view !==
@@ -1967,16 +1979,15 @@ function SkillFirstWorkspaceContent() {
     expandedDebugSkillKeyRef.current = skill.key;
     setExpandedDebugSkillKey(skill.key);
     setExpandedDebugConversations([]);
+    // 先拉会话再激活 Skill：激活会触发 expanded key 同步，抢在加载前会中断这次加载。
+    const next = await loadExpandedDebugConversations(skill);
+    if (expandedDebugSkillKeyRef.current !== skill.key) return;
     activateRepositorySkill(skill);
     setSelectedConversationId(null);
     setVersionPreviewRequest(null);
     dispatchWorkspace({ type: 'dismiss-update' });
-    navigateWorkspaceView('debug', skill.key, true);
 
-    const next = await loadExpandedDebugConversations(skill);
-    if (!next || expandedDebugSkillKeyRef.current !== skill.key) return;
-
-    const latest = next[0];
+    const latest = next?.[0];
     if (latest) {
       handleConversationSelect(String(latest.id), skill.key);
       return;
@@ -1985,8 +1996,9 @@ function SkillFirstWorkspaceContent() {
       handleStartConversation(skill.currentVersionId, skill.key);
       return;
     }
-    navigateWorkspaceView('debug', skill.key, true);
-    toast.info('当前 Skill 暂无可调试版本');
+    navigateWorkspaceView('overview', skill.key, true);
+    if (!next) toast.info('对话列表暂时不可用，已打开 Skill 主页');
+    else toast.info('当前 Skill 暂无可调试版本');
   };
 
   const openSkillOptimization = (
@@ -2094,6 +2106,44 @@ function SkillFirstWorkspaceContent() {
         loadError instanceof Error ? loadError.message : 'Skill 仓库同步失败',
       );
     }
+  };
+
+  const openSavedSkill = async (
+    saved: { packageId: string; skillVersionId: string },
+    view: 'overview' | 'optimize' = 'overview',
+  ) => {
+    try {
+      const skills = await refreshRepository();
+      const skill =
+        skills.find((item) => item.packageId === saved.packageId) ??
+        skills.find(
+          (item) =>
+            item.currentVersionId === saved.skillVersionId ||
+            item.latestVersionId === saved.skillVersionId,
+        );
+      if (!skill) throw new Error('找不到刚生成的 Skill，请到技能库查看');
+      activateRepositorySkill(skill);
+      setVersionPreviewRequest(null);
+      navigateWorkspaceView(view, skill.key, true);
+      dispatchWorkspace({ type: 'dismiss-update' });
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : '打开刚生成的 Skill 失败',
+      );
+      openRepository();
+    }
+  };
+
+  const openSkillDebugChat = async () => {
+    if (!activeSkill) return;
+    const threads = await loadConversations();
+    if (!threads) return;
+    const latest = threads[0];
+    if (latest) {
+      handleConversationSelect(String(latest.id));
+      return;
+    }
+    handleNewConversation();
   };
 
   const removeFromWorkspace = (skill: RepositorySkill) => {
@@ -2277,6 +2327,8 @@ function SkillFirstWorkspaceContent() {
       !generationHistory &&
       createMode === 'conversation' &&
       !visiblePendingGuidedMessage);
+  const isCreationChat =
+    workspaceState.activeView === 'create' && !isCreationHome;
   const selectedGeneratedSession = selectedSessionId
     ? sessions.find(
         (item) => item.id === selectedSessionId && item.status === 'completed',
@@ -2327,21 +2379,82 @@ function SkillFirstWorkspaceContent() {
     void import('./WorkflowDemo');
   }, [workflowView]);
 
+  const loadAgentConversations = useCallback(async () => {
+    try {
+      const agents = await agentsApi.list(token);
+      if (!agents.length) {
+        setAgentConversations([]);
+        return;
+      }
+      const groups = await Promise.all(
+        agents.map(async (agent) => {
+          try {
+            const threads = await agentsApi.listConversations(
+              token,
+              agent.id,
+            );
+            return threads.map((thread) => ({
+              agentId: agent.id,
+              agentName: agent.name,
+              thread,
+            }));
+          } catch {
+            return [];
+          }
+        }),
+      );
+      const all = groups
+        .flat()
+        .sort(
+          (left, right) =>
+            new Date(right.thread.updatedAt).getTime() -
+            new Date(left.thread.updatedAt).getTime(),
+        );
+      setAgentConversations(all.slice(0, 8));
+    } catch {
+      // 侧栏会话列表失败不影响主流程
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadAgentConversations();
+  }, [loadAgentConversations, location.search, workspaceState.activeView]);
+
+  useEffect(() => {
+    setAgentUrlState(location.search);
+  }, [location.search]);
+
+  const handleAgentConversationsChanged = useCallback(() => {
+    setAgentUrlState(
+      typeof window !== 'undefined' ? window.location.search : '',
+    );
+    void loadAgentConversations();
+  }, [loadAgentConversations]);
+
+  // Agent 页面内部用 replaceState 切换会话，因此优先用最新的 URL 快照。
+  const agentUrlParams = new URLSearchParams(agentUrlState || location.search);
+  const selectedAgentConversationKey =
+    agentsView &&
+    agentUrlParams.get('agentId') &&
+    agentUrlParams.get('conversation')
+      ? `${agentUrlParams.get('agentId')}:${agentUrlParams.get('conversation')}`
+      : null;
+
   const detailView = (
-    [
-      'overview',
-      'debug',
-      'run',
-      'arena',
-      'optimize',
-      'versions',
-      'settings',
-    ].includes(workspaceState.activeView)
-      ? workspaceState.activeView
-      : 'overview'
+    workspaceState.activeView === 'debug'
+      ? 'run'
+      : [
+          'overview',
+          'run',
+          'arena',
+          'optimize',
+          'versions',
+          'settings',
+        ].includes(workspaceState.activeView)
+        ? workspaceState.activeView
+        : 'overview'
   ) as
     | 'overview'
-    | 'debug'
     | 'run'
     | 'arena'
     | 'optimize'
@@ -2353,7 +2466,6 @@ function SkillFirstWorkspaceContent() {
   const isSkillHomeView =
     Boolean(activeSkill) &&
     (detailView === 'overview' ||
-      detailView === 'debug' ||
       detailView === 'versions' ||
       detailView === 'settings');
   // 左侧导航固定不动；概览 / 版本 / 设置 / 版本对比只收起右侧 inspector 轨。
@@ -2424,19 +2536,26 @@ function SkillFirstWorkspaceContent() {
           toast.error(error instanceof Error ? error.message : 'Skill 仓库同步失败');
         });
       }}
+      onOpenSavedSkill={(saved) => void openSavedSkill(saved, 'overview')}
+      onOptimizeSavedSkill={(saved) => void openSavedSkill(saved, 'optimize')}
     />
   ) : <SkillCreationHome {...creationHomeProps} />;
 
   return (
     <div
-      className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${mobileNavOpen ? 'is-mobile-nav-open' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${isCreationHome ? 'is-create-home' : ''} ${isSkillHomeView ? 'is-skill-home' : ''} ${isSkillFocusPage ? 'is-focus-page' : ''} ${agentsView || workflowView ? 'is-embedded-page' : ''}`}
+      className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${mobileNavOpen ? 'is-mobile-nav-open' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${isCreationHome ? 'is-create-home' : ''} ${isSkillHomeView ? 'is-skill-home' : ''} ${isSkillFocusPage ? 'is-focus-page' : ''} ${agentsView || workflowView ? 'is-embedded-page' : ''} ${isCreationChat ? 'is-creation-chat' : ''}`}
       style={
         {
-          '--skill-context-current': inspectorState.open
-            ? `${inspectorWidth}px`
-            : isSkillHomeView || isSkillFocusPage || agentsView || workflowView
-              ? '0px'
-              : '46px',
+          '--skill-context-current':
+            inspectorState.open && !isCreationChat
+              ? `${inspectorWidth}px`
+              : isSkillHomeView ||
+                  isSkillFocusPage ||
+                  agentsView ||
+                  workflowView ||
+                  isCreationChat
+                ? '0px'
+                : '46px',
         } as React.CSSProperties
       }
     >
@@ -2494,6 +2613,7 @@ function SkillFirstWorkspaceContent() {
           setMobileNavOpen(false);
           if (section === 'agents') {
             closeInspector({ force: true });
+            setAgentsResetKey((value) => value + 1);
             dispatchWorkspace({ type: 'navigate', view: 'agents' });
             const nextSearch = '?view=agents';
             if (location.search !== nextSearch) {
@@ -2505,7 +2625,17 @@ function SkillFirstWorkspaceContent() {
                 },
                 { replace: false },
               );
+            } else if (
+              typeof window !== 'undefined' &&
+              window.location.search !== nextSearch
+            ) {
+              window.history.replaceState(
+                window.history.state,
+                '',
+                `${location.pathname}${nextSearch}${location.hash}`,
+              );
             }
+            setAgentUrlState(nextSearch);
             return;
           }
           if (section === 'workflow-library') {
@@ -2531,7 +2661,7 @@ function SkillFirstWorkspaceContent() {
           void openPortalView(section);
         }}
         onSelectDraft={(item) => void openSession(item)}
-        onSelectGenerated={(item) => void openGenerationHistory(item)}
+        onSelectGenerated={(item) => void openSession(item)}
         onRenameDraft={renameSession}
         onDeleteDraft={deleteSession}
         onSelectSkill={openRecentDebugSkill}
@@ -2544,6 +2674,17 @@ function SkillFirstWorkspaceContent() {
         }
         onConversationRename={renameConversation}
         onConversationDelete={deleteConversation}
+        agentConversations={agentConversations}
+        selectedAgentConversationKey={selectedAgentConversationKey}
+        onSelectAgentConversation={(item) => {
+          closeInspector({ force: true });
+          setMobileNavOpen(false);
+          navigate({
+            pathname: location.pathname,
+            search: `?view=agents&agentId=${encodeURIComponent(item.agentId)}&conversation=${encodeURIComponent(String(item.thread.id))}`,
+            hash: location.hash,
+          });
+        }}
         onAdmin={() => navigate('/admin')}
         onLogout={logout}
       />
@@ -2579,7 +2720,9 @@ function SkillFirstWorkspaceContent() {
               {agentsView ? (
                 <div className="agent-workspace-shell agent-workspace-page">
                   <AgentWorkspacePanel
+                    key={`agents-${location.search}-${agentsResetKey}`}
                     token={token}
+                    onConversationsChanged={handleAgentConversationsChanged}
                     onOpenSkill={(skill) => {
                       const key = `${skill.packageId}:${skill.skillId}`;
                       const found = repositorySkills.find(
@@ -2669,6 +2812,10 @@ function SkillFirstWorkspaceContent() {
                     if (view === 'history') {
                       if (currentRepositorySkill)
                         openSkillGenerationHistory(currentRepositorySkill);
+                      return;
+                    }
+                    if (view === 'debug') {
+                      void openSkillDebugChat();
                       return;
                     }
                     if (view === 'versions') setVersionPreviewRequest(null);
@@ -2761,6 +2908,32 @@ function SkillFirstWorkspaceContent() {
                       current.filter((_, itemIndex) => itemIndex !== index),
                     )
                   }
+                  onOpenSkill={() => {
+                    if (!session?.package_id || !session.skill_id) {
+                      openRepository();
+                      return;
+                    }
+                    const key = `${session.package_id}:${session.skill_id}`;
+                    const found = repositorySkills.find(
+                      (skill) => skill.key === key,
+                    );
+                    if (found) {
+                      openRepositorySkill(found);
+                    } else {
+                      void openGeneratedSkill(session.skill_id);
+                    }
+                  }}
+                  onStartChat={() => {
+                    if (!session?.package_id || !session.skill_id) return;
+                    const key = `${session.package_id}:${session.skill_id}`;
+                    const found = repositorySkills.find(
+                      (skill) => skill.key === key,
+                    );
+                    if (found) openRecentDebugSkill(found);
+                  }}
+                  onContinueOptimize={() => {
+                    if (session) void continueGenerationOptimization(session);
+                  }}
                 />
               ) : createMode === 'multimodal' ? (
                 <Suspense
