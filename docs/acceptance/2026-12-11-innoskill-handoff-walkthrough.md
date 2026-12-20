@@ -230,6 +230,15 @@
 - **预览数据整理**：3 个 Skill（`1:1`、`3:5`、今日新生成 `7:14 初二错题整理与重做` v1）、3 个 Agent（新 Skill 自动带 1 个 Agent）、1 条待确认草稿（`25`，打开即见对话内「共创要点」）、3 条创作会话（`1`/`167`/`174`）、Skill 会话 `1`/`18`、优化会话 `20`、Agent 对话 `25`（已用真实问答生成）；清空探测中产生的空 Agent 会话（21–24、26–28）。
 - **测试与验证**：Web **493** 项（新增 Agent chat-only 测试、侧栏 Agent 会话测试、chat-first 视觉契约；更新 debug/历史/进度 UI 相关测试）；`probe-final-chat2.js` 13 项全过；`probe-chat2.js`（1280/390/深色）全过；`probe-create-flow2/4.js` 全流程通过；`capture-final.js` 移动端/深色实拍通过；0 控制台错误、0 失败请求。实拍：`browser/final/`、`browser/chat/`。
 
+### 2026-12-20 界面简化补记：Agent 对话页只留「我的 Agent / 名称 / 新建对话」
+
+反馈原话：「Agent 配置 / Agent 对话 / 初二数学错题整理与复习 / 新建对话 / 本对话绑定 · 初二数学错题整理与复习 · 1 个 Skills 这种地方都太乱了，不简洁，需要一些内容，但是不要这么弄」。据此把 Agent 对话页顶栏与绑定详情彻底收干净：
+
+- 顶栏只留三样：**← 我的 Agent**（回管理页，配置与绑定都在那里）、**Agent 名称**、**新建对话**；去掉「Agent 配置」「Agent 对话」两个重复标签与 eyebrow。
+- 删除「本对话绑定 · 名称 · N 个 Skills」整个折叠块（含模型说明、每个 Skill 的固定版本、Agent 指令、查看 Skill 资产链接）；Agent 对话页只显示对话与输入框。Skill 快照/历史固定版本仍参与运行（`AgentConversation` 继续解析 `agentExecution` 或拉取旧版本），只是不再展示；「查看 Skill」入口保留在 Agent 配置页的绑定列表里。
+- 测试同步：`agent-workspace-panel.test.tsx` 改为断言顶栏只有三样、无绑定块，并用运行区 mock 的 `data-md` 校验持久化 Skill 快照/旧版本内容仍传入；新增「从配置绑定列表打开原 Skill」测试；Web **494** 项通过。
+- 实拍：`browser/final/08-agent-chat.png`、`09-agent-chat-from-sidebar.png`、`simp-agent-chat.png`；`probe-final-chat2` 13/13。
+
 ### 2026-12-20 界面简化（去掉说明与 v4 之类的噪音）
 
 反馈：「目前好很多了，再好好调整一下，不要让写说明 v4 之类的这些，该简洁的要简洁起来界面，不要太乱太复杂，处理好，好好认真的打磨好」。据此做了一轮减法和文案收敛（标签与按钮名称有调整，取代上节中的旧称）：

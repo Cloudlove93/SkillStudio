@@ -890,7 +890,7 @@
 .agent-chat-topbar-title strong {
   overflow: hidden;
   color: var(--workspace-ink);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -911,9 +911,6 @@
 .agent-chat-stage > .agent-conversation {
   flex: 1;
   min-height: 0;
-}
-.agent-chat-stage .agent-bound-skills {
-  display: none;
 }
 .agent-chat-stage .skill-flat-conversation {
   padding-inline: clamp(18px, 3.2vw, 44px);

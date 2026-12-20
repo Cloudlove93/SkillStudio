@@ -38,6 +38,7 @@ vi.mock('../skill-workspace/SkillRunWorkspace', () => ({
       data-chat
       data-purpose={p.purpose}
       data-optimize={String(p.showAnswerOptimization)}
+      data-md={p.version?.skill?.skillMd ?? ''}
     >
       {p.selectedThreadId}:{p.packageId}:{p.version.id}
     </output>
@@ -349,9 +350,8 @@ it('edits with CAS, multiple skills, explicit versions and disabled bindings', a
   );
 });
 it('creates an explicit test conversation using its historical anchor and all bound skills', async () => {
-  const onOpenSkill = vi.fn();
   api.createConversation.mockResolvedValue(thread('test'));
-  await render({ onOpenSkill });
+  await render();
   await click('新建测试对话');
   expect(api.createConversation).toHaveBeenCalledWith('explicit-token', '1', {
     purpose: 'test',
@@ -365,16 +365,27 @@ it('creates an explicit test conversation using its historical anchor and all bo
   expect(container.querySelector('output')?.getAttribute('data-optimize')).toBe(
     'false',
   );
-  expect(container.textContent).toContain('old-model');
-  expect(container.textContent).toContain('# Review');
-  expect(container.textContent).toContain('当前对话已锁定版本 v1');
-  await click('查看 Skill 资产：旧评价 ↗');
-  expect(onOpenSkill).toHaveBeenCalledWith({
-    packageId: '8',
-    skillId: '12',
-    name: '旧评价',
-    description: '设计课程',
-  });
+  // 对话页只显示对话：持久化的 Skill 快照仍传给运行区，但不再展示绑定详情块。
+  expect(container.querySelector('output')?.getAttribute('data-md')).toBe(
+    '# Lesson',
+  );
+  expect(container.textContent).not.toContain('本对话绑定');
+  expect(container.querySelector('.agent-bound-skills')).toBeNull();
+  expect(container.querySelector('.agent-pinned-skill')).toBeNull();
+});
+
+it('opens the original Skill from the configuration binding list', async () => {
+  const onOpenSkill = vi.fn();
+  await render({ onOpenSkill });
+  await click('查看 Skill');
+  expect(onOpenSkill).toHaveBeenCalledWith(
+    expect.objectContaining({
+      packageId: '7',
+      skillId: '11',
+      name: '教学设计',
+      description: '设计课程',
+    }),
+  );
 });
 it('restores agent and conversation from the URL without using current skill versions', async () => {
   window.history.replaceState({}, '', '/agents?agentId=1&conversation=91');
@@ -382,7 +393,10 @@ it('restores agent and conversation from the URL without using current skill ver
   await render();
   expect(api.get).toHaveBeenCalledWith('explicit-token', '1');
   expect(container.querySelector('output')?.textContent).toBe('91:7:101');
-  expect(container.textContent).toContain('旧指令');
+  expect(container.querySelector('output')?.getAttribute('data-md')).toBe(
+    '# Lesson',
+  );
+  expect(container.textContent).not.toContain('本对话绑定');
 });
 it('turns a generated query skill into an Agent and opens the conversation', async () => {
   api.list.mockResolvedValue([]);
@@ -560,13 +574,12 @@ it('uses persisted Skill content even when the original version is unavailable',
   await render();
   expect(lite.getSkillVersionDetail).not.toHaveBeenCalled();
   expect(container.querySelector('output')?.textContent).toBe('91:7:101');
-  const fixedSkill = container.querySelector<HTMLDetailsElement>(
-    '.agent-pinned-skill',
-  )!;
-  await act(async () => fixedSkill.querySelector('summary')!.click());
-  expect(fixedSkill.open).toBe(true);
-  expect(fixedSkill.textContent).toContain('# Lesson');
-  expect(container.textContent).toContain('旧指令');
+  // 对话页不再显示绑定详情块，但仍使用对话创建时持久化的 Skill 快照。
+  expect(container.querySelector('output')?.getAttribute('data-md')).toBe(
+    '# Lesson',
+  );
+  expect(container.querySelector('.agent-bound-skills')).toBeNull();
+  expect(container.textContent).not.toContain('本对话绑定');
 });
 it('opens a legacy Skill conversation using its original pinned version', async () => {
   const legacy = thread();
@@ -587,8 +600,10 @@ it('opens a legacy Skill conversation using its original pinned version', async 
     '101',
   );
   expect(container.querySelector('output')?.textContent).toBe('91:7:101');
-  expect(container.textContent).toContain('历史固定版本');
-  expect(container.textContent).toContain('# Legacy lesson');
+  expect(container.querySelector('output')?.getAttribute('data-md')).toBe(
+    '# Legacy lesson',
+  );
+  expect(container.textContent).not.toContain('本对话绑定');
   expect(api.createConversation).not.toHaveBeenCalled();
 });
 it('ignores late provisioning after the user selects another Agent', async () => {
@@ -606,7 +621,7 @@ it('ignores late provisioning after the user selects another Agent', async () =>
   expect(container.querySelector('h1')?.textContent).toBe('课程助手');
 });
 
-it('opens a conversation as a normal chat page and returns to Agent 配置', async () => {
+it('opens a conversation as a normal chat page and returns to 我的 Agent', async () => {
   api.listConversations.mockResolvedValue([thread()]);
   window.history.replaceState({}, '', '/agents?agentId=1');
   await render();
@@ -616,18 +631,24 @@ it('opens a conversation as a normal chat page and returns to Agent 配置', asy
 
   await clickContaining('对话 (1)');
   await vi.waitFor(() => {
-    expect(container.querySelector('.agent-chat-topbar')).not.toBeNull();
+    const topbar = container.querySelector('.agent-chat-topbar');
+    expect(topbar).not.toBeNull();
     expect(container.querySelector('.agent-sidebar')).toBeNull();
     expect(container.querySelector('.agent-tabs')).toBeNull();
     expect(container.querySelector('.agent-conversation-list')).toBeNull();
+    expect(container.querySelector('.agent-bound-skills')).toBeNull();
     expect(container.querySelector('output')?.textContent).toContain('91:');
     expect(window.location.search).toContain('conversation=91');
-    expect(container.querySelector('.agent-chat-topbar')?.textContent).toContain(
-      '新建对话',
-    );
+    // 顶栏只保留：返回我的 Agent / Agent 名称 / 新建对话。
+    expect(topbar?.textContent).toContain('我的 Agent');
+    expect(topbar?.textContent).toContain('课程助手');
+    expect(topbar?.textContent).toContain('新建对话');
+    expect(topbar?.textContent).not.toContain('Agent 配置');
+    expect(topbar?.textContent).not.toContain('Agent 对话');
+    expect(container.textContent).not.toContain('本对话绑定');
   });
 
-  await clickContaining('Agent 配置');
+  await clickContaining('我的 Agent');
   await vi.waitFor(() => {
     expect(container.querySelector('.agent-tabs')).not.toBeNull();
     expect(container.querySelector('.agent-sidebar')).not.toBeNull();

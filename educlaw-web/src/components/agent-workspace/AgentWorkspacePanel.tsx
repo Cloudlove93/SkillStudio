@@ -677,7 +677,7 @@ function AgentWorkspaceSession({
             }}
           >
             <ArrowLeft size={15} aria-hidden="true" />
-            Agent 配置
+            我的 Agent
           </button>
           <div className="agent-chat-topbar-title">
             <strong>{agent?.name ?? 'Agent'}</strong>
@@ -698,7 +698,6 @@ function AgentWorkspaceSession({
             key={`${token}:${thread.id}`}
             token={token}
             thread={thread}
-            onOpenSkill={openSkill}
           />
         </div>
       </div>
