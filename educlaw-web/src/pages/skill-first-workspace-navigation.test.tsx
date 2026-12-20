@@ -976,7 +976,7 @@ it('renders a real conversation outside the Skill home shell and returns to the 
     expect(navButton('技能库')?.classList.contains('is-active')).toBe(true);
   });
 });
-it('opens the most recently updated conversation bound to the current version from quick debug', async () => {
+it('opens the most recently updated conversation from the Skill home 使用 tab', async () => {
   await Promise.all([
     import('../components/skill-workspace/SkillDetailWorkspace'),
     import('../components/skill-workspace/SkillRunWorkspace'),
@@ -990,8 +990,8 @@ it('opens the most recently updated conversation bound to the current version fr
     ),
   );
 
-  await vi.waitFor(() => expect(button('调试 Skill')).toBeDefined());
-  await act(async () => button('调试 Skill')!.click());
+  await vi.waitFor(() => expect(button('使用')).toBeDefined());
+  await act(async () => button('使用')!.click());
 
   await vi.waitFor(() => {
     const params = new URLSearchParams(
@@ -1201,7 +1201,7 @@ it('continues optimization from the creation chat and keeps only that session hi
   expect(navButton('新建 Skill')?.classList.contains('is-active')).toBe(false);
   expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
 });
-it('starts a current-version draft when quick debug has no existing conversation', async () => {
+it('starts a current-version draft when 使用 has no existing conversation', async () => {
   api.listThreadPage.mockResolvedValue({ items: [], nextCursor: null });
   await Promise.all([
     import('../components/skill-workspace/SkillDetailWorkspace'),
@@ -1216,8 +1216,8 @@ it('starts a current-version draft when quick debug has no existing conversation
     ),
   );
 
-  await vi.waitFor(() => expect(button('调试 Skill')).toBeDefined());
-  await act(async () => button('调试 Skill')!.click());
+  await vi.waitFor(() => expect(button('使用')).toBeDefined());
+  await act(async () => button('使用')!.click());
 
   await vi.waitFor(() => {
     const params = new URLSearchParams(
@@ -1225,10 +1225,11 @@ it('starts a current-version draft when quick debug has no existing conversation
     );
     expect(params.get('view')).toBe('run');
     expect(params.get('conversation')).toBeNull();
+    expect(container.querySelector('.skill-version-picker select')).toBeNull();
+    expect(container.querySelector('.skill-run-workspace')).not.toBeNull();
     expect(
-      container.querySelector<HTMLSelectElement>('.skill-version-picker select')
-        ?.value,
-    ).toBe('1');
+      container.querySelector('textarea[aria-label="输入 Skill 使用任务"]'),
+    ).not.toBeNull();
   });
 });
 
@@ -1298,7 +1299,7 @@ it('returns from the focused version-compare page to the Skill home and version 
       ).get('view'),
     ).toBe('overview');
   });
-  await act(async () => button('版本管理')!.click());
+  await act(async () => button('版本')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(
@@ -1329,9 +1330,9 @@ it('opens the creation history for an older Skill when the first page only lists
   );
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(button('创作记录')).toBeDefined();
+    expect(button('记录')).toBeDefined();
   });
-  await act(async () => button('创作记录')!.click());
+  await act(async () => button('记录')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(api.listGuidedCreations).toHaveBeenLastCalledWith('test-token', {
@@ -1412,12 +1413,12 @@ it('opens the repository card homepage at the current version while version mana
       container.querySelector('[data-route]')!.textContent!,
     );
     expect(params.get('view')).toBe('overview');
-    expect(container.textContent).toContain('当前使用 v1');
+    expect(container.textContent).not.toContain('当前使用 v');
     expect(container.textContent).toContain('Fixture');
     expect(container.textContent).not.toContain('newer but not current');
   });
 
-  await act(async () => button('版本管理')?.click());
+  await act(async () => button('版本')?.click());
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(
@@ -1453,14 +1454,9 @@ it.each(['run', 'test'] as const)(
     );
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(button('使用与调试')).toBeDefined();
+      expect(button('使用')).toBeDefined();
     });
-    await act(async () => button('使用与调试')!.click());
-    await vi.waitFor(async () => {
-      await act(async () => {});
-      expect(button(selectedLabel)).toBeDefined();
-    });
-    await act(async () => button(selectedLabel)!.click());
+    await act(async () => button('使用')!.click());
     await vi.waitFor(async () => {
       await act(async () => {});
       const params = new URLSearchParams(
@@ -1473,6 +1469,7 @@ it.each(['run', 'test'] as const)(
         container.querySelector('textarea[aria-label="输入 Skill 使用任务"]'),
       ).not.toBeNull();
     });
+    expect(selectedLabel).toBe('使用 Conversation 92');
   },
 );
 
@@ -1578,8 +1575,11 @@ it('refreshes the repository summary after saving through the actual optimizatio
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(
-      container.querySelector('.skill-repository-card-version')?.textContent,
-    ).toBe('最新版本 v2');
+      container
+        .querySelector('[aria-label="进入Fixture主页"]')
+        ?.closest('article')
+        ?.getAttribute('data-latest-version'),
+    ).toBe('2');
   });
 }, 20000);
 
@@ -1681,13 +1681,19 @@ it('keeps the newest repository summary when refresh responses arrive out of ord
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(
-      container.querySelector('.skill-repository-card-version')?.textContent,
-    ).toBe('最新版本 v3');
+      container
+        .querySelector('[aria-label="进入Fixture主页"]')
+        ?.closest('article')
+        ?.getAttribute('data-latest-version'),
+    ).toBe('3');
   });
   await act(async () => finishOld({ items: [item(2)], nextCursor: null }));
   expect(
-    container.querySelector('.skill-repository-card-version')?.textContent,
-  ).toBe('最新版本 v3');
+    container
+      .querySelector('[aria-label="进入Fixture主页"]')
+      ?.closest('article')
+      ?.getAttribute('data-latest-version'),
+  ).toBe('3');
 }, 20000);
 
 it.each(['rollback', 'discard', 'restore'] as const)(
@@ -1790,8 +1796,11 @@ it.each(['rollback', 'discard', 'restore'] as const)(
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(
-        container.querySelector('.skill-repository-card-version')?.textContent,
-      ).toBe(`最新版本 v${latest}`);
+        container
+          .querySelector('[aria-label="进入Fixture主页"]')
+          ?.closest('article')
+          ?.getAttribute('data-latest-version'),
+      ).toBe(String(latest));
     });
   },
   20000,

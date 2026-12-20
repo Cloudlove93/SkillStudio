@@ -680,7 +680,6 @@ function AgentWorkspaceSession({
             Agent 配置
           </button>
           <div className="agent-chat-topbar-title">
-            <span className="agent-eyebrow">Agent 对话</span>
             <strong>{agent?.name ?? 'Agent'}</strong>
           </div>
           <div className="agent-actions">
@@ -719,7 +718,6 @@ function AgentWorkspaceSession({
             </h2>
             <span className="agent-count-pill">{agents.length}</span>
           </div>
-          <p className="agent-muted">把可复用的 Skill 组合成专属教学助手</p>
           <button
             type="button"
             className="agent-new-button"
@@ -760,17 +758,16 @@ function AgentWorkspaceSession({
         </nav>
         {!listLoading && !listError && !agents.length && (
           <div className="agent-empty-inline">
-            还没有 Agent，点击上方按钮创建并绑定你的 Skill。
+            还没有 Agent。
           </div>
         )}
       </aside>
       <section className="agent-main" aria-label="Agent 工作区">
         <header className="agent-header">
           <div className="agent-header-title">
-            <p className="agent-eyebrow">AGENT 工作区</p>
             <h1>{agent?.name ?? (selectedId ? 'Agent 配置' : '创建新 Agent')}</h1>
             <p className="agent-muted">
-              {agent?.description || '配置助手角色、模型与启用的 Skill 版本，保存后即可发起教学或测试对话。'}
+              {agent?.description || '配置角色、模型和要用的 Skill。'}
             </p>
           </div>
           <div className="agent-actions">
@@ -987,13 +984,6 @@ function AgentWorkspaceSession({
                   />
                 </fieldset>
                 <footer className="agent-editor-footer">
-                  <p className="agent-muted">
-                    {dirty
-                      ? '保存并使用会将当前配置绑定到新对话。'
-                      : !draft.skills.some((s) => s.enabled)
-                        ? '可以保存；运行前需启用至少一个 Skill。'
-                        : '新对话固定当前指令、模型与 Skill 版本。'}
-                  </p>
                   <div className="agent-actions">
                     <button
                       type="button"

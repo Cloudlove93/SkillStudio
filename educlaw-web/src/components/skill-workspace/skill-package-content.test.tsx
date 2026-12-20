@@ -166,11 +166,8 @@ describe('complete Skill package content', () => {
     ).toBeTruthy();
     expect(toolbar.querySelectorAll('button')).toHaveLength(2);
     expect(toolbar.textContent).toContain('SKILL.md');
-    const debug = [...directory.querySelectorAll('button')].find((button) =>
-      button.textContent?.includes('调试 Skill'),
-    )!;
-    await act(async () => debug.click());
-    expect(onDebug).toHaveBeenCalledOnce();
+    expect(directory.textContent).not.toContain('调试 Skill');
+    expect(onDebug).not.toHaveBeenCalled();
     const source = [...toolbar.querySelectorAll('button')].find((button) =>
       button.textContent?.includes('源码'),
     )!;

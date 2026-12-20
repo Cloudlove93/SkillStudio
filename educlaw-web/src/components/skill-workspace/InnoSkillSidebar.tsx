@@ -239,7 +239,7 @@ export function InnoSkillSidebar(props: Props) {
           <>
             <span className="isk-sidebar-section-label">
               <Sparkles size={16} aria-hidden="true" />
-              <span>最近生成 Skill</span>
+              <span>最近生成</span>
             </span>
             <div className="isk-sidebar-history-list is-generated-history">
               {generated.map((item) => (
@@ -313,7 +313,7 @@ export function InnoSkillSidebar(props: Props) {
           <>
             <span className="isk-sidebar-section-label is-compact">
               <MessagesSquare size={16} aria-hidden="true" />
-              <span>最近调试 Skill</span>
+              <span>最近调试</span>
             </span>
             <div
               className={`isk-sidebar-history-list is-debug-history ${showConversations ? 'has-current-skill' : ''}`}

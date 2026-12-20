@@ -94,11 +94,6 @@ export function SkillVersionWorkspace(props: Props) {
   const current =
     props.versions.find((version) => version.id === props.currentVersionId) ??
     null;
-  const latestVersionId = props.versions.reduce<SkillVersionDetail | null>(
-    (latest, version) =>
-      !latest || version.versionNumber > latest.versionNumber ? version : latest,
-    null,
-  )?.id;
   const comparisonBase = comparison
     ? (visible.find((version) => version.id === comparison.baseVersionId) ??
       null)
@@ -325,17 +320,9 @@ export function SkillVersionWorkspace(props: Props) {
               返回 Skill 仓库
             </button>
           ) : null}
-          <div>
-            <span className="skill-eyebrow">Skill 生命周期</span>
-            <div className="skill-version-heading-line">
-              <h2>版本管理</h2>
-              <span>
-                {props.hasMore
-                  ? `已加载 ${props.versions.length} 个版本`
-                  : `${props.versions.length} 个版本`}
-              </span>
-            </div>
-            <p>回退会创建新版本，已有内容和历史记录都不会被覆盖。</p>
+          <div className="skill-version-heading-line">
+            <h2>版本管理</h2>
+            <span>{props.versions.length} 个版本</span>
           </div>
         </div>
         <div className="skill-version-page-tools">
@@ -375,7 +362,6 @@ export function SkillVersionWorkspace(props: Props) {
           </div>
           {visible.map((version) => {
             const isCurrent = version.id === props.currentVersionId;
-            const isLatest = version.id === latestVersionId;
             const baseVersion = version.basedOnVersionId
               ? props.versions.find(
                   (candidate) => candidate.id === version.basedOnVersionId,
@@ -396,9 +382,6 @@ export function SkillVersionWorkspace(props: Props) {
                   <span>v{version.versionNumber}</span>
                   <div>
                     <strong>{sourceInfo.sourceLabel}</strong>
-                    <small>
-                      {sourceInfo.relationLabel ?? (isLatest ? '最新创建' : '')}
-                    </small>
                   </div>
                 </div>
                 <div className="skill-version-badges">

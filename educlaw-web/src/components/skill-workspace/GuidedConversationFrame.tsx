@@ -166,7 +166,6 @@ export function GuidedConversationFrame({
                   <Paperclip size={16} aria-hidden="true" />
                 </button>
               )}
-              <span>Enter 发送 · Shift + Enter 换行</span>
               {onSummarize && (
                 <button
                   type="button"

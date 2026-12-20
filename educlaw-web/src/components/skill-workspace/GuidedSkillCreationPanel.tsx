@@ -41,7 +41,6 @@ type Props = {
   onFiles: (files: FileList) => void;
   onRemoveDocument: (index: number) => void;
   onOpenSkill?: () => void;
-  onStartChat?: () => void;
   onContinueOptimize?: () => void;
   adaptive?: {
     input: string;
@@ -183,9 +182,7 @@ export function GuidedSkillCreationPanel(props: Props) {
             <Sparkles size={24} aria-hidden="true" />
           </div>
           <h2>从一个教学目标开始</h2>
-          <p>描述你的教学目标，我会协助梳理需求并生成可运行的 Skill。</p>
           <div className="skill-starter-section">
-            <span>精选教学场景</span>
             <div className="skill-starter-chips">
               {educationScenarios.map((scenario) => {
                 const ScenarioIcon =
@@ -258,9 +255,9 @@ export function GuidedSkillCreationPanel(props: Props) {
               aria-label="生成前确认"
             >
               <header className="skill-chat-card-head">
-                <span className="skill-eyebrow">生成前确认</span>
+                <span className="skill-eyebrow">确认</span>
                 <h3>确认这位 Agent 的工作方式</h3>
-                <p>确认后会创建 Skill v1，当前对话和草案都会继续保留。</p>
+                <p>确认后生成并保存这个 Skill。</p>
               </header>
               <div className="skill-confirm-grid">
                 {props.session?.confirmation?.sections.map((section) => (
@@ -310,8 +307,7 @@ export function GuidedSkillCreationPanel(props: Props) {
             >
               <header className="skill-chat-card-head">
                 <span className="skill-eyebrow">正在创建</span>
-                <h3>正在把确认内容生成 Skill</h3>
-                <p>生成过程中可以切换到其他会话，任务会在后台完成。</p>
+                <h3>正在生成 Skill</h3>
               </header>
               <div className="skill-phase-list">
                 {phaseSteps.map((step, index) => {
@@ -365,9 +361,6 @@ export function GuidedSkillCreationPanel(props: Props) {
               <header className="skill-chat-card-head">
                 <span className="skill-eyebrow">已保存</span>
                 <h3>{props.session?.display_name || 'Skill 已生成并保存'}</h3>
-                <p>
-                  这个 Skill 已经生成并保存，可以打开主页查看，或直接开始对话继续使用。
-                </p>
               </header>
               <div className="skill-chat-card-actions">
                 {props.onOpenSkill && (
@@ -378,15 +371,6 @@ export function GuidedSkillCreationPanel(props: Props) {
                   >
                     <Sparkles size={16} />
                     打开 Skill 主页
-                  </button>
-                )}
-                {props.onStartChat && (
-                  <button
-                    className="skill-secondary-button"
-                    type="button"
-                    onClick={props.onStartChat}
-                  >
-                    开始对话
                   </button>
                 )}
                 {props.onContinueOptimize && (

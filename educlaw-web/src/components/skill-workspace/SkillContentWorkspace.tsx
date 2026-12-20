@@ -11,7 +11,6 @@ import {
   FileText,
   FolderOpen,
   PencilLine,
-  Play,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { SkillMarkdownContent } from '../lite/lite-rendering';
@@ -46,7 +45,6 @@ export function SkillContentWorkspace({
   currentPackageVersionId,
   loading,
   embedded = false,
-  onDebug,
   onReload,
   onVersionChanged,
 }: Props) {
@@ -80,7 +78,15 @@ export function SkillContentWorkspace({
 
   const updatedAt = skill.updatedAt || version.createdAt;
   const content = version.skill.skillMd;
-  const packageEntries = getSkillPackageEntries(version.skill);
+  const allEntries = getSkillPackageEntries(version.skill);
+  // 隐藏没有文件的空目录，避免目录里只剩占位文件夹。
+  const packageEntries = allEntries.filter(
+    (entry) =>
+      entry.kind === 'file' ||
+      allEntries.some((candidate) =>
+        candidate.path.startsWith(`${entry.path}/`),
+      ),
+  );
 
   return (
     <div
@@ -132,17 +138,11 @@ export function SkillContentWorkspace({
                 <PencilLine size={15} aria-hidden="true" />
                 {embedded ? '编辑' : '编辑 SKILL.md'}
               </button>
-              <button
-                type="button"
-                className="skill-primary-button"
-                onClick={onDebug}
-              >
-                <Play size={15} aria-hidden="true" />
-                调试 Skill
-              </button>
             </div>
           </div>
-          <SkillPackageDirectory entries={packageEntries} />
+          {!embedded || packageEntries.length > 1 ? (
+            <SkillPackageDirectory entries={packageEntries} />
+          ) : null}
         </section>
         <header
           className={`skill-content-document-bar${embedded ? ' is-embedded' : ''}`}

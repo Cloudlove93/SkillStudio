@@ -32,6 +32,7 @@ export function RepositorySkillCard({
   return (
     <article
       role="listitem"
+      data-latest-version={skill.latestVersionNumber ?? ''}
       className={`skill-repository-card${selected ? ' is-selected' : ''}`}
     >
       <button
@@ -45,17 +46,16 @@ export function RepositorySkillCard({
           <span className="skill-repository-card-icon" aria-hidden="true">
             <BookOpen size={18} />
           </span>
-          <span className="skill-repository-card-status">已创建</span>
-          <span className="skill-repository-card-version">
-            {skill.latestVersionNumber === null
-              ? '暂无正常版本'
-              : `最新版本 v${skill.latestVersionNumber}`}
-          </span>
+          {skill.latestVersionNumber === null ? (
+            <span className="skill-repository-card-version">暂无正常版本</span>
+          ) : null}
         </span>
         <strong>{skill.name}</strong>
-        <span className="skill-repository-card-description">
-          {skill.description || '可继续运行、试用、优化和管理版本。'}
-        </span>
+        {skill.description ? (
+          <span className="skill-repository-card-description">
+            {skill.description}
+          </span>
+        ) : null}
         <span className="skill-repository-card-footer">
           <time dateTime={skill.updatedAt}>
             更新于 {repositoryDateFormatter.format(new Date(skill.updatedAt))}

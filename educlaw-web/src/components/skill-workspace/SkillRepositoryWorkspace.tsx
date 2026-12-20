@@ -160,13 +160,11 @@ export function SkillRepositoryWorkspace({
     >
       <header className="skill-repository-header">
         <div>
-          <span className="skill-eyebrow">技能库</span>
-          <h1>管理你的教学 Skill</h1>
-          <p>Skill 是 Agent 的能力来源，在这里整理好，再挂载给 Agent。</p>
+          <h1>技能库</h1>
         </div>
         <button className="skill-primary-button" onClick={onNew}>
           <Plus size={16} aria-hidden="true" />
-          创建 Agent
+          新建 Skill
         </button>
       </header>
 

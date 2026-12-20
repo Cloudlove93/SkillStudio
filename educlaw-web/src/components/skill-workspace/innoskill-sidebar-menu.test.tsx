@@ -159,8 +159,8 @@ describe('InnoSkill sidebar menu positioning', () => {
     });
 
     expect(container.textContent).toContain('新建 Skill');
-    expect(container.textContent).toContain('最近生成 Skill');
-    expect(container.textContent).toContain('最近调试 Skill');
+    expect(container.textContent).toContain('最近生成');
+    expect(container.textContent).toContain('最近调试');
     expect(container.textContent).toContain('底部 Skill');
     expect(container.textContent).not.toContain('+ 新建 Skill');
     const generatedButton = [...container.querySelectorAll('button')].find(

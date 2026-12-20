@@ -82,16 +82,8 @@ export function AgentSkillPicker({
     <section className="agent-skills" aria-label="Agent 的 Skills">
       <div className="agent-section-heading">
         <h3>绑定 Skills</h3>
-        <span>
-          {skills.filter((s) => s.enabled).length} 个启用 / {skills.length}{' '}
-          个绑定
-        </span>
+        <span>{skills.length} 个</span>
       </div>
-      <p className="agent-muted">
-        每个 Skill 固定到明确版本。更新 Skill
-        后，可在这里选择新版本；已创建的对话保留原有绑定。
-        {limitReached ? ' 每个 Agent 最多挂载 20 个 Skill。' : ''}
-      </p>
       <div className="agent-attached-skills">
         {skills.map((binding) => {
           const record = repository.find((s) => s.id === binding.skillId);
@@ -120,7 +112,7 @@ export function AgentSkillPicker({
       </div>
       {!skills.length && (
         <p className="agent-empty-inline">
-          还没有绑定 Skill。可以先保存 Agent，再回来添加。
+          还没有绑定 Skill。
         </p>
       )}
       <label className="agent-field">
@@ -147,9 +139,7 @@ export function AgentSkillPicker({
                   <strong>{s.name}</strong>
                   <p>{s.description || s.packageName}</p>
                   <small>
-                    {versionId
-                      ? `v${s.currentVersionNumber ?? s.latestVersionNumber ?? '—'}`
-                      : '暂无可绑定版本'}
+                    {versionId ? '当前版本' : '暂无可绑定版本'}
                   </small>
                 </div>
                 <button
@@ -249,7 +239,6 @@ function AttachedSkill({
           移除
         </button>
       </div>
-      <p>{info?.description}</p>
       {unavailable && (
         <p role="alert" className="agent-error">
           该 Skill 或版本已不可用，请移除后重新绑定。
@@ -268,7 +257,7 @@ function AttachedSkill({
           启用
         </label>
         <label>
-          绑定版本{' '}
+          版本{' '}
           <select
             aria-label={`${info?.name ?? binding.skillId} 的绑定版本`}
             value={binding.skillVersionId}
@@ -278,11 +267,7 @@ function AttachedSkill({
             }
           >
             {!pinned && (
-              <option value={binding.skillVersionId}>
-                {info?.versionNumber
-                  ? `v${info.versionNumber}`
-                  : `已绑定版本 ${binding.skillVersionId}`}
-              </option>
+              <option value={binding.skillVersionId}>历史版本</option>
             )}
             {versions.versions.map((v) => (
               <option
@@ -292,21 +277,14 @@ function AttachedSkill({
                   v.status === 'discarded' && v.id !== binding.skillVersionId
                 }
               >
-                v{v.versionNumber}
+                {v.id === versions.currentVersionId
+                  ? '当前版本'
+                  : `历史版本 ${v.versionNumber}`}
                 {v.status === 'discarded' ? '（已弃用）' : ''}
-                {v.id === versions.currentVersionId ? ' · 当前' : ''}
               </option>
             ))}
           </select>
         </label>
-        <button
-          type="button"
-          disabled={versions.loading}
-          onClick={() => void versions.reload()}
-          aria-label={`刷新 ${info?.name ?? binding.skillId} 的版本`}
-        >
-          刷新版本
-        </button>
         {versions.hasMore && (
           <button
             type="button"
@@ -318,7 +296,7 @@ function AttachedSkill({
         )}
         {onOpenSkill && info && (
           <button type="button" onClick={() => onOpenSkill(info)}>
-            打开 Skill ↗
+            查看 Skill
           </button>
         )}
       </div>

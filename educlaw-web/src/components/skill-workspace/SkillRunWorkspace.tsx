@@ -76,12 +76,6 @@ function SkillRunActivityStatus({ label }: { label: string }) {
   );
 }
 
-const STARTER_TASKS = [
-  '帮我设计一节 40 分钟的新授课教学流程与重难点突破活动',
-  '针对不同基础的学生，生成三层分层练习题与评价标准',
-  '帮我把这段教学反思整理为可复用的课堂观察清单',
-];
-
 export function SkillRunWorkspace({
   token,
   packageId,
@@ -251,8 +245,7 @@ export function SkillRunWorkspace({
           {historyLoading ? (
             <div className="skill-flat-empty" role="status">
               <Play size={24} />
-              <h2>正在加载历史对话</h2>
-              <p>正在读取已保存的消息，请稍候。</p>
+              <h2>正在加载对话</h2>
             </div>
           ) : state.messages.length === 0 &&
             !state.streaming &&
@@ -267,24 +260,6 @@ export function SkillRunWorkspace({
                   ? '用真实任务检查回答是否符合你的预期。'
                   : '输入一个教学任务，看看它如何完成。'}
               </p>
-              <p className="skill-boundary-hint">
-                能力边界：仅围绕当前教学能力与已提供材料辅助生成，不替代医疗、法律、金融或学生心理危机等专业判断；查无依据时将如实说明。
-              </p>
-              <div className="skill-starter-chips" aria-label="示例任务">
-                {STARTER_TASKS.map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    className="skill-starter-chip"
-                    onClick={() => {
-                      dispatch({ type: 'draft', value: sample });
-                      composerRef.current?.focus();
-                    }}
-                  >
-                    {sample}
-                  </button>
-                ))}
-              </div>
             </div>
           ) : (
             state.messages.map((message, index) =>
@@ -330,15 +305,6 @@ export function SkillRunWorkspace({
                       <MarkdownContent content={message.content} />
                     </div>
                     <div className="skill-answer-tools">
-                      {message.messageId && showAnswerOptimization ? (
-                        <span>
-                          由 v
-                          {message.skillVersionNumber ??
-                            version?.versionNumber ??
-                            '-'}{' '}
-                          生成
-                        </span>
-                      ) : null}
                       {!state.busy && index === state.messages.length - 1 ? (
                         <button
                           type="button"
@@ -587,9 +553,6 @@ export function SkillRunWorkspace({
                 {state.draft.length}/{CHAT_INPUT_MAX_LENGTH}
               </span>
             ) : null}
-            <span className="skill-composer-shortcut">
-              Enter 发送 · Shift + Enter 换行
-            </span>
           </div>
         </div>
       </div>

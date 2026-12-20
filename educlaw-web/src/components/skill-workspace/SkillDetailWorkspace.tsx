@@ -379,15 +379,6 @@ export function SkillDetailWorkspace(props: Props) {
                     进入 Agent 工作区
                   </a>
                 )}
-                {props.selectedConversationId ? (
-                  <span role="status">
-                    {legacyComparison
-                      ? '本对话保留创建时的固定版本'
-                      : boundVersion
-                        ? `本对话固定使用 v${boundVersion.versionNumber}${boundVersion.status === 'discarded' ? '（已废弃）' : ''}`
-                        : '正在确认对话版本…'}
-                  </span>
-                ) : null}
                 {binding?.key === bindingKey && binding.error ? (
                   <span role="alert">
                     {binding.error}
@@ -396,13 +387,17 @@ export function SkillDetailWorkspace(props: Props) {
                     </button>
                   </span>
                 ) : null}
-                {!props.selectedConversationId ? (
-                  <label className="skill-active-version skill-version-picker">
-                    <span>调试版本</span>
+                {!props.selectedConversationId &&
+                props.versions.filter((version) => version.status !== 'discarded')
+                  .length > 1 ? (
+                  <label className="skill-version-picker">
                     <select
+                      aria-label="选择对话使用的版本"
                       disabled={props.versionsLoading || !selectedRunVersion}
                       value={selectedRunVersion?.id ?? ''}
-                      onChange={(event) => setSelectedRunVersionId(event.target.value)}
+                      onChange={(event) =>
+                        setSelectedRunVersionId(event.target.value)
+                      }
                     >
                       {props.versions
                         .filter((version) => version.status !== 'discarded')
@@ -473,7 +468,7 @@ export function SkillDetailWorkspace(props: Props) {
                   className="skill-text-button"
                   onClick={() => props.onNavigate('versions')}
                 >
-                  版本管理
+                  版本
                 </button>
               </div>
               <div className="skill-arena-focus-body">

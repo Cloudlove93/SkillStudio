@@ -2530,12 +2530,6 @@ function SkillFirstWorkspaceContent() {
       guidedError={error}
       onGuidedRetry={() => lastActionRef.current?.()}
       repositorySkills={repositorySkills}
-      onOpenRepository={() => {
-        openRepository();
-        void refreshRepository().catch((error) => {
-          toast.error(error instanceof Error ? error.message : 'Skill 仓库同步失败');
-        });
-      }}
       onOpenSavedSkill={(saved) => void openSavedSkill(saved, 'overview')}
       onOptimizeSavedSkill={(saved) => void openSavedSkill(saved, 'optimize')}
     />
@@ -2922,14 +2916,6 @@ function SkillFirstWorkspaceContent() {
                     } else {
                       void openGeneratedSkill(session.skill_id);
                     }
-                  }}
-                  onStartChat={() => {
-                    if (!session?.package_id || !session.skill_id) return;
-                    const key = `${session.package_id}:${session.skill_id}`;
-                    const found = repositorySkills.find(
-                      (skill) => skill.key === key,
-                    );
-                    if (found) openRecentDebugSkill(found);
                   }}
                   onContinueOptimize={() => {
                     if (session) void continueGenerationOptimization(session);

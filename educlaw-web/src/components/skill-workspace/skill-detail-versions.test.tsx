@@ -71,9 +71,10 @@ afterEach(async () => {
 async function render(p: Props) {
   await act(async () => root.render(<SkillDetailWorkspace {...p} />));
 }
-it('displays and passes the conversation binding, not the repository current version', async () => {
+it('displays and passes the conversation binding without a version chip', async () => {
   await render(props());
-  expect(container.textContent).toContain('本对话固定使用 v1');
+  expect(container.textContent).not.toContain('本对话固定使用');
+  expect(container.querySelector('select')).toBeNull();
   expect(container.querySelector('output')?.textContent).toBe('91:1');
 });
 it('offers the Agent entry while retaining the pinned historical conversation', async () => {
@@ -126,7 +127,8 @@ it('does not use a discarded selection for a new conversation', async () => {
       v.id === '1' ? { ...v, status: 'discarded' } : v,
     ),
   });
-  expect(container.querySelector('select')?.value).toBe('2');
+  // 只剩一个可用版本时不再显示版本选择器，直接使用当前版本。
+  expect(container.querySelector('select')).toBeNull();
   expect(container.querySelector('output')?.textContent).toBe(':2');
 });
 function deferred<T>() {
@@ -155,7 +157,7 @@ it('loads a conversation binding outside the first page and retries metadata fai
       .find((b) => b.textContent === '重试')!
       .click(),
   );
-  expect(container.textContent).toContain('本对话固定使用 v1');
+  expect(container.textContent).not.toContain('本对话固定使用');
   expect(container.querySelector('output')?.textContent).toBe('91:1');
 });
 it('ignores late binding metadata after a conversation switch', async () => {

@@ -82,24 +82,27 @@ describe('Skill home workspace', () => {
       );
     });
 
-    expect(container.textContent).toContain('当前使用 v5');
+    expect(container.textContent).not.toContain('当前使用 v');
+    expect(container.textContent).not.toContain('我的 Skill /');
     expect(container.textContent).toContain('组织可执行的课堂教学活动。');
     expect(container.querySelector('.skill-home-nav')).toBeNull();
     expect(container.querySelector('[role="tablist"]')).not.toBeNull();
+    const tabs = [...container.querySelectorAll('[role="tab"]')].map((item) =>
+      item.textContent?.trim(),
+    );
+    expect(tabs).toEqual(['内容', '版本', '记录', '使用', '设置']);
     const history = [...container.querySelectorAll('button')].find((item) =>
-      item.textContent?.includes('创作记录'),
+      item.textContent?.includes('记录'),
     );
     expect(history?.disabled).toBe(false);
-    expect(container.textContent).toContain('使用与调试');
 
     const versions = [...container.querySelectorAll('button')].find((item) =>
-      item.textContent?.includes('版本管理'),
+      item.textContent?.includes('版本'),
     );
     await act(async () => versions?.click());
     expect(onNavigate).toHaveBeenCalledWith('versions');
     await act(async () => history?.click());
     expect(onNavigate).toHaveBeenCalledWith('history');
-    expect(container.textContent).toContain('使用与调试');
   });
 
   it('renders the exact current version and switches between preview and source', async () => {
@@ -125,7 +128,7 @@ describe('Skill home workspace', () => {
     });
 
     expect(container.textContent).toContain('当前使用版本 v5');
-    expect(container.textContent).toContain('调试 Skill');
+    expect(container.textContent).not.toContain('调试 Skill');
     expect(container.textContent).toContain('When to use');
     const source = [...container.querySelectorAll('button')].find((item) =>
       item.textContent?.includes('源码'),
@@ -170,13 +173,8 @@ describe('Skill home workspace', () => {
     expect(toolbar?.textContent).not.toContain('调试 Skill');
     const directoryRoot = container.querySelector('.skill-content-package-root');
     expect(directoryRoot?.textContent).toContain('编辑');
-    expect(directoryRoot?.textContent).toContain('调试 Skill');
-
-    const debug = [...(directoryRoot?.querySelectorAll('button') ?? [])].find((button) =>
-      button.textContent?.includes('调试 Skill'),
-    );
-    await act(async () => debug?.click());
-    expect(onDebug).toHaveBeenCalledTimes(1);
+    expect(directoryRoot?.textContent).not.toContain('调试 Skill');
+    expect(onDebug).not.toHaveBeenCalled();
   });
 
   it('reuses immutable manual version creation when editing SKILL.md', async () => {

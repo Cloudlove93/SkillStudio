@@ -77,7 +77,6 @@ export function AdaptiveSkillCreationEntry({
   userId,
   home,
   repositorySkills,
-  onOpenRepository,
   onOpenSavedSkill,
   onOptimizeSavedSkill,
   guided,
@@ -91,7 +90,6 @@ export function AdaptiveSkillCreationEntry({
   userId: string;
   home: SkillCreationHomeProps;
   repositorySkills: readonly AdaptiveRepositorySkill[];
-  onOpenRepository: () => void;
   onOpenSavedSkill?: (saved: {
     packageId: string;
     skillVersionId: string;
@@ -1039,7 +1037,7 @@ export function AdaptiveSkillCreationEntry({
       )}
       {saved ? (
         <section className="adaptive-creation-card" aria-label="保存结果">
-          <h2>已保存为正式版本</h2>
+          <h2>已保存</h2>
           <p>{preview?.name}</p>
           <div className="adaptive-creation-actions">
             {onOpenSavedSkill && (
@@ -1057,30 +1055,6 @@ export function AdaptiveSkillCreationEntry({
                 onClick={() => onOptimizeSavedSkill(saved)}
               >
                 继续优化
-              </button>
-            )}
-            <button type="button" onClick={onOpenRepository}>
-              打开 Skill 库
-            </button>
-            {load.status === 'ready' && load.canStart && (
-              <button
-                type="button"
-                disabled={locked}
-                onClick={() =>
-                  void apply(async () => {
-                    await rememberAndRefreshGuided(
-                      await liteApi.startGuidedAdaptiveCreation(
-                        token,
-                        requestId(),
-                      ),
-                    );
-                    setEdit(null);
-                    setReviewPending(false);
-                    setConfirmationOpen(false);
-                  }, 'change')
-                }
-              >
-                创建另一个 Skill
               </button>
             )}
           </div>
@@ -1490,7 +1464,12 @@ export function AdaptiveSkillCreationEntry({
     const summary = [
       ...highlights,
       ...sections.filter((section) => !highlights.includes(section)),
-    ].slice(0, 3);
+    ]
+      .filter(
+        (section, index, all) =>
+          all.findIndex((item) => item.content === section.content) === index,
+      )
+      .slice(0, 3);
     const warnPending = reviewPending && needsReview;
     const needsUpdate = Boolean(preview?.stale || warnPending);
     const canGenerate =
@@ -1503,18 +1482,16 @@ export function AdaptiveSkillCreationEntry({
     const message = generating
       ? '正在生成 Skill 预览…'
       : warnPending
-        ? '还有候选做法待你决定。继续生成会使用已采纳的做法。'
+        ? '还有候选做法未核对，继续生成会使用已采纳的做法。'
         : pendingBundle
           ? '有重叠的文件改动需要你核对。'
           : session.analysisPending
             ? '这次补充已保存，等待分析完成。'
             : preview?.stale
-              ? '共创内容已更新，可以根据这次调整更新预览。'
-              : preview
-                ? '可以查看全文，也可以在对话里继续修改。'
-                : pending
-                  ? `还有 ${pending} 条做法待你核对。可以先采纳，也可以按现有内容生成预览。`
-                  : '可以继续补充，也可以生成预览。';
+              ? '内容有更新，可重新生成预览。'
+              : pending
+                ? `还有 ${pending} 条做法待核对。`
+                : '';
 
     return (
       <Dialog>
@@ -1537,7 +1514,7 @@ export function AdaptiveSkillCreationEntry({
             </span>
             <div>
               <h2>{preview?.name ?? '共创要点'}</h2>
-              <p role="status">{message}</p>
+              {message ? <p role="status">{message}</p> : null}
             </div>
           </div>
           {!preview && summary.length > 0 && (
@@ -1836,9 +1813,9 @@ export function AdaptiveSkillCreationEntry({
         (unselectedZip
           ? '请先核对 ZIP 中要改编的 Skill，再说明你想怎么改。'
           : pending > 0
-            ? `有 ${pending} 条做法待你核对。你可以先查看出处，再决定是否采纳。`
+            ? `有 ${pending} 条做法待核对。`
             : session?.goal
-              ? '你可以继续补充做法、适用条件或参考材料。说得差不多了，就点「整理总结」核对。'
+              ? '可以继续补充；整理好后点「整理总结」。'
               : '这个 Skill 要帮谁做什么？可以先说一个它会用到的教学场景。'));
     return (
       <GuidedConversationFrame

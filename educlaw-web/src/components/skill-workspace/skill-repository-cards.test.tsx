@@ -82,14 +82,16 @@ describe('Skill repository cards', () => {
     return onSelectSkill;
   }
 
-  it('shows the real latest version and presents the whole card as a homepage link', async () => {
+  it('presents the whole card as a homepage link without status or version badges', async () => {
     const onSelectSkill = await renderRepository();
     const card = container.querySelector<HTMLButtonElement>(
       '[aria-label="进入函数概念教学主页"]',
     );
-    expect(card?.textContent).toContain('最新版本 v2');
     expect(card?.textContent).toContain('进入主页');
-    expect(card?.textContent).not.toContain('当前使用版本 v1');
+    expect(card?.textContent).toContain('用定义、辨析和示例组织高等数学函数概念课。');
+    expect(card?.textContent).not.toContain('最新版本');
+    expect(card?.textContent).not.toContain('已创建');
+    expect(card?.closest('article')?.getAttribute('data-latest-version')).toBe('2');
     await act(async () => card?.click());
     expect(onSelectSkill).toHaveBeenCalledWith(skills[0]);
   });

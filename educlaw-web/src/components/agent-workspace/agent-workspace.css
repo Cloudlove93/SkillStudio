@@ -913,8 +913,7 @@
   min-height: 0;
 }
 .agent-chat-stage .agent-bound-skills {
-  max-height: 180px;
-  padding: 10px clamp(18px, 3.2vw, 44px);
+  display: none;
 }
 .agent-chat-stage .skill-flat-conversation {
   padding-inline: clamp(18px, 3.2vw, 44px);

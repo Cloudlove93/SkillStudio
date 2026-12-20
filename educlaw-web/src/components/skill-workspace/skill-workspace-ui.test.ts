@@ -129,10 +129,8 @@ describe('Skill-first workspace UI contract', () => {
     const scenarios = read('./education-scenarios.ts');
 
     expect(source).toContain('从一个教学目标开始');
-    expect(source).toContain(
-      '描述你的教学目标，我会协助梳理需求并生成可运行的 Skill。',
-    );
-    expect(source).toContain('精选教学场景');
+    expect(source).not.toContain('描述你的教学目标，我会协助梳理需求并生成可运行的 Skill。');
+    expect(source).not.toContain('精选教学场景');
     expect(source).not.toContain('先简单描述目标，我会通过对话帮你逐步补全。');
     expect(source).toContain(
       "import { educationScenarios } from './education-scenarios'",
@@ -226,8 +224,10 @@ describe('Skill-first workspace UI contract', () => {
     );
     expect(run).toContain('用真实任务检查回答是否符合你的预期。');
     expect(run).toContain('输入一个教学任务，看看它如何完成。');
+    expect(run).not.toContain('能力边界');
+    expect(run).not.toContain('STARTER_TASKS');
     expect(arena).toContain('<h2>版本对比</h2>');
-    expect(arena).toContain('输入同一个任务，直观比较两个版本的回答效果');
+    expect(arena).not.toContain('输入同一个任务，直观比较两个版本的回答效果');
     expect(optimize).toContain('正在分析这个 Skill');
     expect(optimize).toContain('马上为你整理值得改进的地方。');
     expect(run).not.toContain('系统会固定使用');
