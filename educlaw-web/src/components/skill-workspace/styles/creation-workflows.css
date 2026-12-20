@@ -1178,19 +1178,28 @@
   color: var(--muted-foreground);
   font-size: var(--workspace-text-xs);
 }
+/* 附件按钮留在左侧，整理总结与发送箭头靠右，避免箭头孤零零跑到左边。 */
+.skill-composer-actions > .skill-material-icon-button {
+  margin-right: auto;
+}
 .skill-summarize-button {
   flex: 0 0 auto;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
-  border-radius: 999px;
-  background: transparent;
-  color: var(--foreground, inherit);
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--primary) 9%, var(--card, #ffffff));
+  color: var(--primary);
   font-size: var(--workspace-text-xs, 12px);
+  font-weight: 560;
   cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
 .skill-summarize-button:hover:not(:disabled) {
-  border-color: var(--foreground, rgba(0, 0, 0, 0.7));
+  background: color-mix(in srgb, var(--primary) 15%, var(--card, #ffffff));
+  border-color: transparent;
 }
 .skill-summarize-button:disabled {
   opacity: 0.5;
@@ -1277,12 +1286,13 @@
   cursor: pointer;
   box-shadow: 0 7px 16px color-mix(in srgb, var(--primary) 24%, transparent);
 }
-.skill-send-button:hover {
+.skill-send-button:hover:enabled {
   background: var(--primary-active);
 }
 .skill-send-button:disabled {
-  background: var(--muted);
-  color: var(--muted-foreground);
+  /* 空输入时也保持箭头清晰可见。 */
+  background: color-mix(in srgb, var(--primary) 14%, var(--card));
+  color: color-mix(in srgb, var(--primary) 80%, transparent);
   box-shadow: none;
   cursor: default;
 }

@@ -116,7 +116,7 @@ describe('Skill workspace visual contract', () => {
     const detail = read('./styles/skill-detail.css');
 
     expect(detail).toMatch(
-      /\.skill-test-composer \.skill-thinking-toggle\s*\{[^}]*min-height:\s*36px/s,
+      /\.skill-test-composer \.skill-thinking-toggle\s*\{[^}]*height:\s*30px;[^}]*min-height:\s*30px;[^}]*border:\s*1px solid transparent/s,
     );
     expect(detail).toMatch(
       /\.skill-reasoning-content\s*\{[^}]*max-height:\s*12rem;[^}]*overflow:\s*auto/s,
@@ -127,6 +127,51 @@ describe('Skill workspace visual contract', () => {
     );
     expect(detail).not.toMatch(
       /\.skill-(?:thinking|reasoning)[^{]*\{[^}]*(?:linear-gradient|radial-gradient)/s,
+    );
+  });
+
+  it('keeps chat actions compact and the send arrow visible in every state', () => {
+    const detail = read('./styles/skill-detail.css');
+    const creation = read('./styles/creation-workflows.css');
+    const inspector = read('./styles/workspace-inspector.css');
+    const agent = read('../agent-workspace/agent-workspace.css');
+
+    // 发送箭头：空输入时也要看得见（浅主色底 + 主色箭头），有内容时主色底白色箭头。
+    expect(detail).toMatch(
+      /\.skill-test-composer button:disabled\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--primary\) 14%, var\(--card\)\);[^}]*color:\s*color-mix\(in srgb, var\(--primary\) 80%, transparent\);[^}]*opacity:\s*1/s,
+    );
+    expect(creation).toMatch(
+      /\.skill-send-button:disabled\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--primary\) 14%, var\(--card\)\);[^}]*color:\s*color-mix\(in srgb, var\(--primary\) 80%, transparent\)/s,
+    );
+    // 创作输入框：附件在左，整理总结与发送箭头靠右。
+    expect(creation).toMatch(
+      /\.skill-composer-actions > \.skill-material-icon-button\s*\{[^}]*margin-right:\s*auto/s,
+    );
+    // 对话里的「编辑」很小、悬停/聚焦才出现；触屏常显。
+    expect(detail).toMatch(
+      /\.skill-message-edit-button\s*\{[^}]*min-height:\s*22px;[^}]*font-size:\s*11\.5px;[^}]*opacity:\s*0/s,
+    );
+    expect(detail).toMatch(
+      /\.skill-user-message-row:hover \.skill-message-edit-button,[\s\S]*opacity:\s*1/s,
+    );
+    expect(detail).toMatch(
+      /@media \(hover: none\)\s*\{[^}]*\.skill-message-edit-button\s*\{[^}]*opacity:\s*1/s,
+    );
+    // 「重新生成 / 改进这条回答」是安静的小文字按钮。
+    expect(inspector).toMatch(
+      /\.skill-answer-tools button,[\s\S]*?min-height:\s*26px;[^}]*padding:\s*3px 8px;[^}]*font-size:\s*12px/s,
+    );
+    // Agent 管理页的通用按钮样式不能泄漏到 Agent 对话（否则编辑/重新生成会变成大白按钮）。
+    expect(agent).toContain(
+      '.agent-workspace-panel:not(.is-chat-only) button {',
+    );
+    expect(agent).not.toMatch(/\.agent-workspace-panel button\s*\{/);
+    // 顶栏：返回是安静的文字按钮，新建对话是浅主色小按钮。
+    expect(agent).toMatch(
+      /\.agent-chat-topbar \.agent-back-link\s*\{[^}]*color:\s*var\(--workspace-muted\);[^}]*font-size:\s*13px/s,
+    );
+    expect(agent).toMatch(
+      /\.agent-chat-topbar \.agent-actions button\s*\{[^}]*height:\s*34px;[^}]*background:\s*color-mix\(in srgb, var\(--workspace-primary\) 10%, var\(--workspace-surface\)\);[^}]*color:\s*var\(--workspace-primary\)/s,
     );
   });
 

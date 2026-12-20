@@ -1004,11 +1004,11 @@
 
 .skill-debug-run-toolbar {
   display: flex;
-  min-height: 56px;
+  min-height: 52px;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
   border-bottom: 1px solid var(--workspace-border);
-  padding: 8px clamp(20px, 3vw, 34px);
+  padding: 6px clamp(20px, 3vw, 34px);
 }
 
 .skill-debug-run-toolbar > span {
@@ -1025,9 +1025,43 @@
 
 .skill-debug-run-toolbar .skill-text-button {
   display: inline-flex;
+  min-height: 32px;
   align-items: center;
   gap: 6px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.skill-debug-run-toolbar .skill-text-button:hover {
+  background: color-mix(in srgb, var(--workspace-ink) 6%, transparent);
+  color: var(--workspace-ink);
+}
+
+.skill-debug-run-toolbar .skill-version-picker {
+  margin-left: auto;
+}
+
+.skill-debug-run-toolbar .skill-version-picker select {
+  height: 30px;
+  padding: 0 24px 0 9px;
+  border-color: var(--workspace-border);
+  border-radius: 8px;
+  background: var(--workspace-surface);
+  color: var(--workspace-muted);
+  font-size: 12px;
+}
+
+.skill-debug-run-toolbar .skill-version-picker select:hover {
+  border-color: color-mix(in srgb, var(--workspace-primary) 36%, var(--workspace-border));
+  color: var(--workspace-ink);
 }
 
 .skill-debug-run-content {

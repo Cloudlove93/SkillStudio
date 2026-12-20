@@ -1531,7 +1531,7 @@ it('refreshes the repository summary after saving through the actual optimizatio
   );
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(container.textContent).toContain('我已读取当前 v1');
+    expect(container.textContent).toContain('我已读取当前 Skill');
   });
   const input = container.querySelector<HTMLTextAreaElement>(
     '.skill-optimize-workspace textarea',
@@ -1612,7 +1612,7 @@ it('leaves the optimize loading state after failure and can retry safely', async
   await act(async () => button('重新分析')!.click());
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(container.textContent).toContain('我已读取当前 v1');
+    expect(container.textContent).toContain('我已读取当前 Skill');
   });
   expect(navButton('技能库')?.classList.contains('is-active')).toBe(false);
   expect(api.createArenaThread).toHaveBeenCalledTimes(1);

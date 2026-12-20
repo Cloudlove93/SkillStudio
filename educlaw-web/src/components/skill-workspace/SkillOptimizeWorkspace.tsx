@@ -196,7 +196,7 @@ export function SkillOptimizeWorkspace({
           : '';
         dispatch({
           type: 'initialize',
-          content: `我已读取当前 v${version.versionNumber}。告诉我你希望改进的具体效果，我只会调整这个 Skill，不改动其他配置。${issueSummary}`,
+          content: `我已读取当前 Skill。告诉我你希望改进的具体效果，我只会调整这个 Skill，不改动其他配置。${issueSummary}`,
         });
       } catch (error) {
         if (isCurrent()) {
@@ -531,6 +531,9 @@ export function SkillOptimizeWorkspace({
           placeholder="说说希望改进的效果，或回复“采纳”…"
         />
         <button
+          type="button"
+          aria-label="发送优化要求"
+          title="发送优化要求"
           onClick={() => void send()}
           disabled={
             !state.draft.trim() || state.busy || state.saving || initializing

@@ -17,29 +17,42 @@
 }
 
 .skill-answer-tools {
-  margin-top: 8px;
+  margin-top: 6px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 2px;
   color: var(--muted-foreground);
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .skill-answer-tools button,
 .skill-arena-optimize {
   border: 0;
+  border-radius: 7px;
   background: transparent;
   color: var(--muted-foreground);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 0;
+  gap: 4px;
+  min-height: 26px;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 1.4;
   cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
 .skill-answer-tools button:hover,
 .skill-arena-optimize:hover {
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
   color: var(--foreground);
+}
+
+.skill-answer-tools button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .skill-answer-optimization-actions {

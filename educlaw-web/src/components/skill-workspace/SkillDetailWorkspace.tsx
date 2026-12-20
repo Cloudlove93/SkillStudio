@@ -369,11 +369,16 @@ export function SkillDetailWorkspace(props: Props) {
                   返回 Skill 主页
                 </button>
                 {props.onAttachToAgent ? (
-                  <button type="button" onClick={props.onAttachToAgent}>
+                  <button
+                    type="button"
+                    className="skill-text-button"
+                    onClick={props.onAttachToAgent}
+                  >
                     进入 Agent 工作区
                   </button>
                 ) : (
                   <a
+                    className="skill-text-button"
                     href={`/agents?skillId=${encodeURIComponent(props.skill.skillId)}&autochat=1`}
                   >
                     进入 Agent 工作区
