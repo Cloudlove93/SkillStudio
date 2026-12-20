@@ -18,7 +18,12 @@ vi.mock('./package-service.js', () => ({
 }));
 vi.mock('./llm-service.js', () => ({ generateText: mocks.generateText }));
 vi.mock('./skill-version-service.js', () => ({ getSkillVersionDetail: mocks.getSkillVersionDetail, listSkillVersions: vi.fn() }));
-vi.mock('../middleware/auth.js', () => ({ requireAuth: (req: any, _res: unknown, next: () => void) => { req.userId = 'owner'; next(); } }));
+vi.mock('../middleware/auth.js', () => ({
+  requireAuth: (req: { userId?: string }, _res: unknown, next: () => void) => {
+    req.userId = 'owner';
+    next();
+  },
+}));
 import router from '../routes/workflow.js';
 import { runWorkflow } from './workflow-service.js';
 

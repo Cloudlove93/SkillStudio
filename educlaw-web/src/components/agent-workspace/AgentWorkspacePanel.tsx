@@ -5,6 +5,7 @@ import type {
   ArenaThread,
 } from '@educlaw/shared';
 import {
+  ArrowLeft,
   Bot,
   FlaskConical,
   MessageSquare,
@@ -22,6 +23,7 @@ export type AgentWorkspacePanelProps = {
   token: string;
   onOpenSkill?: OpenAgentSkill;
   initialSkillId?: string;
+  onConversationsChanged?: () => void;
 };
 export type { OpenAgentSkill } from './AgentSkillPicker';
 
@@ -107,6 +109,7 @@ function AgentWorkspaceSession({
   token,
   onOpenSkill,
   initialSkillId,
+  onConversationsChanged,
 }: AgentWorkspacePanelProps) {
   const [querySkillId, setQuerySkillId] = useState(
     () =>
@@ -653,7 +656,54 @@ function AgentWorkspaceSession({
     conversationLoadedFor,
   ]);
 
+  // 侧栏「Agent 对话」与全局会话列表由工作台维护：这里在会话变化时通知父级刷新。
+  useEffect(() => {
+    onConversationsChanged?.();
+  }, [conversations, thread?.id, tab, selectedId, onConversationsChanged]);
+
   const openSkill = onOpenSkill;
+  const chatOnly = tab === 'chat' && Boolean(thread);
+
+  if (chatOnly && thread) {
+    return (
+      <div className="agent-workspace-panel is-chat-only">
+        <header className="agent-chat-topbar">
+          <button
+            type="button"
+            className="agent-back-link"
+            onClick={() => {
+              setTab('settings');
+              writeSelection(selectedId);
+            }}
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+            我的 Agent
+          </button>
+          <div className="agent-chat-topbar-title">
+            <strong>{agent?.name ?? 'Agent'}</strong>
+          </div>
+          <div className="agent-actions">
+            <button
+              type="button"
+              onClick={() => void start('run')}
+              disabled={!canStart || starting}
+            >
+              <Plus size={15} aria-hidden="true" />
+              {starting ? '正在新建…' : '新建对话'}
+            </button>
+          </div>
+        </header>
+        <div className="agent-chat-stage">
+          <AgentConversation
+            key={`${token}:${thread.id}`}
+            token={token}
+            thread={thread}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="agent-workspace-panel">
       <aside className="agent-sidebar" aria-label="我的 Agent">
@@ -667,7 +717,6 @@ function AgentWorkspaceSession({
             </h2>
             <span className="agent-count-pill">{agents.length}</span>
           </div>
-          <p className="agent-muted">把可复用的 Skill 组合成专属教学助手</p>
           <button
             type="button"
             className="agent-new-button"
@@ -708,17 +757,16 @@ function AgentWorkspaceSession({
         </nav>
         {!listLoading && !listError && !agents.length && (
           <div className="agent-empty-inline">
-            还没有 Agent，点击上方按钮创建并绑定你的 Skill。
+            还没有 Agent。
           </div>
         )}
       </aside>
       <section className="agent-main" aria-label="Agent 工作区">
         <header className="agent-header">
           <div className="agent-header-title">
-            <p className="agent-eyebrow">AGENT 工作区</p>
             <h1>{agent?.name ?? (selectedId ? 'Agent 配置' : '创建新 Agent')}</h1>
             <p className="agent-muted">
-              {agent?.description || '配置助手角色、模型与启用的 Skill 版本，保存后即可发起教学或测试对话。'}
+              {agent?.description || '配置角色、模型和要用的 Skill。'}
             </p>
           </div>
           <div className="agent-actions">
@@ -806,6 +854,18 @@ function AgentWorkspaceSession({
             {notice}
           </p>
         )}
+        {conversationError && (
+          <div role="alert" className="agent-error">
+            {conversationError}
+            <button
+              type="button"
+              disabled={conversationLoading}
+              onClick={() => setConversationRetry((r) => r + 1)}
+            >
+              刷新
+            </button>
+          </div>
+        )}
         {detailLoading ? (
           <p role="status" className="agent-empty-inline">
             正在加载 Agent 配置…
@@ -836,15 +896,24 @@ function AgentWorkspaceSession({
                 role="tab"
                 aria-selected={tab === 'chat'}
                 id="agent-chat-tab"
-                aria-controls="agent-chat"
                 disabled={!agent}
-                onClick={() => setTab('chat')}
+                title="打开对话（会话列表在左侧栏）"
+                onClick={() => {
+                  if (conversations.length) {
+                    const next = conversations[0]!;
+                    setThread(next);
+                    writeSelection(selectedId, next.id);
+                    setTab('chat');
+                    return;
+                  }
+                  void start('run');
+                }}
               >
                 <MessageSquare size={15} />
                 对话 ({conversations.length})
               </button>
             </div>
-            {tab === 'settings' ? (
+            {(
               <form
                 id="agent-settings"
                 role="tabpanel"
@@ -914,19 +983,12 @@ function AgentWorkspaceSession({
                   />
                 </fieldset>
                 <footer className="agent-editor-footer">
-                  <p className="agent-muted">
-                    {dirty
-                      ? '保存并使用会将当前配置绑定到新对话。'
-                      : !draft.skills.some((s) => s.enabled)
-                        ? '可以保存；运行前需启用至少一个 Skill。'
-                        : '新对话固定当前指令、模型与 Skill 版本。'}
-                  </p>
                   <div className="agent-actions">
                     <button
                       type="button"
                       disabled={saving || starting}
                       onClick={() =>
-                        setDraft(agent ? draftFrom(agent) : emptyDraft())
+                        setDraft(agent ? inputOf(agent) : emptyInput())
                       }
                       title={
                         agent ? '恢复为已保存的默认配置' : '清空表单恢复默认设置'
@@ -961,73 +1023,6 @@ function AgentWorkspaceSession({
                   </div>
                 </footer>
               </form>
-            ) : (
-              <section
-                id="agent-chat"
-                role="tabpanel"
-                aria-labelledby="agent-chat-tab"
-                className="agent-chat-layout"
-              >
-                <aside
-                  className="agent-conversation-list"
-                  aria-label="Agent 对话历史"
-                >
-                  <div className="agent-section-heading">
-                    <h3>对话历史</h3>
-                    <button
-                      type="button"
-                      disabled={conversationLoading}
-                      onClick={() => setConversationRetry((r) => r + 1)}
-                    >
-                      刷新
-                    </button>
-                  </div>
-                  {conversationLoading && <p role="status">正在加载对话…</p>}
-                  {conversationError && (
-                    <p role="alert" className="agent-error">
-                      {conversationError}
-                    </p>
-                  )}
-                  {conversations.map((item) => (
-                    <button
-                      type="button"
-                      key={item.id}
-                      aria-current={thread?.id === item.id ? 'true' : undefined}
-                      onClick={() => {
-                        setThread(item);
-                        writeSelection(selectedId, item.id);
-                      }}
-                    >
-                      <span>{item.title}</span>
-                      <small>
-                        {item.skillArenaConfig?.surface === 'test'
-                          ? '测试'
-                          : '运行'}{' '}
-                        · {new Date(item.updatedAt).toLocaleDateString('zh-CN')}
-                      </small>
-                    </button>
-                  ))}
-                  {!conversationLoading && !conversations.length && (
-                    <p className="agent-empty-inline">
-                      还没有对话。新建运行或测试对话后输入任务。
-                    </p>
-                  )}
-                </aside>
-                {thread ? (
-                  <AgentConversation
-                    key={`${token}:${thread.id}`}
-                    token={token}
-                    thread={thread}
-                    onOpenSkill={openSkill}
-                  />
-                ) : (
-                  <div className="agent-chat-empty">
-                    <Bot size={32} />
-                    <h2>选择一个对话，或开始新任务</h2>
-                    <p>历史对话保留创建时的 Agent 配置与 Skill 版本。</p>
-                  </div>
-                )}
-              </section>
             )}
           </>
         ) : null}

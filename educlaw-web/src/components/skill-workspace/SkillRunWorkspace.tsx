@@ -13,7 +13,6 @@ import {
   ShieldAlert,
   Sparkles,
   Square,
-  Trash2,
   WandSparkles,
 } from 'lucide-react';
 import { useSkillRun } from './use-skill-run';
@@ -76,12 +75,6 @@ function SkillRunActivityStatus({ label }: { label: string }) {
   );
 }
 
-const STARTER_TASKS = [
-  '帮我设计一节 40 分钟的新授课教学流程与重难点突破活动',
-  '针对不同基础的学生，生成三层分层练习题与评价标准',
-  '帮我把这段教学反思整理为可复用的课堂观察清单',
-];
-
 export function SkillRunWorkspace({
   token,
   packageId,
@@ -105,7 +98,6 @@ export function SkillRunWorkspace({
     historyLoading,
     sendContent,
     stop,
-    clearConversation,
     canSend,
   } = useSkillRun({
     token,
@@ -121,7 +113,6 @@ export function SkillRunWorkspace({
   const [thinkingPreference, setThinkingPreference] = useState(() =>
     readThinkingPreference(),
   );
-  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const messageListRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -156,14 +147,6 @@ export function SkillRunWorkspace({
     return () => window.clearInterval(timer);
   }, [state.busy]);
 
-  useEffect(() => {
-    if (!clearConfirmOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setClearConfirmOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [clearConfirmOpen]);
   const conversationTurns = useMemo(
     () =>
       collectConversationTurns(
@@ -251,40 +234,33 @@ export function SkillRunWorkspace({
           {historyLoading ? (
             <div className="skill-flat-empty" role="status">
               <Play size={24} />
-              <h2>正在加载历史对话</h2>
-              <p>正在读取已保存的消息，请稍候。</p>
+              <h2>正在加载对话</h2>
             </div>
           ) : state.messages.length === 0 &&
             !state.streaming &&
             !state.streamingReasoning ? (
             <div className="skill-flat-empty">
-              <Play size={24} />
+              <span className="skill-flat-empty-icon" aria-hidden="true">
+                {agentName ? <Sparkles size={20} /> : <Play size={20} />}
+              </span>
               <h2>
-                {agentName ? `${purpose === 'test' ? '测试' : '开始使用'} ${agentName}` : purpose === 'test' ? '试一试当前 Skill' : '开始使用这个 Skill'}
+                {agentName
+                  ? purpose === 'test'
+                    ? `测试 ${agentName}`
+                    : `你好，我是${agentName}`
+                  : purpose === 'test'
+                    ? '试一试当前 Skill'
+                    : '开始使用这个 Skill'}
               </h2>
               <p>
-                {purpose === 'test'
-                  ? '用真实任务检查回答是否符合你的预期。'
-                  : '输入一个教学任务，看看它如何完成。'}
+                {agentName
+                  ? purpose === 'test'
+                    ? '用真实任务检查回答是否符合你的预期。'
+                    : '直接说说你的教学任务，我来帮你完成。'
+                  : purpose === 'test'
+                    ? '用真实任务检查回答是否符合你的预期。'
+                    : '输入一个教学任务，看看它如何完成。'}
               </p>
-              <p className="skill-boundary-hint">
-                能力边界：仅围绕当前教学能力与已提供材料辅助生成，不替代医疗、法律、金融或学生心理危机等专业判断；查无依据时将如实说明。
-              </p>
-              <div className="skill-starter-chips" aria-label="示例任务">
-                {STARTER_TASKS.map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    className="skill-starter-chip"
-                    onClick={() => {
-                      dispatch({ type: 'draft', value: sample });
-                      composerRef.current?.focus();
-                    }}
-                  >
-                    {sample}
-                  </button>
-                ))}
-              </div>
             </div>
           ) : (
             state.messages.map((message, index) =>
@@ -330,15 +306,6 @@ export function SkillRunWorkspace({
                       <MarkdownContent content={message.content} />
                     </div>
                     <div className="skill-answer-tools">
-                      {message.messageId && showAnswerOptimization ? (
-                        <span>
-                          由 v
-                          {message.skillVersionNumber ??
-                            version?.versionNumber ??
-                            '-'}{' '}
-                          生成
-                        </span>
-                      ) : null}
                       {!state.busy && index === state.messages.length - 1 ? (
                         <button
                           type="button"
@@ -507,60 +474,38 @@ export function SkillRunWorkspace({
             <span>{draftSafety.riskNotice}</span>
           </div>
         ) : null}
-        <div className="skill-composer-input-row">
-          <textarea
-            ref={composerRef}
-            aria-label={
-              purpose === 'test'
-                ? '输入测试任务'
-                : agentName ? '输入教学任务' : '输入 Skill 使用任务'
+        <textarea
+          ref={composerRef}
+          rows={2}
+          aria-label={
+            purpose === 'test'
+              ? '输入测试任务'
+              : agentName ? '输入教学任务' : '输入 Skill 使用任务'
+          }
+          maxLength={CHAT_INPUT_MAX_LENGTH}
+          value={state.draft}
+          onChange={(event) =>
+            dispatch({ type: 'draft', value: event.target.value })
+          }
+          onKeyDown={(event) => {
+            if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing &&
+              !state.busy &&
+              !historyLoading
+            ) {
+              event.preventDefault();
+              void send();
             }
-            maxLength={CHAT_INPUT_MAX_LENGTH}
-            value={state.draft}
-            onChange={(event) =>
-              dispatch({ type: 'draft', value: event.target.value })
-            }
-            onKeyDown={(event) => {
-              if (
-                event.key === 'Enter' &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing &&
-                !state.busy &&
-                !historyLoading
-              ) {
-                event.preventDefault();
-                void send();
-              }
-            }}
-            placeholder={
-              purpose === 'test'
-                ? '输入测试任务…'
-                : agentName ? '输入教学任务…' : '输入任务，立即使用这个 Skill…'
-            }
-            disabled={historyLoading}
-          />
-          {state.busy ? (
-            <button
-              type="button"
-              className="skill-composer-stop"
-              aria-label="停止生成"
-              title="停止生成"
-              onClick={() => void stop()}
-            >
-              <Square size={13} fill="currentColor" aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-label="发送任务"
-              title="发送任务"
-              onClick={() => void send()}
-              disabled={historyLoading || !state.draft.trim() || !version}
-            >
-              <ArrowUp size={15} aria-hidden="true" />
-            </button>
-          )}
-        </div>
+          }}
+          placeholder={
+            purpose === 'test'
+              ? '输入测试任务…'
+              : agentName ? '给助手发消息…' : '输入任务，立即使用这个 Skill…'
+          }
+          disabled={historyLoading}
+        />
         <div className="skill-composer-helper-row">
           <div className="skill-composer-helper-left">
             <SkillThinkingToggle
@@ -569,17 +514,6 @@ export function SkillRunWorkspace({
               supported={state.thinkingSupported}
               onChange={setThinking}
             />
-            {state.messages.length > 0 && !state.busy ? (
-              <button
-                type="button"
-                className="skill-clear-chat-button"
-                onClick={() => setClearConfirmOpen(true)}
-                title="清空当前对话并开启新会话"
-              >
-                <Trash2 size={13} aria-hidden="true" />
-                <span>清空对话</span>
-              </button>
-            ) : null}
           </div>
           <div className="skill-composer-helper-right">
             {state.draft.length >= CHAT_INPUT_MAX_LENGTH * 0.85 ? (
@@ -587,52 +521,31 @@ export function SkillRunWorkspace({
                 {state.draft.length}/{CHAT_INPUT_MAX_LENGTH}
               </span>
             ) : null}
-            <span className="skill-composer-shortcut">
-              Enter 发送 · Shift + Enter 换行
-            </span>
+            {state.busy ? (
+              <button
+                type="button"
+                className="skill-composer-stop"
+                aria-label="停止生成"
+                title="停止生成"
+                onClick={() => void stop()}
+              >
+                <Square size={13} fill="currentColor" aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="skill-composer-send"
+                aria-label="发送任务"
+                title="发送任务"
+                onClick={() => void send()}
+                disabled={historyLoading || !state.draft.trim() || !version}
+              >
+                <ArrowUp size={17} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
-        <p className="skill-composer-disclaimer">
-          AI 生成内容请结合教学实际核实 · 请勿输入学生个人信息
-        </p>
       </div>
-      {clearConfirmOpen ? (
-        <div
-          className="skill-dialog-backdrop"
-          onClick={() => setClearConfirmOpen(false)}
-        >
-          <div
-            className="skill-dialog-card"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="clear-chat-dialog-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h3 id="clear-chat-dialog-title">清空当前对话？</h3>
-            <p>
-              当前画面将重置为空白对话以便重新开始，已保存的历史会话仍可在侧栏查看。
-            </p>
-            <div className="skill-dialog-actions">
-              <button
-                type="button"
-                onClick={() => setClearConfirmOpen(false)}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                className="is-destructive"
-                onClick={() => {
-                  setClearConfirmOpen(false);
-                  clearConversation();
-                }}
-              >
-                确认清空
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

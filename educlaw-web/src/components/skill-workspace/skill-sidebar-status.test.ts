@@ -55,13 +55,21 @@ describe('Skill sidebar run status contract', () => {
     expect(conversation).not.toContain('{selected ? (');
   });
 
-  it('surfaces conversation deletion failures instead of leaving the row unchanged silently', () => {
+  it('offers no delete-conversation or clear-chat action in the chat surfaces', () => {
     const page = read('../../pages/SkillFirstWorkspace.tsx');
-    const start = page.indexOf('const deleteConversation =');
-    const end = page.indexOf('const openRepositorySkill =', start);
-    const deleteFlow = page.slice(start, end);
+    const sidebar = read('./InnoSkillSidebar.tsx');
+    const conversation = read('./SkillConversationList.tsx');
+    const run = read('./SkillRunWorkspace.tsx');
 
-    expect(deleteFlow).toContain('try {');
-    expect(deleteFlow).toContain('toast.error(');
+    expect(page).not.toContain('deleteConversation');
+    expect(page).not.toContain('onConversationDelete');
+    expect(page).not.toContain('onDeleteDraft');
+    expect(sidebar).not.toContain('确认删除');
+    expect(sidebar).not.toContain('删除这份草稿');
+    expect(conversation).not.toContain('删除这条对话');
+    expect(conversation).not.toContain("label: '删除'");
+    expect(run).not.toContain('清空对话');
+    expect(run).not.toContain('clearConversation');
+    expect(run).not.toContain('确认清空');
   });
 });

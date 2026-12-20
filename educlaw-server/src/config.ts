@@ -103,9 +103,6 @@ assertProductionConfig("DATABASE_URL", databaseUrl, [
   "postgres://educlawlite:educlawlite@127.0.0.1:5435/educlawlite",
   DEFAULT_LOCAL_DATABASE_URL,
 ]);
-if (isProduction && (!llmApiKey || llmApiKey === "your-llm-api-key" || llmApiKey === "replace-with-a-real-api-key")) {
-  throw new Error("LLM_API_KEY must be set before starting production");
-}
 assertProductionConfig("MEDIA_UPLOAD_TOKEN_SECRET", mediaUploadTokenSecret);
 if (
   isProduction &&
@@ -127,9 +124,9 @@ export const config = {
   appOrigin: process.env.APP_ORIGIN || "http://localhost:4173",
   appOrigins: readList("APP_ORIGIN", ["http://localhost:4173"]),
   uploadLimitBytes: readNumber("UPLOAD_LIMIT_MB", 25) * 1024 * 1024,
-  llmBaseUrl: (process.env.LLM_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, ""),
+  llmBaseUrl: "https://api.deepseek.com",
   llmApiKey,
-  llmModel: process.env.LLM_MODEL || "gpt-4.1-mini",
+  llmModel: "deepseek-flash",
   generationAgentEnabled: readBoolean("GENERATION_AGENT_ENABLED", true),
   llmNetworkRetries: readNumber("LLM_NETWORK_RETRIES", 2),
   piHarnessSkillRunEnabled: readBoolean("PI_HARNESS_SKILL_RUN_ENABLED", true),
@@ -169,7 +166,7 @@ export const config = {
   mediaUploadTokenSecret,
   multimodalPipelineRunnerEnabled: readBoolean(
     "MULTIMODAL_PIPELINE_RUNNER_ENABLED",
-    false,
+    true,
   ),
   multimodalPipelineRunnerPollIntervalMs: readBoundedInteger(
     "MULTIMODAL_PIPELINE_RUNNER_POLL_INTERVAL_MS",

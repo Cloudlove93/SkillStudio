@@ -789,13 +789,16 @@
 .skill-mm-generation-review > header > div {
   display: flex;
   align-items: baseline;
+  flex: 0 0 auto;
   gap: 10px;
+  white-space: nowrap;
 }
 .skill-mm-generation-review h3,
 .skill-mm-generation-success h3 {
   margin: 0;
   font-size: 16px;
   line-height: 1.4;
+  white-space: nowrap;
 }
 .skill-mm-generation-review > header span,
 .skill-mm-generation-review > header p,
@@ -808,6 +811,12 @@
 .skill-mm-generation-review > header p,
 .skill-mm-generation-note {
   margin: 0;
+}
+.skill-mm-generation-review > header p {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .skill-mm-generation-list {
   display: grid;
@@ -881,9 +890,11 @@
   padding-top: 12px;
 }
 .skill-mm-generation-success {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
   align-items: center;
+  flex-wrap: wrap;
   gap: 16px;
   border-radius: 16px;
   background: var(--success-soft);
@@ -902,6 +913,14 @@
   margin: 4px 0 2px;
   font-size: 14px;
   line-height: 1.5;
+  white-space: nowrap;
+}
+.skill-mm-success-copy {
+  min-width: 240px;
+}
+.skill-mm-success-copy small {
+  display: block;
+  white-space: nowrap;
 }
 .skill-mm-success-actions {
   display: flex;

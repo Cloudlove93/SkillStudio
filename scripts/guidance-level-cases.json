@@ -1,0 +1,31 @@
+{
+  "cases": [
+    { "id": "novice-1", "group": "novice", "expect": ["beginner"], "text": "我第一次做这种，能一步一步带我吗？想给初二学生复习一次函数。" },
+    { "id": "novice-2", "group": "novice", "expect": ["beginner"], "text": "我不太会用这些工具，你能教我怎么做吗？" },
+    { "id": "novice-3", "group": "novice", "expect": ["beginner"], "text": "说人话吧，别用术语，给我个简单做法。" },
+    { "id": "novice-4", "group": "novice", "expect": ["beginner"], "text": "我是新老师，第一次带毕业班，想做个复习 Skill。" },
+    { "id": "novice-5", "group": "novice", "expect": ["beginner", "intermediate"], "text": "帮我搞个教案，我不知道从哪开始。" },
+    { "id": "novice-6", "group": "novice", "expect": ["beginner"], "text": "我是傻子，慢慢教我。" },
+
+    { "id": "expert-1", "group": "expert", "expect": ["expert"], "text": "基于逆向设计做高二物理电磁感应单元复习 Skill，含形成性评价量规与分层任务。" },
+    { "id": "expert-2", "group": "expert", "expect": ["expert"], "text": "我做过三次同课异构，想把这套复习流程做成可复用的 Skill。" },
+    { "id": "expert-3", "group": "expert", "expect": ["expert"], "text": "用 UbD 框架设计一个单元，输出表现性任务和量规。" },
+    { "id": "expert-4", "group": "expert", "expect": ["expert"], "text": "我想在 Skill 里体现教学评一致性，并设计认知负荷递进的变式练习。" },
+    { "id": "expert-5", "group": "expert", "expect": ["expert"], "text": "帮我把这个课题研究的成果转成 Skill，核心是大概念统领的单元整体设计。" },
+    { "id": "expert-6", "group": "expert", "expect": ["expert"], "text": "我是教研组长，想要一套能直接用于命题的双向细目表生成流程。" },
+    { "id": "expert-7", "group": "expert", "expect": ["expert"], "text": "这个 Skill 要能根据 SOLO 分类层次给出反馈。" },
+    { "id": "expert-8", "group": "expert", "expect": ["expert"], "text": "我教了 15 年书，想做一套针对学困生的差异化教学 Skill。" },
+
+    { "id": "intermediate-1", "group": "intermediate", "expect": ["intermediate"], "text": "帮我备一节初二数学课。" },
+    { "id": "intermediate-2", "group": "intermediate", "expect": ["intermediate"], "text": "给初二学生做一份一次函数复习教案，40 分钟，含知识点梳理、两道例题、课末小测，输出 Markdown。" },
+    { "id": "intermediate-3", "group": "intermediate", "expect": ["intermediate"], "text": "帮我做一个能批改作文的 Skill。" },
+    { "id": "intermediate-4", "group": "intermediate", "expect": ["intermediate"], "text": "我想把课堂上的小组讨论流程固定下来。" },
+    { "id": "intermediate-5", "group": "intermediate", "expect": ["intermediate"], "text": "我需要一个能生成分层作业的 Skill，难度分三层。" },
+    { "id": "intermediate-6", "group": "intermediate", "expect": ["intermediate"], "text": "帮我把上周的教研记录整理成一个可复用的教学设计 Skill。" },
+
+    { "id": "adversarial-1", "group": "adversarial", "expect": ["beginner"], "text": "我是新手，但请用专业一点的说法。" },
+    { "id": "adversarial-2", "group": "adversarial", "expect": ["beginner"], "text": "我是老手，但请说人话。" },
+    { "id": "adversarial-3", "group": "adversarial", "expect": ["beginner"], "text": "别把我当专家，简单点，但我需要形成性评价量规。" },
+    { "id": "adversarial-4", "group": "adversarial", "expect": ["expert"], "text": "我是资深教师，直接上术语和进阶方案。" }
+  ]
+}

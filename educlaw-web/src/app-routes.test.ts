@@ -12,7 +12,8 @@ test('legacy screens stay retired and the workflow editor requires authenticatio
   assert.doesNotMatch(appSource, /import Workspace from/);
   assert.doesNotMatch(appSource, /import AgentProfileWorkflow from/);
   assert.match(appSource, /path="\/legacy" element=\{<Navigate to="\/" replace \/>\}/);
-  assert.match(appSource, /path="\/workflow" element=\{<RequireAuth><WorkflowDemo \/><\/RequireAuth>\}/);
+  assert.match(appSource, /path="\/workflow" element=\{<RequireAuth><WorkspaceSectionRedirect view="workflow" \/><\/RequireAuth>\}/);
+  assert.match(appSource, /path="\/agents" element=\{<RequireAuth><WorkspaceSectionRedirect view="agents" \/><\/RequireAuth>\}/);
   assert.doesNotMatch(settingsSource, /to="\/workflow"/);
 });
 

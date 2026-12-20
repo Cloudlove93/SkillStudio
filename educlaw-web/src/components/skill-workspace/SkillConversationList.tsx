@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { ArenaThread } from '@educlaw/shared';
-import { Check, Loader2, MoreHorizontal, PencilLine, Plus, Trash2 } from 'lucide-react';
+import { Check, Loader2, MoreHorizontal, PencilLine, Plus } from 'lucide-react';
 import { getConversationSurface, getConversationTitle, getSurfaceLabel } from './skill-conversation-list';
 import { SkillContextMenu } from './SkillContextMenu';
 
@@ -16,7 +16,6 @@ type Props = {
   onConversationSelect: (id: string) => void;
   onNewConversation: () => void;
   onRename: (thread: ArenaThread, title: string) => Promise<void> | void;
-  onDelete: (thread: ArenaThread) => Promise<void> | void;
 };
 
 export function SkillConversationList({
@@ -29,21 +28,10 @@ export function SkillConversationList({
   onConversationSelect,
   onNewConversation,
   onRename,
-  onDelete,
 }: Props) {
   const [menu, setMenu] = useState<{ thread: ArenaThread; x: number; y: number } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
-  const [pendingDelete, setPendingDelete] = useState<ArenaThread | null>(null);
-
-  useEffect(() => {
-    if (!pendingDelete) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPendingDelete(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pendingDelete]);
 
   const beginRename = (thread: ArenaThread) => {
     setMenu(null);
@@ -59,6 +47,10 @@ export function SkillConversationList({
 
   return (
     <section className="skill-conversation-list" aria-label="Skill 对话">
+      <button type="button" className="skill-conversation-new-row" onClick={onNewConversation}>
+        <Plus size={13} />
+        <span>新建对话</span>
+      </button>
       {loading ? <div className="skill-conversation-empty">正在加载…</div> : null}
       {!loading && conversations.length === 0 ? (
         <div className="skill-conversation-empty">还没有对话</div>
@@ -139,65 +131,18 @@ export function SkillConversationList({
           );
         })}
       </div>
-      <button type="button" className="skill-conversation-new-row" onClick={onNewConversation}>
-        <Plus size={13} />
-        <span>新建对话</span>
-      </button>
       {menu ? (
         <SkillContextMenu
           x={menu.x}
           y={menu.y}
-          items={[
-            { id: 'rename', label: '重命名', icon: PencilLine },
-            { id: 'delete', label: '删除', icon: Trash2, destructive: true, separatorBefore: true },
-          ]}
+          items={[{ id: 'rename', label: '重命名', icon: PencilLine }]}
           onClose={() => setMenu(null)}
           onSelect={(action) => {
             const thread = menu.thread;
             setMenu(null);
             if (action === 'rename') beginRename(thread);
-            if (action === 'delete') setPendingDelete(thread);
           }}
         />
-      ) : null}
-      {pendingDelete ? (
-        <div
-          className="skill-dialog-backdrop"
-          onClick={() => setPendingDelete(null)}
-        >
-          <div
-            className="skill-dialog-card"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="delete-conversation-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h3 id="delete-conversation-title">删除这条对话？</h3>
-            <p>
-              删除“
-              {pendingDelete.title === 'New Arena Conversation'
-                ? '新建对话'
-                : pendingDelete.title}
-              ”后将无法恢复。
-            </p>
-            <div className="skill-dialog-actions">
-              <button type="button" onClick={() => setPendingDelete(null)}>
-                取消
-              </button>
-              <button
-                type="button"
-                className="is-destructive"
-                onClick={() => {
-                  const target = pendingDelete;
-                  setPendingDelete(null);
-                  void onDelete(target);
-                }}
-              >
-                确认删除
-              </button>
-            </div>
-          </div>
-        </div>
       ) : null}
     </section>
   );

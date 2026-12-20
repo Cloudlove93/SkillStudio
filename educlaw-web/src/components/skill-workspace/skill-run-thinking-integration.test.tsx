@@ -214,6 +214,22 @@ describe('resumable Skill run lifecycle', () => {
         ?.click(),
     );
   }
+  it('renders composer controls with thinking and without extra copy', async () => {
+    await render();
+
+    expect(
+      container.querySelector('textarea')?.getAttribute('placeholder'),
+    ).toBe('输入任务，立即使用这个 Skill…');
+    expect(
+      container.querySelector('[aria-label="发送任务"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('.skill-composer-helper-row')).not.toBeNull();
+    expect(container.textContent).toContain('深度思考');
+    expect(container.textContent).not.toContain('Enter 发送');
+    expect(container.textContent).not.toContain('能力边界');
+    expect(container.textContent).not.toContain('请勿输入学生个人信息');
+    expect(container.textContent).not.toContain('AI 生成内容');
+  });
   it('moves one activity status below streaming text and removes it on success', async () => {
     api.startArenaRun.mockResolvedValue(
       run({ content: '', reasoningContent: '' }),

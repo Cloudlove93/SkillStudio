@@ -1,3 +1,4 @@
+import { withModelOwner } from './personal-key.js';
 import { GuidedCreationError } from './guided-creation-service.js';
 import { classifyGenerationFailure } from './generation-failure.js';
 import type {
@@ -117,7 +118,11 @@ export function createMultimodalPipelineRunner(
     );
   }
 
-  async function runSession(session: RunnablePipelineSession) {
+  function runSession(session: RunnablePipelineSession) {
+    return withModelOwner(session.authUserId, () => runOwnedSession(session));
+  }
+
+  async function runOwnedSession(session: RunnablePipelineSession) {
     const retryAfter = retryAfterBySessionId.get(session.sessionId);
     if (retryAfter !== undefined && retryAfter > nowMs()) {
       return;

@@ -10,6 +10,7 @@ const confirmMock = vi.fn();
 const cancelMock = vi.fn();
 const suggestionsMock = vi.fn();
 const resolveMock = vi.fn();
+const listHistoryMock = vi.fn();
 
 class MockValidationError extends Error {}
 class MockNotFoundError extends Error {}
@@ -143,6 +144,7 @@ async function createApp() {
     createAnswerSkillOptimization: createMock,
     resolveAnswerSkillOptimizationReference: resolveMock,
     getAnswerSkillOptimizationDetail: getMock,
+    listAnswerSkillOptimizationHistory: listHistoryMock,
     reviseAnswerSkillOptimization: reviseMock,
     testAnswerSkillOptimization: testMock,
     confirmAnswerSkillOptimization: confirmMock,
@@ -206,6 +208,7 @@ beforeEach(() => {
     versionNumber: null,
   });
   getMock.mockReset().mockResolvedValue(detail);
+  listHistoryMock.mockReset().mockResolvedValue([{ ...detail, finalVersionId: 11 }]);
   reviseMock.mockReset().mockResolvedValue({
     ...detail,
     revision: 2,
@@ -257,6 +260,31 @@ afterEach(() => {
 });
 
 describe("answer Skill optimization routes", () => {
+  it("lists completed answer-level history for the requested owned Skill", async () => {
+    const { server, url } = await listen(await createApp());
+    try {
+      const response = await fetch(
+        `${url}/api/arena/answer-optimizations/history?packageId=123&skillId=9`,
+        { headers: { "X-User-Id": "user-1" } },
+      );
+      const body = await response.json();
+      expect({ status: response.status, body }).toMatchObject({
+        status: 200,
+        body: {
+          data: [{ optimizationId: 789, finalVersionId: 11 }],
+        },
+      });
+      expect(listHistoryMock).toHaveBeenCalledWith({
+        userId: "user-1",
+        packageId: 123,
+        skillId: 9,
+      });
+      expect(getMock).not.toHaveBeenCalled();
+    } finally {
+      await close(server);
+    }
+  });
+
   it("restores an existing optimization from trusted answer provenance", async () => {
     const { server, url } = await listen(await createApp());
     try {

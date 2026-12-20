@@ -1,6 +1,11 @@
 import type {
   GuidedCreationSessionDetail,
+  GuidedEducationDimension,
   SkillVersionDetail,
+} from '@educlaw/shared';
+import {
+  GUIDED_EDUCATION_LABELS,
+  recordedAdaptiveRequirements,
 } from '@educlaw/shared';
 import { lazy, Suspense } from 'react';
 import { Check, ChevronRight, GitBranch, Sparkles } from 'lucide-react';
@@ -11,6 +16,7 @@ import {
 } from './guided-creation-progress';
 import type { SkillWorkspaceView } from './skill-workspace-state';
 import type { InspectorDescriptor } from './workspace-inspector-state';
+import { getSkillVersionSourceLabel } from './skill-version-source';
 
 const SkillAnswerOptimizationPanel = lazy(() =>
   import('./SkillAnswerOptimizationPanel').then((module) => ({
@@ -31,6 +37,12 @@ type Props = {
   activeView: SkillWorkspaceView;
   versions: SkillVersionDetail[];
   currentVersionId: string | null;
+  inspectedVersionId?: string | null;
+  skill?: {
+    name: string;
+    description: string;
+    updatedAt: string | null;
+  } | null;
   versionsLoading?: boolean;
   onOpenVersionManager: () => void;
   token: string;
@@ -67,28 +79,26 @@ const fallbackTopics = [
   },
 ] as const;
 
-const versionSourceLabels: Record<SkillVersionDetail['source'], string> = {
-  generated: '首次生成',
-  imported: '导入创建',
-  optimized: '自动优化',
-  manual: '手动修改',
-  interactive: '交互式优化',
-  rollback: '版本回退',
-};
-
 const inspectorDateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
 
 export function SkillInspectorContent(props: Props) {
+  if (props.activeView === 'versions') {
+    return <SkillVersionInformation {...props} />;
+  }
   if (props.descriptor?.view === 'versions') {
     return <VersionSummary {...props} />;
   }
   if (props.descriptor?.view === 'optimization' && props.answerOptimization) {
     return (
       <Suspense
-        fallback={<div className="skill-workspace-loading" role="status">正在打开优化建议…</div>}
+        fallback={
+          <div className="skill-workspace-loading" role="status">
+            正在打开优化建议…
+          </div>
+        }
       >
         <SkillAnswerOptimizationPanel
           token={props.token}
@@ -106,6 +116,94 @@ export function SkillInspectorContent(props: Props) {
       versions={props.versions}
       currentVersionId={props.currentVersionId}
     />
+  );
+}
+
+function SkillVersionInformation({
+  skill,
+  versions,
+  currentVersionId,
+  inspectedVersionId,
+  versionsLoading,
+}: Props) {
+  if (versionsLoading) {
+    return <p className="skill-context-muted">正在读取 Skill 信息…</p>;
+  }
+  const current = versions.find((version) => version.id === currentVersionId);
+  const inspected = versions.find(
+    (version) => version.id === inspectedVersionId,
+  );
+  const viewed = inspected ?? current;
+  const activeVersionCount = versions.filter(
+    (version) => version.status !== 'discarded',
+  ).length;
+  const latestVersionDate = versions.reduce<string | null>(
+    (latest, version) => {
+      if (!latest) return version.createdAt;
+      return new Date(version.createdAt) > new Date(latest)
+        ? version.createdAt
+        : latest;
+    },
+    null,
+  );
+  const updatedAt = skill?.updatedAt ?? latestVersionDate;
+
+  return (
+    <div className="skill-context-scroll skill-version-information">
+      <section className="skill-version-information-intro">
+        <span>基本信息</span>
+        <h3>{skill?.name || current?.skill.name || '未命名 Skill'}</h3>
+        <p>
+          {skill?.description || current?.skill.description || '暂无功能简介'}
+        </p>
+      </section>
+      <dl className="skill-version-information-list">
+        <div>
+          <dt>当前使用版本</dt>
+          <dd>{current ? `v${current.versionNumber}` : '暂无'}</dd>
+        </div>
+        <div>
+          <dt>有效版本</dt>
+          <dd>{activeVersionCount} 个</dd>
+        </div>
+        <div>
+          <dt>历史记录</dt>
+          <dd>{versions.length} 个版本</dd>
+        </div>
+        <div>
+          <dt>最近更新</dt>
+          <dd>
+            {updatedAt
+              ? inspectorDateTimeFormatter.format(new Date(updatedAt))
+              : '暂无信息'}
+          </dd>
+        </div>
+      </dl>
+      <section className="skill-version-information-viewed">
+        <span>{inspected ? '当前预览版本' : '默认查看版本'}</span>
+        {viewed ? (
+          <>
+            <div>
+              <strong>v{viewed.versionNumber}</strong>
+              <em className={`is-${viewed.status}`}>
+                {viewed.id === currentVersionId
+                  ? '当前使用'
+                  : viewed.status === 'discarded'
+                    ? '已废弃'
+                    : '历史版本'}
+              </em>
+            </div>
+            <p>
+              {getSkillVersionSourceLabel(viewed.source)} ·{' '}
+              {inspectorDateTimeFormatter.format(new Date(viewed.createdAt))}
+            </p>
+            {viewed.note ? <small>{viewed.note}</small> : null}
+          </>
+        ) : (
+          <p>当前 Skill 暂无可查看的版本。</p>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -128,7 +226,9 @@ function ContextSummary({
         </section>
         <section>
           <span>版本来源</span>
-          <strong>{current ? versionSourceLabels[current.source] : '—'}</strong>
+          <strong>
+            {current ? getSkillVersionSourceLabel(current.source) : '—'}
+          </strong>
         </section>
         <section>
           <span>创建时间</span>
@@ -204,6 +304,35 @@ function RequirementSummary({
       <div className="skill-context-placeholder">
         <div className="skill-context-orb" />
         <p>开始描述后，这里会自动整理 Skill 的关键信息。</p>
+      </div>
+    );
+  }
+
+  if (session.adaptive_session_id) {
+    const recorded = recordedAdaptiveRequirements(session.education_draft);
+    const dimensions = Object.entries(GUIDED_EDUCATION_LABELS) as [
+      GuidedEducationDimension,
+      string,
+    ][];
+    return (
+      <div className="skill-context-scroll">
+        {Object.keys(recorded).length === 0 && (
+          <p className="skill-context-muted">还没有明确的需求。</p>
+        )}
+        <div className="skill-guided-summary-dimensions is-adaptive">
+          {dimensions.map(([dimension, label]) => {
+            const requirement = recorded[dimension];
+            return (
+              <article
+                key={dimension}
+                className={requirement ? undefined : 'is-missing'}
+              >
+                <strong>{label}</strong>
+                {requirement && <p>{requirement.content}</p>}
+              </article>
+            );
+          })}
+        </div>
       </div>
     );
   }
@@ -312,7 +441,9 @@ function GuidedRequirementSummary({
           <section
             key={step.key}
             className={`skill-guided-summary-group is-${step.status}`}
-            aria-current={progress.currentStep === step.key ? 'step' : undefined}
+            aria-current={
+              progress.currentStep === step.key ? 'step' : undefined
+            }
           >
             <header>
               <span className="skill-guided-summary-step-icon">

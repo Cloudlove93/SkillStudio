@@ -339,7 +339,6 @@ export function SkillArenaWorkspace({
             <div className="arena-empty-state">
               <Columns3 size={28} strokeWidth={1.5} />
               <h2>版本对比</h2>
-              <p>输入同一个任务，直观比较两个版本的回答效果</p>
             </div>
           ) : (
             <>

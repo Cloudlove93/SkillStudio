@@ -83,17 +83,14 @@ export interface GuidedCreationProgress {
 
 function dimensionStatus(
   section: GuidedEducationSection | undefined,
-  stepConfirmed: boolean,
+  canCountTeacherEvidence: boolean,
 ): GuidedDimensionStatus {
   if (!section?.content?.trim()) return 'missing';
   const evidenceItems = section.evidence ?? [];
   if (evidenceItems.some((evidence) => evidence.source === 'conflicted')) {
     return 'conflicted';
   }
-  // Extracted user text is still a proposal until the user confirms the
-  // current conversation step. Keep it pending so the two progress surfaces
-  // cannot report completion ahead of the dialogue.
-  if (!stepConfirmed) return 'pending';
+  if (!canCountTeacherEvidence) return 'pending';
   if (
     evidenceItems.some(
       (evidence) =>
@@ -108,9 +105,15 @@ function dimensionStatus(
 
 export function deriveGuidedCreationProgress(
   session: GuidedCreationSessionDetail,
+  focusDimension?: GuidedEducationDimension,
 ): GuidedCreationProgress {
+  const adaptive = Boolean(session.adaptive_session_id);
   const completedSteps = new Set(session.completed_steps ?? []);
-  const currentStep = session.current_step ?? null;
+  const currentStep = adaptive
+    ? (GUIDED_CREATION_STEP_DEFINITIONS.find(({ dimensions }) =>
+        dimensions.some(({ key }) => key === focusDimension),
+      )?.key ?? null)
+    : (session.current_step ?? null);
   const steps = GUIDED_CREATION_STEP_DEFINITIONS.map((definition) => {
     const stepConfirmed = completedSteps.has(definition.key);
     const dimensions = definition.dimensions.map((dimension) => {
@@ -118,7 +121,7 @@ export function deriveGuidedCreationProgress(
       return {
         ...dimension,
         content: section?.content?.trim() ?? '',
-        status: dimensionStatus(section, stepConfirmed),
+        status: dimensionStatus(section, adaptive || stepConfirmed),
       };
     });
     const confirmedDimensionCount = dimensions.filter(
@@ -128,7 +131,7 @@ export function deriveGuidedCreationProgress(
       (dimension) => dimension.status === 'conflicted',
     );
     const isCompleted =
-      completedSteps.has(definition.key) &&
+      (adaptive ? definition.key !== currentStep : stepConfirmed) &&
       confirmedDimensionCount === dimensions.length;
     const status: GuidedStepStatus = hasConflict
       ? 'conflicted'

@@ -72,9 +72,11 @@ describe('Skill workspace sidebar actions', () => {
         )
         ?.click();
     });
-    const rename = [...container.querySelectorAll('[role="menuitem"]')].find(
-      (item) => item.textContent?.includes('重命名'),
-    ) as HTMLButtonElement | undefined;
+    const rename = [
+      ...document.body.querySelectorAll('[role="menuitem"]'),
+    ].find((item) => item.textContent?.includes('重命名')) as
+      | HTMLButtonElement
+      | undefined;
 
     expect(rename).toBeDefined();
     expect(container.textContent).not.toContain('测试 Skill');
@@ -119,8 +121,9 @@ describe('Skill workspace sidebar actions', () => {
         )
         ?.click();
     });
-    const exportButton = [...container.querySelectorAll('[role="menuitem"]')]
-      .find((item) => item.textContent?.includes('导出 Skill')) as
+    const exportButton = [
+      ...document.body.querySelectorAll('[role="menuitem"]'),
+    ].find((item) => item.textContent?.includes('导出 Skill')) as
       | HTMLButtonElement
       | undefined;
     await act(async () => exportButton?.click());

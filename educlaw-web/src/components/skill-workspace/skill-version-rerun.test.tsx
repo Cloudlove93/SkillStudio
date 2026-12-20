@@ -21,7 +21,7 @@ import { SkillDetailWorkspace } from './SkillDetailWorkspace';
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-it('does not let an optimization rerun create a single Skill conversation', async () => {
+it('consumes an optimization rerun once even after visiting version management and returning', async () => {
   await import('./SkillRunWorkspace');
   const version = {
     id: '3',
@@ -87,11 +87,15 @@ it('does not let an optimization rerun create a single Skill conversation', asyn
         selectedConversationId={threadId}
         onConversationCreated={(t) => setThreadId(String(t.id))}
         onConversationUpdated={() => {}}
-        onNewConversation={() => setThreadId(null)}
+        onOpenConversation={setThreadId}
+        onStartConversation={() => setThreadId(null)}
         onReloadVersions={async () => {}}
         onPublishUpdate={() => {}}
         onNavigate={() => {}}
         onBackToRepository={() => {}}
+        repositorySkill={null}
+        onRenameSkill={vi.fn().mockResolvedValue(undefined)}
+        onDeleteSkill={vi.fn().mockResolvedValue(undefined)}
         onOptimizeAnswer={() => {}}
         answerRerunRequest={rerun}
         {...{ onRerunHandled: () => setRerun(null) }}
@@ -100,11 +104,11 @@ it('does not let an optimization rerun create a single Skill conversation', asyn
   }
   try {
     await act(async () => root.render(<Harness view="run" />));
-    expect(api.startArenaRun).not.toHaveBeenCalled();
+    expect(api.startArenaRun).toHaveBeenCalledTimes(1);
     await act(async () => root.render(<Harness view="versions" />));
     await act(async () => root.render(<Harness view="run" />));
-    expect(api.startArenaRun).not.toHaveBeenCalled();
-    expect(api.createArenaThread).not.toHaveBeenCalled();
+    expect(api.startArenaRun).toHaveBeenCalledTimes(1);
+    expect(api.createArenaThread).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
   }

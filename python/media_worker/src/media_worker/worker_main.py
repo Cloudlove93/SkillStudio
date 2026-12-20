@@ -235,10 +235,12 @@ class WorkerRunner:
             error_message = str(error)
             retryable = error.retryable
         self._logger.error(
-            "worker executor failed worker=%s job_id=%s code=%s",
+            "worker executor failed worker=%s job_id=%s code=%s error_type=%s",
             self._config.worker_identity,
             job_id,
             error_code,
+            type(error).__name__,
+            exc_info=True,
         )
         try:
             self._client.fail(

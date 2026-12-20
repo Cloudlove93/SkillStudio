@@ -160,11 +160,30 @@ function parseSkillFrontmatter(content: string): {
   return meta;
 }
 
-export function SkillMarkdownContent({ content }: { content: string }) {
+export function SkillMarkdownContent({
+  content,
+  showMetadata = true,
+  pageTitle,
+}: {
+  content: string;
+  showMetadata?: boolean;
+  pageTitle?: string;
+}) {
   const skill = parseSkillFrontmatter(content);
+  let body = (skill.body || content).replace(
+    /^[ \t]*<!--[ \t]*\/?innoskill-rule:[\w-]+[ \t]*-->[ \t]*\r?$/gmu,
+    '',
+  );
+  if (pageTitle) {
+    body = body.trimStart();
+    const firstHeading = /^#[ \t]+(.+?)[ \t]*\r?\n/u.exec(body);
+    if (firstHeading?.[1].trim() === pageTitle.trim()) {
+      body = body.slice(firstHeading[0].length).trimStart();
+    }
+  }
   return (
     <div className="space-y-3">
-      {(skill.name || skill.description) && (
+      {showMetadata && (skill.name || skill.description) && (
         <div className="rounded-xl border border-primary/15 bg-primary/5 px-3 py-2 text-xs">
           {skill.name && (
             <div className="flex gap-2">
@@ -186,7 +205,7 @@ export function SkillMarkdownContent({ content }: { content: string }) {
           )}
         </div>
       )}
-      <MarkdownContent content={skill.body || content} />
+      <MarkdownContent content={body} />
     </div>
   );
 }

@@ -1,4 +1,8 @@
 import type {
+  AdaptiveArtifactList,
+  AdaptiveShareMaterials,
+  AdaptiveCreationChange,
+  AdaptiveCreationSession,
   AgentPackageDetail,
   AgentPackageSnapshot,
   AgentPackageSummary,
@@ -14,6 +18,7 @@ import type {
   GuidedCreationConfirmPayload,
   GuidedCreationDeletePayload,
   GuidedCreationDetailPayload,
+  GuidedCreationDraftSavePayload,
   GuidedCreationListPayload,
   GuidedCreationMessage,
   GuidedCreationMessagePayload,
@@ -36,12 +41,15 @@ import type {
   RollbackSkillVersionPayload,
   SkillAction,
   SkillVersionDetail,
+  SkillBundle,
+  SkillFileChange,
+  SkillFileDiff,
   SkillVersionListResult,
   UserSummary,
   WorkflowDefinition,
   WorkflowRunReport,
 } from '@educlaw/shared';
-import { ARENA_ROUTES, PACKAGE_ROUTES } from '@educlaw/shared';
+import { ADAPTIVE_CREATION_ACTION, ARENA_ROUTES, PACKAGE_ROUTES } from '@educlaw/shared';
 import { apiFetch } from './client';
 
 export interface DiagnosisIssue {
@@ -77,6 +85,10 @@ export interface AdoptedChange {
   original: string;
   modified: string;
   reason: string;
+  fileChanges?: SkillFileChange[];
+  baseContentHash?: string;
+  bundle?: SkillBundle;
+  files?: SkillFileDiff[];
 }
 
 export interface ChatOptimizeResult {
@@ -96,6 +108,7 @@ export interface InteractiveOptimizationSession {
   id: string;
   packageId: string;
   threadId: string;
+  targetSkillDirName?: string;
   status: string;
   messages: InteractiveOptimizationMessage[];
   issues: DiagnosisIssue[];
@@ -645,6 +658,7 @@ async function guidedActionRequest<T>(
   token: string,
   action:
     | GuidedCreationAction
+    | typeof ADAPTIVE_CREATION_ACTION
     | 'skill.media.session.detail'
     | 'skill.media.progress',
   payload: Record<string, unknown> = {},
@@ -805,6 +819,22 @@ function saveBlob(blob: Blob, fileName: string) {
 }
 
 export const liteApi = {
+  adaptiveCreationCapability: (token: string) =>
+    guidedActionRequest<{ enabled: boolean }>(token, ADAPTIVE_CREATION_ACTION, { type: 'capability' }),
+  startAdaptiveCreation: (token: string) =>
+    guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'start' }),
+  startGuidedAdaptiveCreation: (token: string, clientMessageId: string) =>
+    guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'startGuided', clientMessageId }),
+  adaptiveCreationSession: (token: string, sessionId: string) =>
+    guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'get', sessionId }),
+  adaptiveCreationArtifacts: (token: string, sessionId: string) =>
+    guidedActionRequest<AdaptiveArtifactList>(token, ADAPTIVE_CREATION_ACTION, { type: 'listArtifacts', sessionId }),
+  addAdaptiveCreationArtifact: (token: string, sessionId: string, name: string) =>
+    guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'addArtifact', sessionId, name }),
+  shareAdaptiveCreationEvidence: (token: string, sessionId: string, share: AdaptiveShareMaterials) =>
+    guidedActionRequest<AdaptiveArtifactList>(token, ADAPTIVE_CREATION_ACTION, { type: 'shareEvidence', sessionId, share }),
+  changeAdaptiveCreation: (token: string, sessionId: string, change: AdaptiveCreationChange) =>
+    guidedActionRequest<AdaptiveCreationSession>(token, ADAPTIVE_CREATION_ACTION, { type: 'change', sessionId, change }),
   startArenaRun: (
     token: string,
     threadId: string,
@@ -1200,6 +1230,15 @@ export const liteApi = {
     guidedActionRequest<GuidedCreationSessionDetail>(
       token,
       'SkillGuidedCreationDetail',
+      payload as unknown as Record<string, unknown>,
+    ),
+  saveStructuredGuidedDraft: (
+    token: string,
+    payload: GuidedCreationDraftSavePayload,
+  ) =>
+    guidedActionRequest<GuidedCreationSessionDetail>(
+      token,
+      'SkillGuidedCreationDraftSave',
       payload as unknown as Record<string, unknown>,
     ),
   getMediaSessionDetail: (
@@ -1766,7 +1805,8 @@ export const liteApi = {
         body: JSON.stringify({
           sessionId,
           messages,
-          adoptedChanges,
+          adoptedChanges: sessionId && adoptedChanges.some((change) => change.fileChanges) ? [] : adoptedChanges,
+          useSessionDraft: Boolean(sessionId && adoptedChanges.some((change) => change.fileChanges)),
           model,
           targetSkillDirName,
         }),
@@ -1787,7 +1827,7 @@ export const liteApi = {
       {
         method: 'POST',
         signal,
-        body: JSON.stringify({ sessionId, changes, note, targetSkillDirName }),
+        body: JSON.stringify({ sessionId, changes: sessionId && changes.some((change) => change.fileChanges) ? [] : changes, useSessionDraft: Boolean(sessionId && changes.some((change) => change.fileChanges)), note, targetSkillDirName }),
       },
       token,
     ),

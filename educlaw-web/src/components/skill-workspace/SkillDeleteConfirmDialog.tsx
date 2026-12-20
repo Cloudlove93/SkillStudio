@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, LoaderCircle, X } from 'lucide-react';
 import { summarizeSkillDeletion } from './skill-repository-state';
 import type { RepositorySkill } from './SkillRepositoryWorkspace';
@@ -32,6 +33,8 @@ export function SkillDeleteConfirmDialog({
     const previousFocus = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     cancelButtonRef.current?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -63,6 +66,7 @@ export function SkillDeleteConfirmDialog({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
       const previousCanReceiveFocus = previousFocus
         && previousFocus !== document.body
         && previousFocus.isConnected;
@@ -82,7 +86,7 @@ export function SkillDeleteConfirmDialog({
     };
   }, [returnFocusSkillId]);
 
-  return (
+  return createPortal(
     <div
       className="skill-delete-dialog-backdrop"
       onMouseDown={(event) => {
@@ -127,6 +131,7 @@ export function SkillDeleteConfirmDialog({
           </button>
         </footer>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }

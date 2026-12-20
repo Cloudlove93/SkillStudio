@@ -33,6 +33,7 @@ import {
   repairPackageRubric,
   optimizePackageRubric,
 } from '../services/package-service.js';
+import { recordDocumentGenerationHistory } from '../services/generation-history-service.js';
 import { optimizePackage } from '../services/optimization-service.js';
 import {
   diagnosePackage,
@@ -152,6 +153,25 @@ router.post(
         req.body?.singleSkill === true ? 1 : undefined,
         req.body?.requestId,
       );
+      if (req.body?.singleSkill === true && documents?.length) {
+        try {
+          await recordDocumentGenerationHistory({
+            userId: (req as AuthedRequest).userId || '',
+            packageId: pkg.id,
+            displayName: pkg.snapshot?.skills?.[0]?.name || pkg.name,
+            instruction: String(req.body?.instruction || ''),
+            documents,
+          });
+        } catch (historyError) {
+          // The Skill has already been committed. A history write must never
+          // turn a successful generation into a misleading generation error.
+          getLogger({ component: 'packages-route' }).warn({
+            event: 'packages.generate.history.persist_failed',
+            packageId: pkg.id,
+            error: safeError(historyError),
+          });
+        }
+      }
       writeSseEvent(res, 'phase', { label: '保存智能体与初始版本' });
       writeSseEvent(res, 'done', pkg);
       writeSseEvent(res, 'stream_end', { ok: true });
@@ -313,8 +333,16 @@ router.post(
   async (req, res) => {
     try {
       const expectedPackageVersionId = req.body?.expectedPackageVersionId;
-      if (typeof expectedPackageVersionId !== 'string' || !expectedPackageVersionId.trim()) {
-        res.status(422).json({ code: 'INVALID_ARGUMENT', error: 'expectedPackageVersionId is required' });
+      if (
+        typeof expectedPackageVersionId !== 'string' ||
+        !expectedPackageVersionId.trim()
+      ) {
+        res
+          .status(422)
+          .json({
+            code: 'INVALID_ARGUMENT',
+            error: 'expectedPackageVersionId is required',
+          });
         return;
       }
       const result = await applyManualMarkdownEdit(
@@ -486,6 +514,7 @@ router.post(
           adoptedChanges: Array.isArray(req.body?.adoptedChanges)
             ? req.body.adoptedChanges
             : [],
+          useSessionDraft: req.body?.useSessionDraft === true,
           targetSkillDirName:
             typeof req.body?.targetSkillDirName === 'string'
               ? req.body.targetSkillDirName
@@ -521,6 +550,7 @@ router.post(
         typeof req.body?.targetSkillDirName === 'string'
           ? req.body.targetSkillDirName
           : undefined,
+        req.body?.useSessionDraft === true,
       );
       res.json(result);
     } catch (error) {

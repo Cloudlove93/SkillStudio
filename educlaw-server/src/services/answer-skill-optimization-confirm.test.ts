@@ -517,6 +517,43 @@ describe("answer optimization confirm transaction", () => {
     expect(generateTextMock).not.toHaveBeenCalled();
   });
 
+  it("preserves all supporting files, including other Skills, when confirming a legacy section draft", async () => {
+    const { confirmAnswerSkillOptimization } = await loadService();
+    const snapshot = state.versions[0]!.snapshot_json as AgentPackageSnapshot;
+    for (const item of snapshot.skills) item.bundle = { formatVersion: 1, files: [{ path: 'references/source.md', purpose: '来源', content: `来源：${item.id}\n` }] };
+    const original = structuredClone(snapshot);
+    await confirmAnswerSkillOptimization(confirmInput());
+    const final = state.versions[1]!.snapshot_json as AgentPackageSnapshot;
+    expect(final.skills.map((item) => item.bundle)).toEqual(original.skills.map((item) => item.bundle));
+    expect(state.versions[0]!.snapshot_json).toEqual(original);
+  });
+
+  it("confirms an entire validated file draft without changing the main file", async () => {
+    const { confirmAnswerSkillOptimization } = await loadService();
+    const { applyAnswerSkillPatch } = await import('./answer-skill-patch-service.js');
+    const snapshot = state.versions[0]!.snapshot_json as AgentPackageSnapshot;
+    snapshot.skills[0]!.bundle = { formatVersion: 1, files: [{ path: 'assets/table.md', purpose: '模板', content: '原模板' }] };
+    const patch = { section: 'Files' as const, operation: 'replace' as const, reason: '更新反馈模板', proposedContent: '', fileChanges: [{ path: 'assets/table.md', operation: 'update' as const, reason: '增加证据字段', content: '观察｜证据｜建议' }] };
+    const applied = applyAnswerSkillPatch(snapshot.skills[0]!, patch);
+    state.optimization.result_json = optimizationResult({ patch, draft: applied.draft, diff: applied.diff });
+    await confirmAnswerSkillOptimization(confirmInput());
+    const final = state.versions[1]!.snapshot_json as AgentPackageSnapshot;
+    expect(final.skills[0]!.skillMd).toBe(snapshot.skills[0]!.skillMd);
+    expect(final.skills[0]!.bundle?.files[0]?.content).toBe('观察｜证据｜建议');
+  });
+
+  it("rejects tampered supporting content even when the main-file draft still matches", async () => {
+    const { confirmAnswerSkillOptimization } = await loadService();
+    const { applyAnswerSkillPatch } = await import('./answer-skill-patch-service.js');
+    const snapshot = state.versions[0]!.snapshot_json as AgentPackageSnapshot;
+    const patch = { section: 'Files' as const, operation: 'replace' as const, reason: '新增模板', proposedContent: '', fileChanges: [{ path: 'assets/table.md', operation: 'create' as const, reason: '证据栏', content: '观察｜证据' }] };
+    const applied = applyAnswerSkillPatch(snapshot.skills[0]!, patch);
+    applied.draft.bundle!.files[0]!.content = '绕过验证的内容';
+    state.optimization.result_json = optimizationResult({ patch, draft: applied.draft, diff: applied.diff });
+    await expect(confirmAnswerSkillOptimization(confirmInput())).rejects.toThrow('no longer matches');
+    expect(state.versions).toHaveLength(1);
+  });
+
   it("preserves an empty Rubric accepted by the existing Package flow", async () => {
     state.versions[0]!.snapshot_json = {
       ...baseSnapshot,

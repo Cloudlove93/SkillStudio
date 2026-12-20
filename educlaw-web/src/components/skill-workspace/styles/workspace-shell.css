@@ -11,6 +11,8 @@
   position: relative;
   display: grid;
   grid-template-columns: var(--skill-sidebar-current) minmax(0, 1fr);
+  /* 固定行高为视口高度：内容再长也只在内部滚动，不能把底部输入区/侧栏用户区挤出视口。 */
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--skill-gap);
   width: 100vw;
   height: 100vh;
@@ -1291,40 +1293,76 @@
 
 .skill-session-dialog-backdrop {
   position: fixed;
-  z-index: 90;
+  z-index: 120;
   inset: 0;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--foreground) 20%, transparent);
-  backdrop-filter: blur(2px);
+  box-sizing: border-box;
+  overflow: auto;
+  background: color-mix(in srgb, #0f172a 34%, transparent);
+  backdrop-filter: blur(3px);
+  padding: 24px;
 }
 .skill-session-dialog {
-  width: min(360px, calc(100vw - 32px));
+  display: grid;
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(720px, calc(100dvh - 48px));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--card);
-  padding: 20px;
-  box-shadow: var(--shadow-lg);
+  padding: 0;
+  box-shadow: 0 28px 80px rgb(15 23 42 / 28%);
+}
+.skill-session-dialog > header,
+.skill-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  border-bottom: 1px solid var(--border);
+  padding: 20px 22px 17px;
 }
 .skill-session-dialog h2 {
   margin: 0;
   color: var(--foreground);
-  font-size: 16px;
-  font-weight: 630;
+  font-size: 18px;
+  font-weight: 680;
 }
 .skill-rename-dialog header p {
-  margin-top: 7px;
+  margin-top: 5px;
   line-height: 1.55;
 }
-.skill-rename-dialog > label {
+.skill-dialog-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 22px 22px;
+}
+.skill-dialog-body > label {
   display: block;
-  margin-top: 16px;
   color: var(--foreground);
   font-size: var(--workspace-text-sm);
   font-weight: 560;
 }
-.skill-rename-dialog > label + input {
+.skill-dialog-body > label + input {
   margin-top: 7px;
+}
+.skill-dialog-close {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.skill-dialog-close:hover {
+  background: var(--muted);
+  color: var(--foreground);
 }
 .skill-rename-dialog-meta {
   display: flex;
@@ -1349,14 +1387,17 @@
   animation: spin 900ms linear infinite;
 }
 .skill-session-dialog p {
-  margin: 12px 0 0;
+  margin: 0;
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1.65;
 }
+.skill-session-dialog .skill-dialog-body input {
+  margin-top: 0;
+}
 .skill-session-dialog input {
   width: 100%;
-  height: 38px;
+  height: 42px;
   margin-top: 14px;
   border: 1px solid var(--border);
   border-radius: 9px;
@@ -1375,11 +1416,14 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 18px;
+  margin: 0;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--muted) 38%, var(--card));
+  padding: 14px 22px;
 }
 .skill-session-dialog footer button {
   min-width: 72px;
-  height: 34px;
+  height: 36px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--card);
@@ -1400,6 +1444,18 @@
 .skill-session-dialog footer button:disabled {
   opacity: 0.48;
   cursor: default;
+}
+
+@media (max-width: 640px) {
+  .skill-session-dialog-backdrop {
+    align-items: end;
+    padding: 12px;
+  }
+
+  .skill-session-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+  }
 }
 
 .skill-main-stage {
@@ -1711,6 +1767,10 @@
 .skill-context-menu button.is-destructive:focus-visible {
   background: color-mix(in srgb, var(--destructive) 10%, transparent);
 }
+.skill-context-menu button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
 .skill-context-menu-separator {
   margin-top: 4px;
   padding-top: 4px;
@@ -1860,5 +1920,82 @@
   .skill-context-progress-track span {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* 视图切换动画：主区轻微上移淡入，技能页标签切换只做淡入，避免整页硬切。 */
+@keyframes skill-view-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes skill-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.skill-main-stage {
+  animation: skill-view-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.skill-home-tab-panel {
+  animation: skill-fade-in 200ms ease-out;
+}
+.skill-debug-run-page,
+.skill-arena-focus,
+.skill-optimize-workspace {
+  animation: skill-view-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .skill-main-stage,
+  .skill-home-tab-panel,
+  .skill-debug-run-page,
+  .skill-arena-focus,
+  .skill-optimize-workspace {
+    animation: none;
+  }
+}
+
+/* 固定左栏始终存在；Agent / 工作流是主区内的页面，滚动发生在主区内部。 */
+.skill-main-stage.is-agents,
+.skill-main-stage.is-workflow {
+  overflow-y: auto;
+  background: var(--workspace-canvas, #f6f6fb);
+}
+.skill-main-stage.is-agents > .agent-workspace-page,
+.skill-main-stage.is-workflow > .workflow-page {
+  min-height: 100%;
+}
+.workflow-page {
+  min-height: 100%;
+  background: var(--workspace-canvas, #f6f6fb);
+}
+.dark .workflow-page {
+  background: #0e1016;
+}
+@media (max-width: 767px) {
+  /* 左上角固定导航按钮占位。 */
+  .skill-workspace-root .workflow-page {
+    padding-top: 52px;
+  }
+}
+
+/* 移动端：左上角固定导航按钮会与返回按钮重叠，给各页面返回入口让出位置。 */
+@media (max-width: 767px) {
+  .skill-workspace-root .skill-home-back {
+    margin-left: 44px;
+  }
+  .skill-workspace-root .skill-debug-run-toolbar {
+    padding-left: 56px;
+  }
+  .skill-workspace-root .skill-focus-topbar {
+    padding-left: 56px;
   }
 }

@@ -28,6 +28,22 @@ describe('Skill workspace URL state', () => {
     ).toEqual({ view: 'arena', skillKey: '12:34', repositoryQuery: '函数' });
   });
 
+  it('restores the Skill management settings view', () => {
+    expect(parseSkillWorkspaceSearch('?view=settings&skill=12%3A34')).toEqual({
+      view: 'settings',
+      skillKey: '12:34',
+      repositoryQuery: '',
+    });
+  });
+
+  it('restores the Skill debug sessions view', () => {
+    expect(parseSkillWorkspaceSearch('?view=debug&skill=12%3A34')).toEqual({
+      view: 'debug',
+      skillKey: '12:34',
+      repositoryQuery: '',
+    });
+  });
+
   it('rejects unknown views and malformed Skill identities', () => {
     expect(parseSkillWorkspaceSearch('?view=secret&skill=../../etc')).toEqual({
       view: 'home',

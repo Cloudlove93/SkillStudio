@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ArenaThread, SkillVersionDetail } from '@educlaw/shared';
-import { createPatch } from 'diff';
 import {
   ArrowUp,
   Check,
@@ -11,7 +10,6 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { liteApi } from '../../api/lite-api';
-import DiffView from '../editor/DiffView';
 import { MarkdownContent } from '../lite/lite-rendering';
 import {
   createSkillOptimizeState,
@@ -21,6 +19,7 @@ import {
 import { ConversationTurnNavigation } from './ConversationTurnNavigation';
 import { collectConversationTurns } from './conversation-turn-navigation';
 import { getConversationTitle } from './skill-conversation-list';
+import { getSkillFileDiffs, SkillFileChanges } from './SkillFileChanges';
 
 type Props = {
   token: string;
@@ -84,11 +83,18 @@ export function SkillOptimizeWorkspace({
     () => state.changes.filter((change) => change.target === 'skill'),
     [state.changes],
   );
-  const latestSkillChange = skillChanges[skillChanges.length - 1];
-  const baseSkillMd = version?.skill.skillMd ?? '';
-  const pendingSkillMd = latestSkillChange?.modified ?? '';
-  const hasPendingDraft =
-    Boolean(latestSkillChange) && pendingSkillMd !== baseSkillMd;
+  const pendingFiles = useMemo(() => {
+    if (!version) return [];
+    let next = version.skill;
+    for (const change of skillChanges)
+      next = {
+        ...next,
+        skillMd: change.modified,
+        ...(change.bundle ? { bundle: change.bundle } : {}),
+      };
+    return getSkillFileDiffs(version.skill, next);
+  }, [version, skillChanges]);
+  const hasPendingDraft = pendingFiles.length > 0;
   const changeSummaries = useMemo(
     () =>
       [...new Set(skillChanges.map((change) => change.reason.trim()))].filter(
@@ -96,16 +102,6 @@ export function SkillOptimizeWorkspace({
       ),
     [skillChanges],
   );
-  const pendingDiff = useMemo(() => {
-    if (!version || !hasPendingDraft) return '';
-    return createPatch(
-      `${version.skill.dirName}/SKILL.md`,
-      baseSkillMd,
-      pendingSkillMd,
-      `原始版本 v${version.versionNumber}`,
-      '待保存草稿',
-    );
-  }, [baseSkillMd, hasPendingDraft, pendingSkillMd, version]);
   const conversationTurns = useMemo(
     () =>
       collectConversationTurns(
@@ -200,7 +196,7 @@ export function SkillOptimizeWorkspace({
           : '';
         dispatch({
           type: 'initialize',
-          content: `我已读取当前 v${version.versionNumber}。告诉我你希望改进的具体效果，我只会调整这个 Skill，不改动其他配置。${issueSummary}`,
+          content: `我已读取当前 Skill。告诉我你希望改进的具体效果，我只会调整这个 Skill，不改动其他配置。${issueSummary}`,
         });
       } catch (error) {
         if (isCurrent()) {
@@ -307,6 +303,7 @@ export function SkillOptimizeWorkspace({
         type: 'reply',
         content: visibleReply,
         adoptions: newSkillAdoptions,
+        allChanges: result.session?.adoptedChanges.filter((change) => change.target === 'skill'),
       });
     } catch (error) {
       if (!mountedRef.current || epoch !== requestEpochRef.current) return;
@@ -481,7 +478,7 @@ export function SkillOptimizeWorkspace({
           </div>
           {!hasPendingDraft && (
             <p className="skill-optimize-preview-warning">
-              当前修改没有形成可预览的 SKILL.md 草稿。
+              当前修改没有形成可预览的文件草稿。
             </p>
           )}
           {previewOpen && hasPendingDraft && version && (
@@ -511,7 +508,7 @@ export function SkillOptimizeWorkspace({
                 </div>
               )}
               <div className="skill-optimize-diff-view">
-                <DiffView diff={pendingDiff} />
+                <SkillFileChanges files={pendingFiles} />
               </div>
             </section>
           )}
@@ -520,31 +517,46 @@ export function SkillOptimizeWorkspace({
 
       <div className="skill-test-composer">
         <textarea
+          rows={2}
+          aria-label="输入优化要求"
           value={state.draft}
           disabled={initializing}
           onChange={(event) =>
             dispatch({ type: 'draft', value: event.target.value })
           }
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
+            if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
               event.preventDefault();
               void send();
             }
           }}
           placeholder="说说希望改进的效果，或回复“采纳”…"
         />
-        <button
-          onClick={() => void send()}
-          disabled={
-            !state.draft.trim() || state.busy || state.saving || initializing
-          }
-        >
-          {state.busy ? (
-            <Loader2 size={15} className="spin" />
-          ) : (
-            <ArrowUp size={15} />
-          )}
-        </button>
+        <div className="skill-composer-helper-row">
+          <div className="skill-composer-helper-left" />
+          <div className="skill-composer-helper-right">
+            <button
+              type="button"
+              className="skill-composer-send"
+              aria-label="发送优化要求"
+              title="发送优化要求"
+              onClick={() => void send()}
+              disabled={
+                !state.draft.trim() || state.busy || state.saving || initializing
+              }
+            >
+              {state.busy ? (
+                <Loader2 size={16} className="spin" aria-hidden="true" />
+              ) : (
+                <ArrowUp size={17} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useReducer,
   useRef,
   useState,
@@ -26,6 +27,7 @@ import { SkillExportDialog } from '../components/skill-workspace/SkillExportDial
 import { SkillRenameDialog } from '../components/skill-workspace/SkillRenameDialog';
 import {
   isGuidedFinalizationStale,
+  isInitialGuidedCreationRunVisible,
   isGuidedRunVisible,
 } from '../components/skill-workspace/guided-creation-state';
 import {
@@ -46,6 +48,7 @@ import {
 } from '../components/skill-workspace/SkillWorkspaceSidebar';
 import {
   InnoSkillSidebar,
+  type AgentConversationSidebarItem,
   type InnoSkillNavSection,
 } from '../components/skill-workspace/InnoSkillSidebar';
 import { SkillPinnedUpdate } from '../components/skill-workspace/SkillPinnedUpdate';
@@ -68,6 +71,7 @@ import { useSkillVersions } from '../components/skill-workspace/use-skill-versio
 import { useSkillAnswerRerun } from '../components/skill-workspace/use-skill-answer-rerun';
 import {
   readSkillConversationId,
+  readGuidedDraftId,
   writeSkillConversationSearch,
   parseSkillWorkspaceSearch,
   writeSkillWorkspaceSearch,
@@ -76,21 +80,38 @@ import {
   hasMultimodalResumeState,
   MULTIMODAL_RESUME_KEY,
 } from '../components/skill-workspace/multimodal-guided-creation-state';
-import { SkillCreationHome } from '../components/skill-workspace/SkillCreationHome';
+import {
+  SkillCreationHome,
+  type SkillCreationHomeProps,
+} from '../components/skill-workspace/SkillCreationHome';
+import {
+  emptyStructuredSkillDraft,
+  hasStructuredSkillInput,
+  type StructuredSkillDraft,
+} from '../components/skill-workspace/structured-skill-creation-state';
+import {
+  findLatestGuidedCreationForSkill,
+  loadGuidedCreationHistory,
+} from '../components/skill-workspace/guided-creation-history';
 
 const MultimodalSkillCreationPanel = lazy(() =>
   import('../components/skill-workspace/MultimodalSkillCreationPanel').then(
     (module) => ({ default: module.MultimodalSkillCreationPanel }),
   ),
 );
-const AgentWorkspacePanel = lazy(() =>
-  import('../components/agent-workspace/AgentWorkspacePanel').then(
-    (module) => ({ default: module.AgentWorkspacePanel }),
+const AdaptiveSkillCreationEntry = lazy(() =>
+  import('../components/skill-workspace/AdaptiveSkillCreationEntry').then(
+    (module) => ({ default: module.AdaptiveSkillCreationEntry }),
   ),
 );
 const GuidedSkillCreationPanel = lazy(() =>
   import('../components/skill-workspace/GuidedSkillCreationPanel').then(
     (module) => ({ default: module.GuidedSkillCreationPanel }),
+  ),
+);
+const SkillGenerationHistoryPanel = lazy(() =>
+  import('../components/skill-workspace/SkillGenerationHistoryPanel').then(
+    (module) => ({ default: module.SkillGenerationHistoryPanel }),
   ),
 );
 const DocumentSkillCreationPanel = lazy(() =>
@@ -111,6 +132,11 @@ const SkillRepositoryWorkspace = lazy(() =>
 const SkillDetailWorkspace = lazy(() =>
   import('../components/skill-workspace/SkillDetailWorkspace').then(
     (module) => ({ default: module.SkillDetailWorkspace }),
+  ),
+);
+const AgentWorkspacePanel = lazy(() =>
+  import('../components/agent-workspace/AgentWorkspacePanel').then(
+    (module) => ({ default: module.AgentWorkspacePanel }),
   ),
 );
 const WorkflowDemo = lazy(() => import('./WorkflowDemo'));
@@ -164,9 +190,6 @@ function SkillFirstWorkspaceContent() {
     readSkillConversationId(location.search),
   );
   const initialUrlState = useRef(parseSkillWorkspaceSearch(location.search));
-  const initialResultSession = useRef(
-    new URLSearchParams(location.search).get('resultSession'),
-  );
   const token = useAuthStore((state) => state.token) || '';
   const user = useAuthStore((state) => state.user);
   const isAdmin = useAuthStore((state) => state.isAdmin);
@@ -193,6 +216,8 @@ function SkillFirstWorkspaceContent() {
   const [session, setSession] = useState<GuidedCreationSessionDetail | null>(
     null,
   );
+  const [generationHistory, setGenerationHistory] =
+    useState<GuidedCreationSessionDetail | null>(null);
   const [pendingGuidedMessage, setPendingGuidedMessage] =
     useState<PendingGuidedMessage | null>(null);
   const [selectedRepositorySkill, setSelectedRepositorySkill] =
@@ -200,31 +225,59 @@ function SkillFirstWorkspaceContent() {
   const [sidebarRenameSkill, setSidebarRenameSkill] =
     useState<RepositorySkill | null>(null);
   const [exportSkill, setExportSkill] = useState<RepositorySkill | null>(null);
+  const [versionPreviewRequest, setVersionPreviewRequest] = useState<{
+    skillKey: string;
+    requestId: number;
+  } | null>(null);
+  const [inspectedVersionId, setInspectedVersionId] = useState<string | null>(
+    null,
+  );
+  const versionPreviewRequestId = useRef(0);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
   );
   const [documents, setDocuments] = useState<GuidedCreationDocument[]>([]);
+  const [documentCreationFiles, setDocumentCreationFiles] = useState<File[]>(
+    [],
+  );
   const [search, setSearch] = useState(
     () => initialUrlState.current.repositoryQuery,
   );
   const [createMode, setCreateMode] =
     useState<SkillCreateMode>(initialCreateMode);
+  const [creationMethodIndex, setCreationMethodIndex] = useState(0);
+  const [documentCreationInstruction, setDocumentCreationInstruction] =
+    useState('');
+  const [structuredDraft, setStructuredDraft] = useState<StructuredSkillDraft>(
+    emptyStructuredSkillDraft,
+  );
+  const [structuredDraftSessionId, setStructuredDraftSessionId] = useState<
+    string | null
+  >(null);
+  const [structuredDraftRevision, setStructuredDraftRevision] = useState(0);
+  const [structuredDraftSaveState, setStructuredDraftSaveState] = useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle');
+  const structuredDraftClientIdRef = useRef(
+    createRequestId('structured-draft'),
+  );
+  const structuredDraftSaveTimerRef = useRef<number | null>(null);
+  const structuredDraftSaveSequenceRef = useRef(0);
+  const structuredDraftSavePromiseRef =
+    useRef<Promise<GuidedCreationSessionDetail> | null>(null);
   const [multimodalCreationKey, setMultimodalCreationKey] = useState(0);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
-  const [workflowOpen, setWorkflowOpen] = useState(false);
-  const [workflowLibraryOpen, setWorkflowLibraryOpen] = useState(false);
-  const [workflowPackageId, setWorkflowPackageId] = useState<string | undefined>();
-  const [agentsOpen, setAgentsOpen] = useState(
-    () => location.pathname === '/agents',
+  const [agentConversations, setAgentConversations] = useState<
+    AgentConversationSidebarItem[]
+  >([]);
+  const [agentUrlState, setAgentUrlState] = useState(() =>
+    typeof window !== 'undefined' ? window.location.search : '',
   );
-  useEffect(() => {
-    if (location.pathname === '/agents') {
-      setAgentsOpen(true);
-      setWorkflowOpen(false);
-    }
-  }, [location.pathname]);
-  const [importOpen, setImportOpen] = useState(false);
-  const [importBusy, setImportBusy] = useState(false);
+  const [agentsResetKey, setAgentsResetKey] = useState(0);
+  const [workflowLibraryOpen, setWorkflowLibraryOpen] = useState(true);
+  const [workflowPackageId, setWorkflowPackageId] = useState<
+    string | undefined
+  >();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -234,6 +287,8 @@ function SkillFirstWorkspaceContent() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileNavOpen]);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
   const [workspaceState, dispatchWorkspace] = useReducer(
     skillWorkspaceReducer,
     initialUrlState.current.view,
@@ -253,8 +308,34 @@ function SkillFirstWorkspaceContent() {
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
   >(() => initialConversationId.current);
+  const [runVersionRequest, setRunVersionRequest] = useState<{
+    requestId: number;
+    versionId: string;
+  } | null>(null);
+  const runVersionRequestId = useRef(0);
   const [conversationLoading, setConversationLoading] = useState(false);
   const conversationLoadRef = useRef(0);
+  const autoOpenLatestConversationRef = useRef(false);
+  const [expandedDebugSkillKey, setExpandedDebugSkillKey] = useState<
+    string | null
+  >(null);
+  const expandedDebugSkillKeyRef = useRef<string | null>(null);
+  const [expandedDebugConversations, setExpandedDebugConversations] = useState<
+    ArenaThread[]
+  >([]);
+  const [
+    expandedDebugConversationLoading,
+    setExpandedDebugConversationLoading,
+  ] = useState(false);
+  const [
+    expandedDebugRunningConversationIds,
+    setExpandedDebugRunningConversationIds,
+  ] = useState<Set<string>>(new Set());
+  const [
+    expandedDebugCompletedConversationIds,
+    setExpandedDebugCompletedConversationIds,
+  ] = useState<Set<string>>(new Set());
+  const expandedDebugConversationLoadRef = useRef(0);
   const [runningConversationIds, setRunningConversationIds] = useState<
     Set<string>
   >(new Set());
@@ -270,17 +351,21 @@ function SkillFirstWorkspaceContent() {
   const activeRunRef = useRef<string | null>(null);
   const activeSkill: SkillDetailSelection | null =
     selectedRepositorySkill ??
+    // 创作对话里即使会话已完成，也留在对话中展示「已保存」卡片，不要被当成 Skill 页面。
     (workspaceState.activeView !== 'create' &&
+    workspaceState.activeView !== 'home' &&
     session?.status === 'completed' &&
     session.package_id &&
     session.skill_id
       ? {
           packageId: session.package_id,
           skillId: session.skill_id,
-          name:
+          name: session.display_name?.trim() || '新建 Skill',
+          /*
             session.education_draft?.educational_goal?.content?.trim() ||
             session.draft.goal ||
             '教育 Skill',
+          */
           description:
             session.education_draft?.audience_context?.content?.trim() ||
             session.draft.roles ||
@@ -293,6 +378,18 @@ function SkillFirstWorkspaceContent() {
     : null;
   const activeSkillKeyRef = useRef(activeSkillKey);
   activeSkillKeyRef.current = activeSkillKey;
+  useEffect(() => {
+    const isDebugView = ['debug', 'run', 'test'].includes(
+      workspaceState.activeView,
+    );
+    const nextSkillKey = isDebugView ? activeSkillKey : null;
+    if (expandedDebugSkillKeyRef.current !== nextSkillKey) {
+      expandedDebugSkillKeyRef.current = nextSkillKey;
+      expandedDebugConversationLoadRef.current += 1;
+      setExpandedDebugConversationLoading(false);
+    }
+    setExpandedDebugSkillKey(nextSkillKey);
+  }, [activeSkillKey, workspaceState.activeView]);
   const repositoryRequestRef = useRef(0);
   const repositoryTokenRef = useRef(token);
   repositoryTokenRef.current = token;
@@ -316,23 +413,37 @@ function SkillFirstWorkspaceContent() {
       view: SkillWorkspaceView,
       skillKey: string | null,
       clearInspector = false,
+      replace = false,
+      guidedDraftId?: string,
     ) => {
       let baseSearch = location.search;
-      {
-        const params = new URLSearchParams(baseSearch);
-        params.delete('resultSession');
-        baseSearch = params.toString() ? `?${params.toString()}` : '';
-      }
       if (clearInspector) {
         const params = new URLSearchParams(baseSearch);
         params.delete('inspector');
         params.delete('inspectorItem');
         baseSearch = params.toString() ? `?${params.toString()}` : '';
       }
+      {
+        // 离开 Agent / Skill 对话时清掉另一类对话的参数，避免把 Agent 会话 id 带到 Skill 对话里。
+        const params = new URLSearchParams(baseSearch);
+        let changed = false;
+        for (const key of ['agentId', 'skillId', 'autochat']) {
+          if (params.has(key)) {
+            params.delete(key);
+            changed = true;
+          }
+        }
+        if (view !== 'run' && params.has('conversation')) {
+          params.delete('conversation');
+          changed = true;
+        }
+        if (changed) baseSearch = params.toString() ? `?${params.toString()}` : '';
+      }
       const nextSearch = writeSkillWorkspaceSearch(baseSearch, {
         view,
         skillKey,
         repositoryQuery: search,
+        guidedDraftId,
       });
       if (nextSearch === location.search) return;
       navigate(
@@ -341,7 +452,7 @@ function SkillFirstWorkspaceContent() {
           search: nextSearch,
           hash: location.hash,
         },
-        { replace: true },
+        { replace },
       );
     },
     [location.hash, location.pathname, location.search, navigate, search],
@@ -352,10 +463,18 @@ function SkillFirstWorkspaceContent() {
       view: SkillWorkspaceView,
       skillKey: string | null = activeSkillKey,
       clearInspector = false,
+      replace = false,
+      guidedDraftId?: string,
     ) => {
       const normalizedView = view === 'test' ? 'run' : view;
       dispatchWorkspace({ type: 'navigate', view: normalizedView });
-      replaceWorkspaceRoute(normalizedView, skillKey, clearInspector);
+      replaceWorkspaceRoute(
+        normalizedView,
+        skillKey,
+        clearInspector,
+        replace,
+        guidedDraftId,
+      );
     },
     [activeSkillKey, replaceWorkspaceRoute],
   );
@@ -433,7 +552,7 @@ function SkillFirstWorkspaceContent() {
       if (!initialConversationId.current) setSelectedConversationId(null);
       setRunningConversationIds(new Set());
       setCompletedConversationIds(new Set());
-      return;
+      return [];
     }
     setRunningConversationIds(new Set());
     setCompletedConversationIds(new Set());
@@ -470,6 +589,8 @@ function SkillFirstWorkspaceContent() {
         );
       if (requestNo !== conversationLoadRef.current) return;
       setConversations(next);
+      const autoLatest = autoOpenLatestConversationRef.current;
+      autoOpenLatestConversationRef.current = false;
       void discoverActiveSkillRuns(
         next.map((thread) => String(thread.id)),
         async (id) => {
@@ -480,21 +601,26 @@ function SkillFirstWorkspaceContent() {
           setRunningConversationIds((current) => new Set(current).add(id)),
         () => requestNo === conversationLoadRef.current,
       );
-      const requestedConversationId = initialConversationId.current;
-      setSelectedConversationId(
-        (current) =>
-          requestedConversationId ??
-          (current && next.some((thread) => String(thread.id) === current)
-            ? current
-            : next[0]
-              ? String(next[0].id)
-              : null),
-      );
+      if (autoLatest && next[0]) {
+        setSelectedConversationId(String(next[0].id));
+      } else {
+        setSelectedConversationId((current) =>
+          (current ?? initialConversationId.current) &&
+          next.some(
+            (thread) =>
+              String(thread.id) === (current ?? initialConversationId.current),
+          )
+            ? (current ?? initialConversationId.current)
+            : null,
+        );
+      }
       initialConversationId.current = null;
+      return next;
     } catch (loadError) {
       toast.error(
         loadError instanceof Error ? loadError.message : '对话加载失败',
       );
+      return [];
     } finally {
       if (requestNo === conversationLoadRef.current)
         setConversationLoading(false);
@@ -507,6 +633,69 @@ function SkillFirstWorkspaceContent() {
       conversationLoadRef.current += 1;
     };
   }, [loadConversations]);
+
+  const loadExpandedDebugConversations = useCallback(
+    async (skill: RepositorySkill) => {
+      const requestNo = ++expandedDebugConversationLoadRef.current;
+      setExpandedDebugConversationLoading(true);
+      setExpandedDebugRunningConversationIds(new Set());
+      setExpandedDebugCompletedConversationIds(new Set());
+      try {
+        const threads: ArenaThread[] = [];
+        const seenCursors = new Set<string>();
+        let cursor: string | undefined;
+        for (let pageNumber = 0; pageNumber < 100; pageNumber += 1) {
+          const page = await liteApi.listThreadPage(token, {
+            packageId: skill.packageId,
+            skillId: skill.skillId,
+            cursor,
+            limit: 100,
+          });
+          threads.push(...page.items);
+          if (!page.nextCursor) break;
+          if (seenCursors.has(page.nextCursor))
+            throw new Error('对话分页游标重复，已停止加载');
+          seenCursors.add(page.nextCursor);
+          cursor = page.nextCursor;
+          if (pageNumber === 99) throw new Error('对话数量过多，请稍后重试');
+        }
+        const next = threads
+          .filter((thread) => isSkillConversationThread(thread, skill.skillId))
+          .sort(
+            (left, right) =>
+              new Date(right.updatedAt).getTime() -
+              new Date(left.updatedAt).getTime(),
+          );
+        if (requestNo !== expandedDebugConversationLoadRef.current) return;
+        setExpandedDebugConversations(next);
+        void discoverActiveSkillRuns(
+          next.map((thread) => String(thread.id)),
+          async (id) => {
+            const { run } = await liteApi.recoverArenaRun(token, id);
+            return run?.status === 'running' || run?.status === 'stopping';
+          },
+          (id) =>
+            setExpandedDebugRunningConversationIds((current) =>
+              new Set(current).add(id),
+            ),
+          () => requestNo === expandedDebugConversationLoadRef.current,
+        );
+        return next;
+      } catch (loadError) {
+        if (requestNo === expandedDebugConversationLoadRef.current) {
+          setExpandedDebugConversations([]);
+          toast.error(
+            loadError instanceof Error ? loadError.message : '对话加载失败',
+          );
+        }
+        return null;
+      } finally {
+        if (requestNo === expandedDebugConversationLoadRef.current)
+          setExpandedDebugConversationLoading(false);
+      }
+    },
+    [token],
+  );
 
   const refreshRepository = useCallback(async () => {
     const request = ++repositoryRequestRef.current;
@@ -523,9 +712,6 @@ function SkillFirstWorkspaceContent() {
         ...page.items.map((skill) => ({
           key: `${skill.packageId}:${skill.id}`,
           packageId: skill.packageId,
-          packageName: skill.packageName,
-          originPackageId: skill.originPackageId,
-          originSkillId: skill.originSkillId,
           skillId: skill.id,
           name: skill.name,
           description: skill.description || skill.packageDescription,
@@ -623,22 +809,39 @@ function SkillFirstWorkspaceContent() {
         (skill) => skill.key === route.skillKey,
       );
       if (restoredSkill) {
+        const preservedGenerationSession = sessions.find(
+          (candidate) =>
+            candidate.id === selectedRef.current &&
+            candidate.status === 'completed' &&
+            candidate.package_id === restoredSkill.packageId &&
+            candidate.skill_id === restoredSkill.skillId,
+        );
         setSelectedRepositorySkill((current) =>
           current?.key === restoredSkill.key ? current : restoredSkill,
         );
         setSession(null);
-        setSelectedSessionId(null);
-        selectedRef.current = null;
-        const restoredView = [
-          'overview',
-          'run',
-          'test',
-          'arena',
-          'optimize',
-          'versions',
-        ].includes(route.view)
-          ? route.view
-          : 'overview';
+        setGenerationHistory(null);
+        if (route.view !== 'optimize' || !preservedGenerationSession) {
+          setSelectedSessionId(null);
+          selectedRef.current = null;
+        }
+        const restoredView: SkillWorkspaceView =
+          route.view === 'debug'
+            ? 'run'
+            : route.view === 'overview' ||
+                route.view === 'run' ||
+                route.view === 'test' ||
+                route.view === 'arena' ||
+                route.view === 'optimize' ||
+                route.view === 'versions' ||
+                route.view === 'settings'
+              ? route.view
+              : 'overview';
+        if (route.view === 'debug') {
+          // 旧的调试列表地址：直接打开该 Skill 最近一次对话。
+          autoOpenLatestConversationRef.current = true;
+          replaceWorkspaceRoute('run', route.skillKey, false, true);
+        }
         dispatchWorkspace({ type: 'navigate', view: restoredView });
         return;
       }
@@ -651,8 +854,22 @@ function SkillFirstWorkspaceContent() {
       dispatchWorkspace({ type: 'navigate', view: 'create' });
       return;
     }
+    if (route.view === 'agents' || route.view === 'workflow') {
+      setSession(null);
+      setGenerationHistory(null);
+      setSelectedSessionId(null);
+      selectedRef.current = null;
+      setPendingGuidedMessage(null);
+      if (route.view === 'workflow') {
+        setWorkflowLibraryOpen(true);
+        setWorkflowPackageId(undefined);
+      }
+      dispatchWorkspace({ type: 'navigate', view: route.view });
+      return;
+    }
     if (PORTAL_VIEWS.has(route.view)) {
       setSession(null);
+      setGenerationHistory(null);
       setSelectedSessionId(null);
       selectedRef.current = null;
       setPendingGuidedMessage(null);
@@ -663,9 +880,17 @@ function SkillFirstWorkspaceContent() {
   }, [
     cancelOpeningSession,
     location.search,
+    replaceWorkspaceRoute,
     repositoryReady,
     repositorySkills,
+    sessions,
   ]);
+
+  const refreshGuidedCreations = useCallback(async () => {
+    const result = await liteApi.listGuidedCreations(token, { limit: 100 });
+    setSessions(result.items);
+    return result.items;
+  }, [token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -695,6 +920,86 @@ function SkillFirstWorkspaceContent() {
     });
   };
 
+  const saveStructuredDraftNow = async (
+    nextDraft: StructuredSkillDraft,
+    nextDocuments = documents,
+    sessionId = structuredDraftSessionId,
+    revisionNo = structuredDraftRevision,
+  ) => {
+    if (!hasStructuredSkillInput(nextDraft)) return null;
+    const sequence = ++structuredDraftSaveSequenceRef.current;
+    setStructuredDraftSaveState('saving');
+    const request = liteApi.saveStructuredGuidedDraft(token, {
+      session_id: sessionId,
+      revision_no: revisionNo,
+      client_draft_id: structuredDraftClientIdRef.current,
+      structured_fields: nextDraft,
+      documents: nextDocuments,
+    });
+    structuredDraftSavePromiseRef.current = request;
+    try {
+      const detail = await request;
+      if (sequence !== structuredDraftSaveSequenceRef.current) return detail;
+      setStructuredDraftSessionId(detail.id);
+      setStructuredDraftRevision(detail.revision_no);
+      setStructuredDraftSaveState('saved');
+      mergeSession(detail);
+      return detail;
+    } catch (saveError) {
+      if (sequence === structuredDraftSaveSequenceRef.current) {
+        setStructuredDraftSaveState('error');
+      }
+      throw saveError;
+    } finally {
+      if (structuredDraftSavePromiseRef.current === request) {
+        structuredDraftSavePromiseRef.current = null;
+      }
+    }
+  };
+
+  const scheduleStructuredDraftSave = (
+    nextDraft: StructuredSkillDraft,
+    nextDocuments = documents,
+  ) => {
+    if (structuredDraftSaveTimerRef.current !== null) {
+      window.clearTimeout(structuredDraftSaveTimerRef.current);
+    }
+    if (!hasStructuredSkillInput(nextDraft)) {
+      setStructuredDraftSaveState('idle');
+      return;
+    }
+    setStructuredDraftSaveState('saving');
+    structuredDraftSaveTimerRef.current = window.setTimeout(() => {
+      structuredDraftSaveTimerRef.current = null;
+      void saveStructuredDraftNow(nextDraft, nextDocuments).catch(
+        (saveError) => {
+          toast.error(
+            saveError instanceof Error
+              ? saveError.message
+              : '草稿保存失败，请重试',
+          );
+        },
+      );
+    }, 700);
+  };
+
+  const flushStructuredDraftSave = async () => {
+    if (structuredDraftSaveTimerRef.current !== null) {
+      window.clearTimeout(structuredDraftSaveTimerRef.current);
+      structuredDraftSaveTimerRef.current = null;
+    }
+    if (!hasStructuredSkillInput(structuredDraft)) return true;
+    try {
+      await saveStructuredDraftNow(structuredDraft, documents);
+      return true;
+    } catch (saveError) {
+      toast.error(
+        saveError instanceof Error ? saveError.message : '草稿保存失败，请重试',
+      );
+      return false;
+    }
+  };
+
   const resetStream = () => {
     setBusy(true);
     setPhase('understanding');
@@ -708,12 +1013,19 @@ function SkillFirstWorkspaceContent() {
     runId: string,
     clientMessageId?: string,
   ) => {
-    const isVisibleRun = isGuidedRunVisible(
-      selectedRef.current,
-      runSessionId,
-      activeRunRef.current ?? undefined,
-      runId,
-    );
+    const isVisibleRun =
+      isInitialGuidedCreationRunVisible(
+        selectedRef.current,
+        runSessionId,
+        activeRunRef.current,
+        runId,
+      ) ||
+      isGuidedRunVisible(
+        selectedRef.current,
+        runSessionId,
+        activeRunRef.current ?? undefined,
+        runId,
+      );
     if (event.event === 'phase' && isVisibleRun) setPhase(event.data.phase);
     if (event.event === 'confirmation' && isVisibleRun) {
       // 实时同步右侧栏：LLM 完成维度提取后立即更新 session 草案
@@ -768,8 +1080,20 @@ function SkillFirstWorkspaceContent() {
         );
       }
       mergeSession(next);
-      if (next.status === 'completed')
-        void refreshRepository().catch(() => undefined);
+      if (next.status === 'completed') {
+        void refreshRepository()
+          .then((skills) => {
+            const created = skills.find(
+              (skill) =>
+                skill.packageId === next.package_id &&
+                skill.skillId === next.skill_id,
+            );
+            if (created && activeRunRef.current === runId) {
+              setSelectedRepositorySkill(created);
+            }
+          })
+          .catch(() => undefined);
+      }
       if (isVisibleRun) {
         setBusy(false);
         setPhase(null);
@@ -777,28 +1101,26 @@ function SkillFirstWorkspaceContent() {
         setSelectedSessionId(next.id);
         setDocuments(next.documents);
         if (next.status === 'completed') {
-          publishUpdate({
-            id: 'skill-created',
-            title: 'Agent 已创建完成',
-            message:
-              'Agent 与教学 Skill 已保存，可在结果页进入对话或查看 Skill。',
-            actionLabel: '打开 Agent',
-          });
+          // 留在对话里展示「已保存」卡片，不把老师推去另一个页面。
+          navigateWorkspaceView(
+            'create',
+            null,
+            false,
+            false,
+            next.adaptive_session_id ? next.id : undefined,
+          );
+          toast.success('Skill 已生成并保存');
         } else {
-          publishUpdate({
-            id: 'creation-updated',
-            title: '创建草案已更新',
-            message: '新的需求信息已保存，右侧栏同步整理当前确认状态。',
-            actionLabel: '查看创建状态',
-          });
+          navigateWorkspaceView(
+            'create',
+            null,
+            false,
+            false,
+            next.adaptive_session_id ? next.id : undefined,
+          );
         }
       } else if (next.status === 'completed' && next.skill_id) {
-        toast.success('Agent 已创建完成', {
-          action: {
-            label: '打开 Agent',
-            onClick: () => void enterAgentWorkspace(next),
-          },
-        });
+        toast.success('Skill 已生成完成，可在技能库中查看');
       }
     }
   };
@@ -831,30 +1153,66 @@ function SkillFirstWorkspaceContent() {
   const start = (
     content: string,
     structured_fields?: StructuredGuidedInput,
+    existingSessionId: string | null = null,
+    existingRevisionNo = 0,
   ) => {
-    openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
+    setSelectedSessionId(existingSessionId);
+    selectedRef.current = existingSessionId;
+    setSelectedRepositorySkill(null);
     const clientMessageId = createRequestId('message');
     setPendingGuidedMessage(
-      createPendingGuidedMessage(content, clientMessageId, null),
+      createPendingGuidedMessage(content, clientMessageId, existingSessionId),
     );
+    // 将首次请求立即切到共创面板，先展示用户消息和运行状态。
+    navigateWorkspaceView('create', null);
     const action = () =>
       runStream(
         (onEvent) =>
-          liteApi.startGuidedCreationStream(
-            token,
-            {
-              content,
-              client_message_id: clientMessageId,
-              documents,
-              ...(structured_fields ? { structured_fields } : {}),
-            },
-            onEvent,
-          ),
-        null,
+          existingSessionId
+            ? liteApi.sendGuidedCreationMessageStream(
+                token,
+                {
+                  session_id: existingSessionId,
+                  revision_no: existingRevisionNo,
+                  client_message_id: clientMessageId,
+                  content,
+                },
+                onEvent,
+              )
+            : liteApi.startGuidedCreationStream(
+                token,
+                {
+                  content,
+                  client_message_id: clientMessageId,
+                  documents,
+                  ...(structured_fields ? { structured_fields } : {}),
+                },
+                onEvent,
+              ),
+        existingSessionId,
         clientMessageId,
       );
     lastActionRef.current = action;
     void action();
+  };
+
+  const submitStructuredDraft = async (
+    content: string,
+    fields: StructuredSkillDraft,
+  ) => {
+    try {
+      const saved = await saveStructuredDraftNow(fields, documents);
+      start(
+        content,
+        fields,
+        saved?.id ?? structuredDraftSessionId,
+        saved?.revision_no ?? structuredDraftRevision,
+      );
+    } catch (saveError) {
+      toast.error(
+        saveError instanceof Error ? saveError.message : '草稿保存失败，请重试',
+      );
+    }
   };
 
   const send = (content: string) => {
@@ -862,7 +1220,6 @@ function SkillFirstWorkspaceContent() {
       start(content);
       return;
     }
-    openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
     const sessionId = session.id;
     const clientMessageId = createRequestId('message');
     setPendingGuidedMessage(
@@ -891,12 +1248,6 @@ function SkillFirstWorkspaceContent() {
 
   const confirm = () => {
     if (!session) return;
-    publishUpdate({
-      id: 'skill-generating',
-      title: '正在创建 Agent',
-      message: '正在生成教学 Skill、校验结构并创建可对话的 Agent。',
-      actionLabel: '查看创建状态',
-    });
     const sessionId = session.id;
     const requestId = createRequestId('finalize');
     const action = () =>
@@ -917,27 +1268,46 @@ function SkillFirstWorkspaceContent() {
     void action();
   };
 
-  const summarize = () => {
-    if (!session) return;
-    openInspector({ owner: 'guided', view: 'summary', title: '需求摘要' });
+  const summarize = async () => {
+    if (!session) return false;
     const sessionId = session.id;
     const revisionNo = session.revision_no;
-    const action = () =>
-      runStream(
-        (onEvent) =>
-          liteApi.summarizeGuidedCreationStream(
+    const action = async () => {
+      let summarized = false;
+      await runStream(
+        async (onEvent) => {
+          let currentRevision = revisionNo;
+          if (session.adaptive_session_id) {
+            const latest = await liteApi.getGuidedCreationDetail(token, {
+              session_id: sessionId,
+            });
+            if (selectedRef.current !== sessionId) return;
+            currentRevision = latest.revision_no;
+            mergeSession(latest);
+            setSession(latest);
+          }
+          await liteApi.summarizeGuidedCreationStream(
             token,
-            { session_id: sessionId, revision_no: revisionNo },
-            onEvent,
-          ),
+            { session_id: sessionId, revision_no: currentRevision },
+            (event) => {
+              onEvent(event);
+              if (event.event === 'done') {
+                summarized = event.data.session.status === 'ready_for_confirmation';
+              }
+            },
+          );
+        },
         sessionId,
       );
+      return summarized && selectedRef.current === sessionId;
+    };
     lastActionRef.current = action;
-    void action();
+    return action();
   };
 
-  const openSession = async (summary: GuidedCreationSession) => {
+  const openSession = async (summary: Pick<GuidedCreationSession, 'id'>) => {
     activeRunRef.current = null;
+    setGenerationHistory(null);
     openingSessionRef.current = { id: summary.id, search: location.search };
     setPendingGuidedMessage(null);
     setSelectedRepositorySkill(null);
@@ -954,6 +1324,15 @@ function SkillFirstWorkspaceContent() {
       if (selectedRef.current !== summary.id) return;
       setSession(detail);
       setDocuments(detail.documents);
+      if (detail.creation_source === 'structured' && detail.structured_fields) {
+        setCreateMode('manual');
+        setStructuredDraft(detail.structured_fields);
+        setStructuredDraftSessionId(detail.id);
+        setStructuredDraftRevision(detail.revision_no);
+        setStructuredDraftSaveState('saved');
+      } else {
+        setCreateMode('conversation');
+      }
       if (detail.status === 'finalizing') {
         setBusy(true);
         setPhase('generating');
@@ -976,7 +1355,13 @@ function SkillFirstWorkspaceContent() {
       if (detail.status === 'completed') {
         openingSessionRef.current = null;
         closeInspector({ force: true });
-        navigateWorkspaceView('create', null, true);
+        navigateWorkspaceView(
+          'create',
+          null,
+          true,
+          false,
+          detail.adaptive_session_id ? detail.id : undefined,
+        );
         dispatchWorkspace({ type: 'dismiss-update' });
       } else {
         if (
@@ -985,7 +1370,13 @@ function SkillFirstWorkspaceContent() {
         ) {
           openingSessionRef.current = null;
         }
-        navigateWorkspaceView('create', null);
+        navigateWorkspaceView(
+          'create',
+          null,
+          false,
+          false,
+          detail.adaptive_session_id ? detail.id : undefined,
+        );
       }
     } catch (loadError) {
       if (openingSessionRef.current?.id === summary.id)
@@ -996,57 +1387,88 @@ function SkillFirstWorkspaceContent() {
     }
   };
 
-  useEffect(() => {
-    const sessionId = initialResultSession.current;
-    if (!sessionId || !token) return;
-    let cancelled = false;
-    selectedRef.current = sessionId;
-    void liteApi
-      .getGuidedCreationDetail(token, { session_id: sessionId })
-      .then((detail) => {
-        if (cancelled || selectedRef.current !== sessionId) return;
-        initialResultSession.current = null;
-        setSession(detail);
-        setSelectedSessionId(detail.id);
-        setDocuments(detail.documents);
-        setCreateMode('conversation');
-      })
-      .catch((error) => {
-        if (!cancelled)
-          toast.error(
-            error instanceof Error ? error.message : '生成结果加载失败',
-          );
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
-
-  useEffect(() => {
-    if (
-      workspaceState.activeView !== 'create' ||
-      session?.status !== 'completed'
-    )
+  const restoreGuidedDraft = useEffectEvent(() => {
+    const id = readGuidedDraftId(location.search);
+    if (id) {
+      if (token && selectedRef.current !== id) void openSession({ id });
       return;
-    const params = new URLSearchParams(location.search);
-    if (params.get('resultSession') === session.id) return;
-    params.set('resultSession', session.id);
-    navigate(
-      {
-        pathname: location.pathname,
-        search: `?${params.toString()}`,
-        hash: location.hash,
-      },
-      { replace: true },
-    );
-  }, [
-    session,
-    workspaceState.activeView,
-    location.search,
-    location.pathname,
-    location.hash,
-    navigate,
-  ]);
+    }
+    if (
+      parseSkillWorkspaceSearch(location.search).view === 'create' &&
+      session?.adaptive_session_id &&
+      !openingSessionRef.current
+    ) {
+      // A browser Back to the blank creation URL must leave the linked draft.
+      activeRunRef.current = null;
+      selectedRef.current = null;
+      setSelectedSessionId(null);
+      setSession(null);
+      setDocuments([]);
+      setBusy(false);
+      setError(null);
+    }
+  });
+  useEffect(() => {
+    restoreGuidedDraft();
+  }, [location.search, token]);
+
+  const applyAdaptiveGuidedDetail = (
+    detail: GuidedCreationSessionDetail,
+    visible: boolean,
+  ) => {
+    mergeSession(detail);
+    if (!visible) return;
+    const opening = selectedRef.current !== detail.id;
+    selectedRef.current = detail.id;
+    setSelectedSessionId(detail.id);
+    setSelectedRepositorySkill(null);
+    setCreateMode('conversation');
+    setSession(detail);
+    if (detail.status === 'completed' && detail.package_id && detail.skill_id) {
+      // 保存完成仍留在创建对话里，由对话中的「已保存」卡片提供下一步入口。
+      void refreshRepository()
+        .then(() => {
+          if (selectedRef.current !== detail.id) return;
+          closeInspector({ force: true });
+        })
+        .catch(() => toast.error('Skill 已保存，仓库列表暂未同步。'));
+    } else if (opening) {
+      navigateWorkspaceView('create', null, false, false, detail.id);
+    }
+  };
+
+  const openGenerationHistory = async (summary: GuidedCreationSession) => {
+    cancelOpeningSession();
+    activeRunRef.current = null;
+    setPendingGuidedMessage(null);
+    setSelectedRepositorySkill(null);
+    setSession(null);
+    setGenerationHistory(null);
+    setSelectedSessionId(summary.id);
+    selectedRef.current = summary.id;
+    setBusy(false);
+    setError(null);
+    setPhase(null);
+    setPreviews([]);
+    closeInspector({ force: true });
+    navigateWorkspaceView('create', null, true);
+    try {
+      const detail = await loadGuidedCreationHistory(summary, (payload) =>
+        liteApi.getGuidedCreationDetail(token, payload),
+      );
+      if (selectedRef.current !== summary.id) return;
+      setGenerationHistory(detail);
+      setDocuments(detail.documents);
+    } catch (loadError) {
+      if (selectedRef.current === summary.id) {
+        setSelectedSessionId(null);
+        selectedRef.current = null;
+      }
+      toast.error(
+        loadError instanceof Error ? loadError.message : '生成记录加载失败',
+      );
+    }
+  };
 
   useEffect(() => {
     if (!session || session.status !== 'finalizing') return undefined;
@@ -1079,7 +1501,12 @@ function SkillFirstWorkspaceContent() {
         if (detail.status === 'completed') {
           setError(null);
           void refreshRepository().catch(() => undefined);
-          navigateWorkspaceView('create', null);
+          navigateWorkspaceView(
+            'run',
+            detail.package_id && detail.skill_id
+              ? `${detail.package_id}:${detail.skill_id}`
+              : null,
+          );
         } else if (detail.status === 'failed') {
           setError({
             code: String(detail.error?.code || 'FINALIZATION_FAILED'),
@@ -1099,25 +1526,44 @@ function SkillFirstWorkspaceContent() {
     };
   }, [navigateWorkspaceView, refreshRepository, session, token]);
 
-  const newSkill = (mode: SkillCreateAction = 'conversation') => {
+  const newSkill = async (
+    mode: SkillCreateAction = 'conversation',
+    options: {
+      preserveDocuments?: boolean;
+      documentInstruction?: string;
+    } = {},
+  ) => {
     if (mode === 'import') {
       setImportOpen(true);
       return;
     }
+    if (!(await flushStructuredDraftSave())) return;
     setImportOpen(false);
     cancelOpeningSession();
     activeRunRef.current = null;
     setPendingGuidedMessage(null);
     setCreateMode(mode);
+    setDocumentCreationInstruction(
+      mode === 'document' ? (options.documentInstruction ?? '') : '',
+    );
     if (mode === 'multimodal') {
       localStorage.removeItem(MULTIMODAL_RESUME_KEY);
       setMultimodalCreationKey((current) => current + 1);
     }
     setSession(null);
+    setGenerationHistory(null);
     setSelectedRepositorySkill(null);
     setSelectedSessionId(null);
     selectedRef.current = null;
-    setDocuments([]);
+    if (!options.preserveDocuments) {
+      setDocuments([]);
+      setDocumentCreationFiles([]);
+    }
+    setStructuredDraft(emptyStructuredSkillDraft);
+    setStructuredDraftSessionId(null);
+    setStructuredDraftRevision(0);
+    setStructuredDraftSaveState('idle');
+    structuredDraftClientIdRef.current = createRequestId('structured-draft');
     setBusy(false);
     setPhase(null);
     setPreviews([]);
@@ -1129,25 +1575,54 @@ function SkillFirstWorkspaceContent() {
 
   const openRepository = () => {
     cancelOpeningSession();
+    setGenerationHistory(null);
+    setSelectedSessionId(null);
+    selectedRef.current = null;
+    setVersionPreviewRequest(null);
+    setInspectedVersionId(null);
     closeInspector({ force: true });
     navigateWorkspaceView('repository', null, true);
     dispatchWorkspace({ type: 'dismiss-update' });
   };
 
-  const openPortalView = (view: 'home' | 'my-skills') => {
+  const openPortalView = async (
+    view: 'home' | 'my-skills',
+    options: { flushStructuredDraft?: boolean } = {},
+  ) => {
+    if (
+      view === 'home' &&
+      options.flushStructuredDraft !== false &&
+      !(await flushStructuredDraftSave())
+    )
+      return;
     cancelOpeningSession();
     activeRunRef.current = null;
     setPendingGuidedMessage(null);
     setSelectedRepositorySkill(null);
     setSession(null);
+    setGenerationHistory(null);
     setSelectedSessionId(null);
     selectedRef.current = null;
     setDocuments([]);
+    setDocumentCreationFiles([]);
+    if (view === 'home') {
+      ++structuredDraftSaveSequenceRef.current;
+      setCreateMode('conversation');
+      setCreationMethodIndex(0);
+      setDocumentCreationInstruction('');
+      setStructuredDraft(emptyStructuredSkillDraft);
+      setStructuredDraftSessionId(null);
+      setStructuredDraftRevision(0);
+      setStructuredDraftSaveState('idle');
+      structuredDraftClientIdRef.current = createRequestId('structured-draft');
+    }
     setBusy(false);
     setPhase(null);
     setPreviews([]);
     setError(null);
     setSelectedConversationId(null);
+    setVersionPreviewRequest(null);
+    setInspectedVersionId(null);
     closeInspector({ force: true });
 
     setSearch('');
@@ -1197,44 +1672,53 @@ function SkillFirstWorkspaceContent() {
     }
   };
 
-  const deleteSession = async (item: GuidedCreationSession) => {
-    try {
+  const abandonStructuredDraft = async () => {
+    if (structuredDraftSaveTimerRef.current !== null) {
+      window.clearTimeout(structuredDraftSaveTimerRef.current);
+      structuredDraftSaveTimerRef.current = null;
+    }
+    ++structuredDraftSaveSequenceRef.current;
+    let sessionId = structuredDraftSessionId;
+    let revisionNo = structuredDraftRevision;
+    const pendingSave = structuredDraftSavePromiseRef.current;
+    if (!sessionId && pendingSave) {
+      try {
+        const saved = await pendingSave;
+        sessionId = saved.id;
+        revisionNo = saved.revision_no;
+      } catch {
+        // A failed first save leaves no server draft to delete.
+      }
+    }
+    if (sessionId) {
       await liteApi.deleteGuidedCreation(token, {
-        session_id: item.id,
-        revision_no: item.revision_no,
+        session_id: sessionId,
+        revision_no: revisionNo,
       });
       setSessions((current) =>
-        current.filter((candidate) => candidate.id !== item.id),
+        current.filter((candidate) => candidate.id !== sessionId),
       );
-
-      if (selectedSessionId === item.id) {
-        activeRunRef.current = null;
-        setPendingGuidedMessage(null);
-        setSession(null);
-        setSelectedRepositorySkill(null);
-        setSelectedSessionId(null);
-        selectedRef.current = null;
-        setDocuments([]);
-        setBusy(false);
-        setPhase(null);
-        setPreviews([]);
-        setError(null);
-        if (item.status === 'completed') openRepository();
-        else newSkill();
-      }
-
-      toast.success(
-        item.status === 'completed' ? '会话已从最近使用中移除' : '草稿已删除',
-      );
-    } catch (deleteError) {
-      toast.error(
-        deleteError instanceof Error ? deleteError.message : '删除失败',
-      );
-      throw deleteError;
     }
+    setStructuredDraft(emptyStructuredSkillDraft);
+    setStructuredDraftSessionId(null);
+    setStructuredDraftRevision(0);
+    setStructuredDraftSaveState('idle');
+    structuredDraftClientIdRef.current = createRequestId('structured-draft');
+    openPortalView('home', { flushStructuredDraft: false });
+    toast.success('已放弃本次填写');
+  };
+
+  const touchWorkspaceSkill = (skillKey: string | null) => {
+    if (!skillKey) return;
+    setWorkspaceSkillKeys((keys) => [
+      skillKey,
+      ...keys.filter((key) => key !== skillKey),
+    ]);
   };
 
   const handleConversationCreated = (thread: ArenaThread) => {
+    touchWorkspaceSkill(activeSkillKey);
+    setRunVersionRequest(null);
     setConversations((current) => [
       thread,
       ...current.filter((item) => item.id !== thread.id),
@@ -1248,16 +1732,22 @@ function SkillFirstWorkspaceContent() {
   };
 
   const handleConversationUpdated = (thread: ArenaThread) => {
-    setConversations((current) =>
-      current.map((item) => (item.id === thread.id ? thread : item)),
-    );
+    touchWorkspaceSkill(activeSkillKey);
+    setConversations((current) => [
+      thread,
+      ...current.filter((item) => item.id !== thread.id),
+    ]);
   };
 
-  const handleConversationSelect = (id: string) => {
+  const handleConversationSelect = (
+    id: string,
+    skillKey: string | null = activeSkillKey,
+  ) => {
     cancelOpeningSession();
+    setRunVersionRequest(null);
     setSelectedConversationId(id);
     closeInspector({ force: true });
-    navigateWorkspaceView('run', activeSkillKey, true);
+    navigateWorkspaceView('run', skillKey, true);
   };
 
   const handleConversationRunState = (
@@ -1267,6 +1757,7 @@ function SkillFirstWorkspaceContent() {
   ) => {
     const id = threadId ?? selectedConversationId;
     if (!id) return;
+    if (running) touchWorkspaceSkill(activeSkillKey);
     setRunningConversationIds((current) => {
       const next = new Set(current);
       if (running) next.add(id);
@@ -1283,6 +1774,12 @@ function SkillFirstWorkspaceContent() {
 
   useEffect(() => {
     if (initialConversationId.current) return;
+    // Agent / 工作流视图的 conversation 参数由各自页面维护，不能被 Skill 会话同步覆盖。
+    if (
+      workspaceState.activeView === 'agents' ||
+      workspaceState.activeView === 'workflow'
+    )
+      return;
     // Let explicit view navigation commit before synchronizing its conversation.
     if (
       parseSkillWorkspaceSearch(location.search).view !==
@@ -1339,10 +1836,33 @@ function SkillFirstWorkspaceContent() {
     };
   }, [runningConversationIds, token]);
 
-  const handleNewConversation = () => {
+  const handleStartConversation = (
+    versionId: string,
+    skillKey: string | null = activeSkillKey,
+  ) => {
+    cancelOpeningSession();
     setSelectedConversationId(null);
+    setRunVersionRequest({
+      requestId: ++runVersionRequestId.current,
+      versionId,
+    });
     closeInspector({ force: true });
-    navigateWorkspaceView('run', activeSkillKey, true);
+    navigateWorkspaceView('run', skillKey, true);
+  };
+
+  const handleNewConversation = (skillKey: string | null = activeSkillKey) => {
+    const targetSkill = repositorySkills.find(
+      (candidate) => candidate.key === skillKey,
+    );
+    const versionId =
+      skillKey === activeSkillKey
+        ? currentVersionId
+        : targetSkill?.currentVersionId;
+    if (!versionId) {
+      toast.error('当前 Skill 暂无可调试版本');
+      return;
+    }
+    handleStartConversation(versionId, skillKey);
   };
 
   const renameConversation = async (thread: ArenaThread, title: string) => {
@@ -1356,78 +1876,156 @@ function SkillFirstWorkspaceContent() {
     handleConversationUpdated(renamed);
   };
 
-  const deleteConversation = async (thread: ArenaThread) => {
-    if (!activeSkill) return;
-    try {
-      await liteApi.deleteArenaThread(
-        token,
-        activeSkill.packageId,
-        String(thread.id),
-      );
-      setConversations((current) =>
-        current.filter((item) => item.id !== thread.id),
-      );
-      setSelectedConversationId((current) =>
-        current === String(thread.id) ? null : current,
-      );
-      setCompletedConversationIds((current) => {
-        const next = new Set(current);
-        next.delete(String(thread.id));
-        return next;
-      });
-      setRunningConversationIds((current) => {
-        const next = new Set(current);
-        next.delete(String(thread.id));
-        return next;
-      });
-      toast.success('对话已删除');
-    } catch (deleteError) {
-      toast.error(
-        deleteError instanceof Error ? deleteError.message : '对话删除失败',
-      );
-    }
-  };
-
-  const openRepositorySkill = (skill: RepositorySkill) => {
+  const activateRepositorySkill = (
+    skill: RepositorySkill,
+    preserveGenerationSession = false,
+  ) => {
     cancelOpeningSession();
     activeRunRef.current = null;
     setPendingGuidedMessage(null);
     setSelectedRepositorySkill(skill);
+    setRunVersionRequest(null);
     setSession(null);
-    setSelectedSessionId(null);
-    selectedRef.current = null;
+    setGenerationHistory(null);
+    if (!preserveGenerationSession) {
+      setSelectedSessionId(null);
+      selectedRef.current = null;
+    }
     setDocuments([]);
     setBusy(false);
     setError(null);
-    setWorkspaceSkillKeys((keys) =>
-      keys.includes(skill.key) ? keys : [...keys, skill.key],
-    );
     closeInspector({ force: true });
-    navigateWorkspaceView('run', skill.key, true);
+    setInspectedVersionId(null);
+  };
+
+  const openRepositorySkill = (skill: RepositorySkill) => {
+    activateRepositorySkill(skill);
+    setVersionPreviewRequest(null);
+    navigateWorkspaceView('overview', skill.key, true);
     dispatchWorkspace({ type: 'dismiss-update' });
   };
 
-  async function enterAgentWorkspace(summary: GuidedCreationSession) {
-    try {
-      const agentId =
-        summary.generatedAgent?.agentId ||
-        (await agentsApi.provision(token, { sessionId: summary.id })).id;
-      navigate(`/agents?agentId=${encodeURIComponent(agentId)}&autochat=1`);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Agent 创建失败，请稍后重试',
-      );
+  const openRecentDebugSkill = async (skill: RepositorySkill) => {
+    expandedDebugSkillKeyRef.current = skill.key;
+    setExpandedDebugSkillKey(skill.key);
+    setExpandedDebugConversations([]);
+    // 先拉会话再激活 Skill：激活会触发 expanded key 同步，抢在加载前会中断这次加载。
+    const next = await loadExpandedDebugConversations(skill);
+    if (expandedDebugSkillKeyRef.current !== skill.key) return;
+    activateRepositorySkill(skill);
+    setSelectedConversationId(null);
+    setVersionPreviewRequest(null);
+    dispatchWorkspace({ type: 'dismiss-update' });
+
+    const latest = next?.[0];
+    if (latest) {
+      handleConversationSelect(String(latest.id), skill.key);
+      return;
     }
-  }
+    if (skill.currentVersionId) {
+      handleStartConversation(skill.currentVersionId, skill.key);
+      return;
+    }
+    navigateWorkspaceView('overview', skill.key, true);
+    if (!next) toast.info('对话列表暂时不可用，已打开 Skill 主页');
+    else toast.info('当前 Skill 暂无可调试版本');
+  };
+
+  const openSkillOptimization = (
+    skill: RepositorySkill,
+    generationSessionId: string | null = null,
+  ) => {
+    activateRepositorySkill(skill, Boolean(generationSessionId));
+    if (generationSessionId) {
+      setSelectedSessionId(generationSessionId);
+      selectedRef.current = generationSessionId;
+    }
+    setVersionPreviewRequest(null);
+    navigateWorkspaceView('optimize', skill.key, true);
+    dispatchWorkspace({ type: 'dismiss-update' });
+  };
+
+  const openSkillGenerationHistory = async (skill: RepositorySkill) => {
+    let summary = findLatestGuidedCreationForSkill(
+      sessions,
+      skill.packageId,
+      skill.skillId,
+    );
+    if (!summary) {
+      // 草稿很多时首屏 100 条可能全是草稿；创作记录按已完成记录再查一次。
+      try {
+        const completed = await liteApi.listGuidedCreations(token, {
+          status: ['completed'],
+          limit: 100,
+        });
+        summary = findLatestGuidedCreationForSkill(
+          completed.items,
+          skill.packageId,
+          skill.skillId,
+        );
+      } catch {
+        summary = null;
+      }
+    }
+    if (!summary) {
+      toast.info('暂无可用的创作记录');
+      return;
+    }
+    await openGenerationHistory(summary);
+  };
+
+  const continueGenerationOptimization = async (
+    generation: GuidedCreationSessionDetail,
+  ) => {
+    if (!generation.package_id || !generation.skill_id) return;
+    const findSkill = (skills: RepositorySkill[]) =>
+      skills.find(
+        (skill) =>
+          skill.packageId === generation.package_id &&
+          skill.skillId === generation.skill_id,
+      );
+    const current = findSkill(repositorySkills);
+    if (current) {
+      openSkillOptimization(current, generation.id);
+      return;
+    }
+    try {
+      const skills = await refreshRepository();
+      const skill = findSkill(skills);
+      if (!skill) throw new Error('找不到对应的 Skill，可能已被移除');
+      openSkillOptimization(skill, generation.id);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '打开优化功能失败');
+    }
+  };
+
+  const openSkillVersions = (
+    skill: RepositorySkill,
+    previewCurrentVersion: boolean,
+  ) => {
+    activateRepositorySkill(skill);
+    setVersionPreviewRequest(
+      previewCurrentVersion
+        ? { skillKey: skill.key, requestId: ++versionPreviewRequestId.current }
+        : null,
+    );
+    navigateWorkspaceView('versions', skill.key, true);
+    dispatchWorkspace({ type: 'dismiss-update' });
+  };
+
+  const openSkillArena = (skill: RepositorySkill) => {
+    activateRepositorySkill(skill);
+    setVersionPreviewRequest(null);
+    navigateWorkspaceView('arena', skill.key, true);
+    dispatchWorkspace({ type: 'dismiss-update' });
+  };
 
   const openGeneratedSkill = async (skillId: string) => {
     try {
       const skills = await refreshRepository();
       const generated = skills.find((skill) => skill.skillId === skillId);
       if (generated) {
-        navigate(
-          `/agents?skillId=${encodeURIComponent(generated.skillId)}&autochat=1`,
-        );
+        openRepositorySkill(generated);
         return;
       }
       openRepository();
@@ -1438,6 +2036,44 @@ function SkillFirstWorkspaceContent() {
         loadError instanceof Error ? loadError.message : 'Skill 仓库同步失败',
       );
     }
+  };
+
+  const openSavedSkill = async (
+    saved: { packageId: string; skillVersionId: string },
+    view: 'overview' | 'optimize' = 'overview',
+  ) => {
+    try {
+      const skills = await refreshRepository();
+      const skill =
+        skills.find((item) => item.packageId === saved.packageId) ??
+        skills.find(
+          (item) =>
+            item.currentVersionId === saved.skillVersionId ||
+            item.latestVersionId === saved.skillVersionId,
+        );
+      if (!skill) throw new Error('找不到刚生成的 Skill，请到技能库查看');
+      activateRepositorySkill(skill);
+      setVersionPreviewRequest(null);
+      navigateWorkspaceView(view, skill.key, true);
+      dispatchWorkspace({ type: 'dismiss-update' });
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : '打开刚生成的 Skill 失败',
+      );
+      openRepository();
+    }
+  };
+
+  const openSkillDebugChat = async () => {
+    if (!activeSkill) return;
+    const threads = await loadConversations();
+    if (!threads) return;
+    const latest = threads[0];
+    if (latest) {
+      handleConversationSelect(String(latest.id));
+      return;
+    }
+    handleNewConversation();
   };
 
   const removeFromWorkspace = (skill: RepositorySkill) => {
@@ -1497,9 +2133,9 @@ function SkillFirstWorkspaceContent() {
       navigateWorkspaceView('repository', null);
     }
     try {
-      await refreshRepository();
+      await Promise.all([refreshRepository(), refreshGuidedCreations()]);
     } catch {
-      toast.error('Skill 已删除，但仓库同步失败，请刷新页面');
+      toast.error('Skill 已删除，但历史列表同步失败，请刷新页面');
     }
     toast.success(`已删除 ${result.deletedCount} 个 Skill`);
   };
@@ -1516,16 +2152,24 @@ function SkillFirstWorkspaceContent() {
       setSidebarRenameSkill(skill);
       return;
     }
+    if (action === 'arena') {
+      openSkillArena(skill);
+      return;
+    }
     if (action === 'export') {
       setExportSkill(skill);
       return;
     }
+    if (action === 'overview') {
+      openRepositorySkill(skill);
+      return;
+    }
+    if (action === 'versions') {
+      openSkillVersions(skill, false);
+      return;
+    }
     openRepositorySkill(skill);
     if (action === 'open') return;
-    navigateWorkspaceView(
-      action === 'overview' ? 'overview' : action,
-      skill.key,
-    );
   };
 
   const addFiles = async (files: FileList) => {
@@ -1533,13 +2177,39 @@ function SkillFirstWorkspaceContent() {
       const parsed = await Promise.all(
         Array.from(files).slice(0, 10).map(readDocument),
       );
-      setDocuments((current) => [...current, ...parsed].slice(0, 10));
+      setDocuments((current) => {
+        const nextDocuments = [...current, ...parsed].slice(0, 10);
+        if (createMode === 'manual') {
+          scheduleStructuredDraftSave(structuredDraft, nextDocuments);
+        }
+        return nextDocuments;
+      });
       toast.success(`已添加 ${parsed.length} 份参考材料`);
+      return true;
     } catch (fileError) {
       toast.error(
         fileError instanceof Error ? fileError.message : '材料读取失败',
       );
+      return false;
     }
+  };
+
+  const addCreationHomeFiles = async (files: FileList) => {
+    const selectedFiles = Array.from(files).slice(0, 10);
+    const added = await addFiles(files);
+    if (!added) return;
+    setDocumentCreationFiles((current) =>
+      [...current, ...selectedFiles].slice(0, 10),
+    );
+  };
+
+  const removeCreationHomeDocument = (index: number) => {
+    setDocuments((current) =>
+      current.filter((_, itemIndex) => itemIndex !== index),
+    );
+    setDocumentCreationFiles((current) =>
+      current.filter((_, itemIndex) => itemIndex !== index),
+    );
   };
 
   const importSkill = async (file: File) => {
@@ -1567,9 +2237,15 @@ function SkillFirstWorkspaceContent() {
     repositorySkills.find((skill) => skill.key === activeSkillKey)?.name ||
     activeSkill?.name ||
     null;
-  const workspaceSkills = repositorySkills.filter((skill) =>
-    workspaceSkillKeys.includes(skill.key),
-  );
+  const expandedDebugSkill = expandedDebugSkillKey
+    ? (repositorySkills.find((skill) => skill.key === expandedDebugSkillKey) ??
+      null)
+    : null;
+  const workspaceSkills = workspaceSkillKeys
+    .map((key) => repositorySkills.find((skill) => skill.key === key))
+    .filter((skill): skill is RepositorySkill => Boolean(skill));
+  const agentsView = workspaceState.activeView === 'agents';
+  const workflowView = workspaceState.activeView === 'workflow';
   const isRepositoryView =
     workspaceState.activeView === 'repository' ||
     workspaceState.activeView === 'my-skills';
@@ -1578,25 +2254,166 @@ function SkillFirstWorkspaceContent() {
     (workspaceState.activeView === 'create' &&
       !activeSkill &&
       !session &&
+      !generationHistory &&
       createMode === 'conversation' &&
       !visiblePendingGuidedMessage);
-  const activeSidebarSection: InnoSkillNavSection = agentsOpen
+  const isCreationChat =
+    workspaceState.activeView === 'create' && !isCreationHome;
+  const selectedGeneratedSession = selectedSessionId
+    ? sessions.find(
+        (item) => item.id === selectedSessionId && item.status === 'completed',
+      )
+    : null;
+  const isGenerationNavigation = Boolean(
+    generationHistory ||
+    (['create', 'optimize'].includes(workspaceState.activeView) &&
+      selectedGeneratedSession),
+  );
+  const isDebugNavigation =
+    ['debug', 'run', 'test'].includes(workspaceState.activeView) &&
+    Boolean(activeSkill);
+  const isIndependentWorkspaceNavigation =
+    workspaceState.activeView === 'optimize' || isDebugNavigation;
+  const selectedSidebarSessionId =
+    isGenerationNavigation ||
+    (workspaceState.activeView === 'create' && Boolean(session))
+      ? selectedSessionId
+      : null;
+  const activeDebugSkillKey = isDebugNavigation ? activeSkillKey : null;
+  const activeSidebarSection: InnoSkillNavSection | null = agentsView
     ? 'agents'
-    : workflowOpen
+    : workflowView
       ? 'workflow-library'
-      : isRepositoryView || activeSkill
-        ? 'my-skills'
-        : workspaceState.activeView === 'create' || session
-          ? 'create'
-          : 'home';
+      : isGenerationNavigation ||
+          isIndependentWorkspaceNavigation ||
+          selectedSidebarSessionId
+        ? null
+        : isRepositoryView || activeSkill
+          ? 'my-skills'
+          : workspaceState.activeView === 'create' || session
+            ? 'create'
+            : 'home';
+
+  // 预取常用视图代码块：切换 Agent / Skill / 工作流时不再闪「正在打开工作区」。
+  useEffect(() => {
+    if (!repositoryReady) return;
+    const timer = window.setTimeout(() => {
+      void import('../components/agent-workspace/AgentWorkspacePanel');
+      void import('../components/skill-workspace/SkillDetailWorkspace');
+      void import('./WorkflowLibrary');
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [repositoryReady]);
+  useEffect(() => {
+    if (!workflowView) return;
+    void import('./WorkflowDemo');
+  }, [workflowView]);
+
+  const loadAgentConversations = useCallback(async () => {
+    try {
+      const agents = await agentsApi.list(token);
+      if (!agents.length) {
+        setAgentConversations([]);
+        return;
+      }
+      const groups = await Promise.all(
+        agents.map(async (agent) => {
+          try {
+            const threads = await agentsApi.listConversations(
+              token,
+              agent.id,
+            );
+            return threads.map((thread) => ({
+              agentId: agent.id,
+              agentName: agent.name,
+              thread,
+            }));
+          } catch {
+            return [];
+          }
+        }),
+      );
+      const all = groups
+        .flat()
+        .sort(
+          (left, right) =>
+            new Date(right.thread.updatedAt).getTime() -
+            new Date(left.thread.updatedAt).getTime(),
+        );
+      setAgentConversations(all.slice(0, 8));
+    } catch {
+      // 侧栏会话列表失败不影响主流程
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadAgentConversations();
+  }, [loadAgentConversations, location.search, workspaceState.activeView]);
+
+  useEffect(() => {
+    setAgentUrlState(location.search);
+  }, [location.search]);
+
+  const handleAgentConversationsChanged = useCallback(() => {
+    setAgentUrlState(
+      typeof window !== 'undefined' ? window.location.search : '',
+    );
+    void loadAgentConversations();
+  }, [loadAgentConversations]);
+
+  // Agent 页面内部用 replaceState 切换会话，因此优先用最新的 URL 快照。
+  const agentUrlParams = new URLSearchParams(agentUrlState || location.search);
+  const selectedAgentConversationKey =
+    agentsView &&
+    agentUrlParams.get('agentId') &&
+    agentUrlParams.get('conversation')
+      ? `${agentUrlParams.get('agentId')}:${agentUrlParams.get('conversation')}`
+      : null;
 
   const detailView = (
-    ['overview', 'run', 'arena', 'optimize', 'versions'].includes(
+    workspaceState.activeView === 'debug'
+      ? 'run'
+      : [
+          'overview',
+          'run',
+          'arena',
+          'optimize',
+          'versions',
+          'settings',
+        ].includes(workspaceState.activeView)
+        ? workspaceState.activeView
+        : 'overview'
+  ) as
+    | 'overview'
+    | 'run'
+    | 'arena'
+    | 'optimize'
+    | 'versions'
+    | 'settings';
+  const currentRepositorySkill =
+    repositorySkills.find((skill) => skill.key === activeSkillKey) ??
+    selectedRepositorySkill;
+  const isSkillHomeView =
+    Boolean(activeSkill) &&
+    (detailView === 'overview' ||
+      detailView === 'versions' ||
+      detailView === 'settings');
+  // 左侧导航固定不动；概览 / 版本 / 设置 / 版本对比只收起右侧 inspector 轨。
+  const isSkillFocusPage =
+    Boolean(activeSkill) &&
+    ['overview', 'versions', 'settings', 'arena'].includes(
       workspaceState.activeView,
-    )
-      ? workspaceState.activeView
-      : 'run'
-  ) as 'overview' | 'run' | 'arena' | 'optimize' | 'versions';
+    );
+  const inspectorSkill = activeSkill
+    ? {
+        name: activeSkill.name,
+        description: activeSkill.description,
+        updatedAt:
+          selectedRepositorySkill?.key === activeSkillKey
+            ? selectedRepositorySkill.updatedAt
+            : null,
+      }
+    : null;
   const handlePinnedAction = (update: SkillPinnedUpdateValue) => {
     if (update.id === 'version-changed') {
       closeInspector({ force: true });
@@ -1604,13 +2421,7 @@ function SkillFirstWorkspaceContent() {
       return;
     }
     if (update.id === 'skill-created') {
-      if (session?.status === 'completed') {
-        void enterAgentWorkspace(session);
-        return;
-      }
-      navigate(
-        `/agents${activeSkill ? `?skillId=${encodeURIComponent(activeSkill.skillId)}&autochat=1` : '?autochat=1'}`,
-      );
+      navigateWorkspaceView('run');
       return;
     }
     openInspector({
@@ -1620,14 +2431,55 @@ function SkillFirstWorkspaceContent() {
     });
   };
 
+  const creationHomeProps: SkillCreationHomeProps = {
+    documents,
+    busy,
+    onSend: send,
+    onFiles: addCreationHomeFiles,
+    onRemoveDocument: removeCreationHomeDocument,
+    onOpenManual: () => newSkill('manual'),
+    onOpenDocument: (instruction) => newSkill('document', {
+      preserveDocuments: true,
+      documentInstruction: instruction,
+    }),
+    onOpenImport: () => newSkill('import'),
+    onOpenRepository: openRepository,
+    selectedMethodIndex: creationMethodIndex,
+    onSelectedMethodChange: setCreationMethodIndex,
+  };
+  const creationEntry = user ? (
+    <AdaptiveSkillCreationEntry
+      key={user.id}
+      token={token}
+      userId={user.id}
+      home={creationHomeProps}
+      guided={session?.adaptive_session_id ? session : null}
+      onGuidedUpdate={applyAdaptiveGuidedDetail}
+      summarizeGuided={summarize}
+      guidedBusy={busy}
+      guidedError={error}
+      onGuidedRetry={() => lastActionRef.current?.()}
+      repositorySkills={repositorySkills}
+      onOpenSavedSkill={(saved) => void openSavedSkill(saved, 'overview')}
+      onOptimizeSavedSkill={(saved) => void openSavedSkill(saved, 'optimize')}
+    />
+  ) : <SkillCreationHome {...creationHomeProps} />;
+
   return (
     <div
-      className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${mobileNavOpen ? 'is-mobile-nav-open' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${(!workflowOpen && isCreationHome) || agentsOpen ? 'is-create-home' : ''}`}
+      className={`skill-workspace-root ${leftCollapsed ? 'is-left-collapsed' : ''} ${mobileNavOpen ? 'is-mobile-nav-open' : ''} ${inspectorState.open ? 'is-context-open' : ''} ${isCreationHome ? 'is-create-home' : ''} ${isSkillHomeView ? 'is-skill-home' : ''} ${isSkillFocusPage ? 'is-focus-page' : ''} ${agentsView || workflowView ? 'is-embedded-page' : ''} ${isCreationChat ? 'is-creation-chat' : ''}`}
       style={
         {
-          '--skill-context-current': inspectorState.open
-            ? `${inspectorWidth}px`
-            : '46px',
+          '--skill-context-current':
+            inspectorState.open && !isCreationChat
+              ? `${inspectorWidth}px`
+              : isSkillHomeView ||
+                  isSkillFocusPage ||
+                  agentsView ||
+                  workflowView ||
+                  isCreationChat
+                ? '0px'
+                : '46px',
         } as React.CSSProperties
       }
     >
@@ -1651,15 +2503,30 @@ function SkillFirstWorkspaceContent() {
       />
       <InnoSkillSidebar
         sessions={sessions}
-        selectedSessionId={selectedSessionId}
-        selectedCreateMode={createMode}
+        selectedSessionId={selectedSidebarSessionId}
         activeSection={activeSidebarSection}
         collapsed={leftCollapsed}
         userName={user?.username || '用户'}
         isAdmin={isAdmin}
         skills={workspaceSkills}
+        allRepositorySkills={repositorySkills}
         activeSkillKey={activeSkillKey}
         activeSkillName={activeSkillName}
+        activeDebugSkillKey={activeDebugSkillKey}
+        expandedDebugSkillKey={expandedDebugSkillKey}
+        expandedDebugSkillName={
+          expandedDebugSkillKey === activeSkillKey
+            ? activeSkillName
+            : (expandedDebugSkill?.name ?? null)
+        }
+        expandedDebugConversations={expandedDebugConversations}
+        expandedDebugConversationLoading={expandedDebugConversationLoading}
+        expandedDebugConversationRunningIds={
+          expandedDebugRunningConversationIds
+        }
+        expandedDebugCompletedConversationIds={
+          expandedDebugCompletedConversationIds
+        }
         conversations={conversations}
         selectedConversationId={selectedConversationId}
         conversationLoading={conversationLoading}
@@ -1670,150 +2537,156 @@ function SkillFirstWorkspaceContent() {
           setMobileNavOpen(false);
           if (section === 'agents') {
             closeInspector({ force: true });
-            setWorkflowOpen(false);
-            setAgentsOpen(true);
+            setAgentsResetKey((value) => value + 1);
+            dispatchWorkspace({ type: 'navigate', view: 'agents' });
+            const nextSearch = '?view=agents';
+            if (location.search !== nextSearch) {
+              navigate(
+                {
+                  pathname: location.pathname,
+                  search: nextSearch,
+                  hash: location.hash,
+                },
+                { replace: false },
+              );
+            } else if (
+              typeof window !== 'undefined' &&
+              window.location.search !== nextSearch
+            ) {
+              window.history.replaceState(
+                window.history.state,
+                '',
+                `${location.pathname}${nextSearch}${location.hash}`,
+              );
+            }
+            setAgentUrlState(nextSearch);
             return;
-          }
-          setAgentsOpen(false);
-          if (location.pathname === '/agents') {
-            navigate('/', { replace: true });
           }
           if (section === 'workflow-library') {
             closeInspector({ force: true });
-            setWorkflowPackageId(undefined);
             setWorkflowLibraryOpen(true);
-            setWorkflowOpen(true);
+            setWorkflowPackageId(undefined);
+            dispatchWorkspace({ type: 'navigate', view: 'workflow' });
+            const nextSearch = '?view=workflow';
+            if (location.search !== nextSearch) {
+              navigate(
+                {
+                  pathname: location.pathname,
+                  search: nextSearch,
+                  hash: location.hash,
+                },
+                { replace: false },
+              );
+            }
             return;
           }
-          setWorkflowOpen(false);
-          setWorkflowLibraryOpen(false);
-          openPortalView(section);
+          setWorkflowLibraryOpen(true);
+          setWorkflowPackageId(undefined);
+          void openPortalView(section);
         }}
-        onCreateMode={(mode) => {
-          setMobileNavOpen(false);
-          setAgentsOpen(false);
-          if (location.pathname === '/agents') {
-            navigate('/', { replace: true });
-          }
-          setWorkflowOpen(false);
-          newSkill(mode);
-        }}
-        onSelectDraft={(item) => {
-          setMobileNavOpen(false);
-          setAgentsOpen(false);
-          if (location.pathname === '/agents') {
-            navigate('/', { replace: true });
-          }
-          setWorkflowOpen(false);
-          void openSession(item);
-        }}
+        onSelectDraft={(item) => void openSession(item)}
+        onSelectGenerated={(item) => void openSession(item)}
         onRenameDraft={renameSession}
-        onDeleteDraft={deleteSession}
-        onSelectSkill={(skill) => {
-          setMobileNavOpen(false);
-          setAgentsOpen(false);
-          if (location.pathname === '/agents') {
-            navigate('/', { replace: true });
-          }
-          setWorkflowOpen(false);
-          openRepositorySkill(skill);
-        }}
+        onSelectSkill={openRecentDebugSkill}
         onSkillAction={handleSkillMenuAction}
-        onAgents={() => {
-          setMobileNavOpen(false);
-          closeInspector({ force: true });
-          setWorkflowOpen(false);
-          setAgentsOpen(true);
-        }}
-        onConversationSelect={(id) => {
-          setMobileNavOpen(false);
-          setAgentsOpen(false);
-          if (location.pathname === '/agents') {
-            navigate('/', { replace: true });
-          }
-          handleConversationSelect(id);
-        }}
-        onNewConversation={() => {
-          setMobileNavOpen(false);
-          setAgentsOpen(false);
-          if (location.pathname === '/agents') {
-            navigate('/', { replace: true });
-          }
-          handleNewConversation();
-        }}
+        onConversationSelect={(id) =>
+          handleConversationSelect(id, expandedDebugSkillKey ?? activeSkillKey)
+        }
+        onNewConversation={() =>
+          handleNewConversation(expandedDebugSkillKey ?? activeSkillKey)
+        }
         onConversationRename={renameConversation}
-        onConversationDelete={deleteConversation}
+        agentConversations={agentConversations}
+        selectedAgentConversationKey={selectedAgentConversationKey}
+        onSelectAgentConversation={(item) => {
+          closeInspector({ force: true });
+          setMobileNavOpen(false);
+          navigate({
+            pathname: location.pathname,
+            search: `?view=agents&agentId=${encodeURIComponent(item.agentId)}&conversation=${encodeURIComponent(String(item.thread.id))}`,
+            hash: location.hash,
+          });
+        }}
         onAdmin={() => navigate('/admin')}
         onLogout={logout}
       />
       <div className="skill-content-column">
         <div className="skill-main-column">
-          {!workflowOpen && !agentsOpen ? (
-            <SkillPinnedUpdate
-              update={workspaceState.pinnedUpdate}
-              onAction={handlePinnedAction}
-              onDismiss={() => dispatchWorkspace({ type: 'dismiss-update' })}
-            />
-          ) : null}
+          <SkillPinnedUpdate
+            update={workspaceState.pinnedUpdate}
+            onAction={handlePinnedAction}
+            onDismiss={() => dispatchWorkspace({ type: 'dismiss-update' })}
+          />
           <div
             id="main-content"
             tabIndex={-1}
-            className={`skill-main-stage ${isRepositoryView ? 'is-repository' : ''} ${agentsOpen ? 'is-agents' : ''}`}
+            className={`skill-main-stage ${isRepositoryView ? 'is-repository skill-primary-scroll-surface' : ''} ${agentsView ? 'is-agents skill-primary-scroll-surface' : ''} ${workflowView ? 'is-workflow skill-primary-scroll-surface' : ''}`}
             key={
-              agentsOpen
+              agentsView
                 ? 'agents'
-                : workflowOpen
-                  ? 'workflow'
+                : workflowView
+                  ? `workflow-${workflowLibraryOpen ? 'library' : (workflowPackageId ?? 'new')}`
                   : isRepositoryView
                     ? 'my-skills'
                     : activeSkill
                       ? `skill-${activeSkill.packageId}-${activeSkill.skillId}`
-                      : session?.id ||
-                        (workspaceState.activeView === 'home' ? 'home' : 'new')
+                      : generationHistory
+                        ? `history-${generationHistory.id}`
+                        : session?.id ||
+                          (workspaceState.activeView === 'home' ? 'home' : 'new')
             }
           >
             <Suspense
               fallback={<SkillWorkspaceLoadingState label="正在打开工作区" />}
             >
-              {agentsOpen ? (
-                <div className="agent-workspace-shell agent-workspace-embedded">
+              {agentsView ? (
+                <div className="agent-workspace-shell agent-workspace-page">
                   <AgentWorkspacePanel
+                    key={`agents-${location.search}-${agentsResetKey}`}
                     token={token}
+                    onConversationsChanged={handleAgentConversationsChanged}
                     onOpenSkill={(skill) => {
-                      setAgentsOpen(false);
-                      navigate(
-                        `/?view=run&skill=${encodeURIComponent(`${skill.packageId}:${skill.skillId}`)}`,
+                      const key = `${skill.packageId}:${skill.skillId}`;
+                      const found = repositorySkills.find(
+                        (item) => item.key === key,
                       );
+                      if (found) {
+                        setSelectedRepositorySkill(found);
+                        dispatchWorkspace({ type: 'navigate', view: 'overview' });
+                        replaceWorkspaceRoute('overview', key, true);
+                      } else {
+                        void openGeneratedSkill(skill.skillId);
+                      }
                     }}
                   />
                 </div>
-              ) : workflowOpen ? (
-                workflowLibraryOpen ? <WorkflowLibrary token={token} onCreate={() => { setWorkflowPackageId(undefined); setWorkflowLibraryOpen(false); }} onOpen={(packageId) => { setWorkflowPackageId(packageId); setWorkflowLibraryOpen(false); }} /> : <WorkflowDemo
-                  embedded
-                  token={token}
-                  packageId={workflowPackageId}
-                  onOpenLibrary={() => setWorkflowLibraryOpen(true)}
-                />
+              ) : workflowView ? (
+                workflowLibraryOpen ? (
+                  <div className="workflow-page">
+                    <WorkflowLibrary
+                      token={token}
+                      onCreate={() => {
+                        setWorkflowPackageId(undefined);
+                        setWorkflowLibraryOpen(false);
+                      }}
+                      onOpen={(packageId) => {
+                        setWorkflowPackageId(packageId);
+                        setWorkflowLibraryOpen(false);
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div className="workflow-page is-editor">
+                    <WorkflowDemo
+                      embedded
+                      token={token}
+                      packageId={workflowPackageId}
+                      onOpenLibrary={() => setWorkflowLibraryOpen(true)}
+                    />
+                  </div>
+                )
               ) : workspaceState.activeView === 'home' ? (
-                <SkillCreationHome
-                  documents={documents}
-                  busy={busy}
-                  onSend={send}
-                  onFiles={(files) => void addFiles(files)}
-                  onRemoveDocument={(index) =>
-                    setDocuments((current) =>
-                      current.filter((_, itemIndex) => itemIndex !== index),
-                    )
-                  }
-                  onOpenMultimodal={() => newSkill('multimodal')}
-                  onOpenManual={() => newSkill('manual')}
-                  onOpenWorkflow={() => {
-                    closeInspector({ force: true });
-                    setWorkflowPackageId(undefined);
-                    setWorkflowLibraryOpen(false);
-                    setWorkflowOpen(true);
-                  }}
-                />
+                creationEntry
               ) : isRepositoryView ? (
                 <SkillRepositoryWorkspace
                   skills={repositorySkills}
@@ -1821,25 +2694,26 @@ function SkillFirstWorkspaceContent() {
                   search={search}
                   onSearch={handleWorkspaceSearch}
                   onSelectSkill={openRepositorySkill}
-                  onVersionManagement={(skill) => {
-                    openRepositorySkill(skill);
-                    navigateWorkspaceView('versions', skill.key, true);
-                  }}
-                  onExportSkill={setExportSkill}
                   onSelectDraft={(item) => void openSession(item)}
                   onDeleteSkills={deleteRepositorySkills}
-                  onRenameSkill={renameRepositorySkill}
                   onNew={newSkill}
                 />
               ) : activeSkill ? (
                 <SkillDetailWorkspace
                   token={token}
                   skill={activeSkill}
-                  onAttachToAgent={() =>
-                    navigate(
-                      `/agents?skillId=${encodeURIComponent(activeSkill.skillId)}&autochat=1`,
-                    )
-                  }
+                  onAttachToAgent={() => {
+                    const params = new URLSearchParams();
+                    params.set('view', 'agents');
+                    params.set('skillId', activeSkill.skillId);
+                    params.set('autochat', '1');
+                    navigate({
+                      pathname: location.pathname,
+                      search: `?${params.toString()}`,
+                      hash: location.hash,
+                    });
+                  }}
+                  repositorySkill={currentRepositorySkill}
                   view={detailView}
                   versions={versions}
                   currentVersionId={currentVersionId}
@@ -1847,16 +2721,48 @@ function SkillFirstWorkspaceContent() {
                   versionsHasMore={versionsHasMore}
                   versionsLoadingMore={versionsLoadingMore}
                   onLoadMoreVersions={loadMoreVersions}
-                  onNewConversation={() => {
-                    setSelectedConversationId(null);
-                    closeInspector({ force: true });
-                  }}
+                  onOpenConversation={handleConversationSelect}
+                  onStartConversation={handleStartConversation}
+                  runVersionRequest={runVersionRequest}
+                  onRunVersionRequestHandled={(requestId) =>
+                    setRunVersionRequest((current) =>
+                      current?.requestId === requestId ? null : current,
+                    )
+                  }
                   versionsLoading={versionsLoading}
-                  onNavigate={(view) => navigateWorkspaceView(view)}
+                  onNavigate={(view) => {
+                    if (view === 'history') {
+                      if (currentRepositorySkill)
+                        openSkillGenerationHistory(currentRepositorySkill);
+                      return;
+                    }
+                    if (view === 'debug') {
+                      void openSkillDebugChat();
+                      return;
+                    }
+                    if (view === 'versions') setVersionPreviewRequest(null);
+                    if (view !== 'run') setSelectedConversationId(null);
+                    navigateWorkspaceView(view);
+                  }}
                   onBackToRepository={openRepository}
+                  onRenameSkill={renameRepositorySkill}
+                  onDeleteSkill={async (skill) => {
+                    await deleteRepositorySkills([skill]);
+                  }}
                   onRunStateChange={handleConversationRunState}
                   onPublishUpdate={publishUpdate}
                   onReloadVersions={reloadSkillVersions}
+                  autoPreviewCurrentRequestId={
+                    versionPreviewRequest?.skillKey === activeSkillKey
+                      ? versionPreviewRequest.requestId
+                      : null
+                  }
+                  onAutoPreviewCurrentHandled={(requestId) =>
+                    setVersionPreviewRequest((current) =>
+                      current?.requestId === requestId ? null : current,
+                    )
+                  }
+                  onPreviewVersionChange={setInspectedVersionId}
                   onOptimizeAnswer={(selection) => {
                     setAnswerOptimization(selection);
                     openInspector({
@@ -1878,7 +2784,34 @@ function SkillFirstWorkspaceContent() {
                     )
                   }
                 />
-              ) : session ? (
+              ) : generationHistory ? (
+                <SkillGenerationHistoryPanel
+                  session={generationHistory}
+                  token={token}
+                  packageId={generationHistory.package_id}
+                  skillId={generationHistory.skill_id}
+                  onContinueOptimize={() =>
+                    void continueGenerationOptimization(generationHistory)
+                  }
+                  skillName={
+                    generationHistory.package_id && generationHistory.skill_id
+                      ? repositorySkills.find(
+                          (skill) =>
+                            skill.packageId === generationHistory.package_id &&
+                            skill.skillId === generationHistory.skill_id,
+                        )?.name
+                      : null
+                  }
+                />
+              ) : session?.adaptive_session_id ? (
+                creationEntry
+              ) : session &&
+                !(
+                  createMode === 'manual' &&
+                  session.creation_source === 'structured' &&
+                  session.messages?.length === 0 &&
+                  !busy
+                ) ? (
                 <GuidedSkillCreationPanel
                   session={session}
                   pendingMessage={visiblePendingGuidedMessage}
@@ -1890,15 +2823,6 @@ function SkillFirstWorkspaceContent() {
                   onSend={send}
                   onConfirm={confirm}
                   onSummarize={summarize}
-                  onOpenAgent={() => void enterAgentWorkspace(session)}
-                  onOpenSkill={() => {
-                    if (session.package_id && session.skill_id)
-                      navigateWorkspaceView(
-                        'versions',
-                        `${session.package_id}:${session.skill_id}`,
-                        true,
-                      );
-                  }}
                   onRetry={() => lastActionRef.current?.()}
                   onFiles={(files) => void addFiles(files)}
                   onRemoveDocument={(index) =>
@@ -1906,6 +2830,24 @@ function SkillFirstWorkspaceContent() {
                       current.filter((_, itemIndex) => itemIndex !== index),
                     )
                   }
+                  onOpenSkill={() => {
+                    if (!session?.package_id || !session.skill_id) {
+                      openRepository();
+                      return;
+                    }
+                    const key = `${session.package_id}:${session.skill_id}`;
+                    const found = repositorySkills.find(
+                      (skill) => skill.key === key,
+                    );
+                    if (found) {
+                      openRepositorySkill(found);
+                    } else {
+                      void openGeneratedSkill(session.skill_id);
+                    }
+                  }}
+                  onContinueOptimize={() => {
+                    if (session) void continueGenerationOptimization(session);
+                  }}
                 />
               ) : createMode === 'multimodal' ? (
                 <Suspense
@@ -1926,27 +2868,52 @@ function SkillFirstWorkspaceContent() {
               ) : createMode === 'document' ? (
                 <DocumentSkillCreationPanel
                   token={token}
-                  onGenerated={async (packageIds) => {
-                    await refreshRepository();
+                  initialDocuments={documents}
+                  initialFiles={documentCreationFiles}
+                  initialInstruction={documentCreationInstruction}
+                  onGenerated={() => {
                     closeInspector({ force: true });
-                    const agentId = packageIds[0];
-                    if (agentId)
-                      navigate(
-                        `/agents?agentId=${encodeURIComponent(agentId)}&autochat=1`,
+                    navigateWorkspaceView('repository', null, true);
+                    void Promise.all([
+                      refreshRepository(),
+                      refreshGuidedCreations(),
+                    ]).catch((refreshError) => {
+                      toast.error(
+                        refreshError instanceof Error
+                          ? refreshError.message
+                          : 'Skill 已生成，但列表刷新失败，请稍后刷新页面',
                       );
+                    });
                   }}
                 />
               ) : createMode === 'manual' ? (
                 <StructuredSkillCreationPanel
                   documents={documents}
+                  draft={structuredDraft}
                   busy={busy}
-                  onSubmit={(content, fields) => start(content, fields)}
+                  draftSaveState={structuredDraftSaveState}
+                  hasPersistedDraft={Boolean(structuredDraftSessionId)}
+                  onDraftChange={(nextDraft) => {
+                    setStructuredDraft(nextDraft);
+                    scheduleStructuredDraftSave(nextDraft);
+                  }}
+                  onSubmit={(content, fields) =>
+                    void submitStructuredDraft(content, fields)
+                  }
                   onFiles={(files) => void addFiles(files)}
                   onRemoveDocument={(index) =>
-                    setDocuments((current) =>
-                      current.filter((_, itemIndex) => itemIndex !== index),
-                    )
+                    setDocuments((current) => {
+                      const nextDocuments = current.filter(
+                        (_, itemIndex) => itemIndex !== index,
+                      );
+                      scheduleStructuredDraftSave(
+                        structuredDraft,
+                        nextDocuments,
+                      );
+                      return nextDocuments;
+                    })
                   }
+                  onAbandon={abandonStructuredDraft}
                 />
               ) : visiblePendingGuidedMessage ? (
                 <GuidedSkillCreationPanel
@@ -1969,25 +2936,7 @@ function SkillFirstWorkspaceContent() {
                   }
                 />
               ) : (
-                <SkillCreationHome
-                  documents={documents}
-                  busy={busy}
-                  onSend={send}
-                  onFiles={(files) => void addFiles(files)}
-                  onRemoveDocument={(index) =>
-                    setDocuments((current) =>
-                      current.filter((_, itemIndex) => itemIndex !== index),
-                    )
-                  }
-                  onOpenMultimodal={() => newSkill('multimodal')}
-                  onOpenManual={() => newSkill('manual')}
-                  onOpenWorkflow={() => {
-                    closeInspector({ force: true });
-                    setWorkflowPackageId(undefined);
-                    setWorkflowLibraryOpen(false);
-                    setWorkflowOpen(true);
-                  }}
-                />
+                creationEntry
               )}
             </Suspense>
           </div>
@@ -2000,6 +2949,8 @@ function SkillFirstWorkspaceContent() {
             activeView={workspaceState.activeView}
             versions={versions}
             currentVersionId={currentVersionId}
+            inspectedVersionId={inspectedVersionId}
+            skill={inspectorSkill}
             versionsLoading={versionsLoading}
             answerOptimization={answerOptimization}
             onAnswerOptimizationSaved={() => {
@@ -2020,6 +2971,8 @@ function SkillFirstWorkspaceContent() {
             activeView={workspaceState.activeView}
             versions={versions}
             currentVersionId={currentVersionId}
+            inspectedVersionId={inspectedVersionId}
+            skill={inspectorSkill}
             versionsLoading={versionsLoading}
             answerOptimization={answerOptimization}
             onAnswerOptimizationSaved={() => {
@@ -2033,14 +2986,6 @@ function SkillFirstWorkspaceContent() {
           />
         </InspectorPortal>
         <WorkspaceInspector
-          skillNavigation={
-            activeSkill
-              ? {
-                  activeView: detailView,
-                  onNavigate: (view) => navigateWorkspaceView(view),
-                }
-              : undefined
-          }
           defaultDescriptor={
             isRepositoryView
               ? {
@@ -2071,7 +3016,11 @@ function SkillFirstWorkspaceContent() {
                     : {
                         owner: activeSkill ? 'skill' : 'guided',
                         view: 'summary',
-                        title: activeSkill ? '当前 Skill' : '需求摘要',
+                        title: activeSkill
+                          ? detailView === 'versions'
+                            ? 'Skill 信息'
+                            : '当前 Skill'
+                          : '需求摘要',
                       }
           }
         />
