@@ -130,22 +130,70 @@ describe('Skill workspace visual contract', () => {
     );
   });
 
-  it('keeps chat actions compact and the send arrow visible in every state', () => {
+  it('keeps chat actions compact, the send arrow visible and the composer polished like an agent input', () => {
     const detail = read('./styles/skill-detail.css');
     const creation = read('./styles/creation-workflows.css');
     const inspector = read('./styles/workspace-inspector.css');
     const agent = read('../agent-workspace/agent-workspace.css');
+    const run = read('./SkillRunWorkspace.tsx');
+    const frame = read('./GuidedConversationFrame.tsx');
+    const sidebar = read('./InnoSkillSidebar.tsx');
+    const conversation = read('./SkillConversationList.tsx');
 
+    // 输入框：圆角卡片 + 多行输入 + 底部动作栏；发送是右下角圆形箭头。
+    expect(detail).toMatch(
+      /\.skill-test-composer\s*\{[^}]*flex-direction:\s*column;[^}]*border-radius:\s*22px;[^}]*box-shadow:/s,
+    );
+    expect(detail).toMatch(
+      /\.skill-test-composer textarea\s*\{[^}]*min-height:\s*48px;[^}]*font-size:\s*14px;[^}]*field-sizing:\s*content/s,
+    );
+    expect(detail).toMatch(
+      /\.skill-test-composer \.skill-composer-send,\s*\n\.skill-test-composer \.skill-composer-stop\s*\{[^}]*width:\s*38px;[^}]*height:\s*38px;[^}]*border-radius:\s*50%/s,
+    );
     // 发送箭头：空输入时也要看得见（浅主色底 + 主色箭头），有内容时主色底白色箭头。
     expect(detail).toMatch(
-      /\.skill-test-composer button:disabled\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--primary\) 14%, var\(--card\)\);[^}]*color:\s*color-mix\(in srgb, var\(--primary\) 80%, transparent\);[^}]*opacity:\s*1/s,
+      /\.skill-test-composer \.skill-composer-send:disabled\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--primary\) 13%, var\(--card\)\);[^}]*color:\s*color-mix\(in srgb, var\(--primary\) 72%, transparent\);[^}]*opacity:\s*1/s,
     );
     expect(creation).toMatch(
-      /\.skill-send-button:disabled\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--primary\) 14%, var\(--card\)\);[^}]*color:\s*color-mix\(in srgb, var\(--primary\) 80%, transparent\)/s,
+      /\.skill-send-button:disabled\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--primary\) 13%, var\(--card\)\);[^}]*color:\s*color-mix\(in srgb, var\(--primary\) 72%, transparent\)/s,
     );
-    // 创作输入框：附件在左，整理总结与发送箭头靠右。
+    expect(creation).toMatch(
+      /\.skill-composer\s*\{[^}]*border-radius:\s*22px;[^}]*box-shadow:/s,
+    );
     expect(creation).toMatch(
       /\.skill-composer-actions > \.skill-material-icon-button\s*\{[^}]*margin-right:\s*auto/s,
+    );
+    // 对话页：发送/停止按钮在底部动作栏里，不再有「清空对话」。
+    expect(run).toContain('skill-composer-helper-row');
+    expect(run).toContain('skill-composer-send');
+    expect(run).toContain('aria-label="发送任务"');
+    expect(run).not.toContain('清空对话');
+    expect(run).not.toContain('clearConversation');
+    expect(frame).toContain('skill-send-button');
+    expect(frame).not.toContain('Enter 发送');
+    // 左侧会话栏与对话列表里没有删除会话/草稿的入口。
+    expect(sidebar).not.toContain('确认删除');
+    expect(sidebar).not.toContain('删除这份草稿');
+    expect(conversation).not.toContain('删除这条对话');
+    expect(conversation).not.toContain("label: '删除'");
+    // 对话列：更聚焦的 840px 列宽；Agent 欢迎语与居中的顶栏标题。
+    expect(detail).toMatch(
+      /\.skill-flat-conversation\s*\{[^}]*width:\s*min\(840px, 100%\)/s,
+    );
+    expect(detail).toMatch(
+      /\.skill-flat-empty-icon\s*\{[^}]*width:\s*52px;[^}]*height:\s*52px;[^}]*border-radius:\s*18px/s,
+    );
+    expect(run).toContain('你好，我是');
+    expect(run).toContain('直接说说你的教学任务，我来帮你完成。');
+    expect(agent).toMatch(
+      /\.agent-chat-topbar-title\s*\{[^}]*justify-content:\s*center;[^}]*text-align:\s*center/s,
+    );
+    // 消息排版：圆形助手头像、更圆润的用户气泡。
+    expect(creation).toMatch(
+      /\.skill-assistant-avatar\s*\{[^}]*width:\s*30px;[^}]*border-radius:\s*50%/s,
+    );
+    expect(creation).toMatch(
+      /\.skill-user-message\s*\{[^}]*border-radius:\s*20px 20px 6px 20px/s,
     );
     // 对话里的「编辑」很小、悬停/聚焦才出现；触屏常显。
     expect(detail).toMatch(

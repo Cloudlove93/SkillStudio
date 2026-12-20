@@ -1672,44 +1672,6 @@ function SkillFirstWorkspaceContent() {
     }
   };
 
-  const deleteSession = async (item: GuidedCreationSession) => {
-    try {
-      await liteApi.deleteGuidedCreation(token, {
-        session_id: item.id,
-        revision_no: item.revision_no,
-      });
-      setSessions((current) =>
-        current.filter((candidate) => candidate.id !== item.id),
-      );
-
-      if (selectedSessionId === item.id) {
-        activeRunRef.current = null;
-        setPendingGuidedMessage(null);
-        setSession(null);
-        setGenerationHistory(null);
-        setSelectedRepositorySkill(null);
-        setSelectedSessionId(null);
-        selectedRef.current = null;
-        setDocuments([]);
-        setBusy(false);
-        setPhase(null);
-        setPreviews([]);
-        setError(null);
-        if (item.status === 'completed') openRepository();
-        else newSkill();
-      }
-
-      toast.success(
-        item.status === 'completed' ? '会话已从最近使用中移除' : '草稿已删除',
-      );
-    } catch (deleteError) {
-      toast.error(
-        deleteError instanceof Error ? deleteError.message : '删除失败',
-      );
-      throw deleteError;
-    }
-  };
-
   const abandonStructuredDraft = async () => {
     if (structuredDraftSaveTimerRef.current !== null) {
       window.clearTimeout(structuredDraftSaveTimerRef.current);
@@ -1912,38 +1874,6 @@ function SkillFirstWorkspaceContent() {
       title,
     );
     handleConversationUpdated(renamed);
-  };
-
-  const deleteConversation = async (thread: ArenaThread) => {
-    if (!activeSkill) return;
-    try {
-      await liteApi.deleteArenaThread(
-        token,
-        activeSkill.packageId,
-        String(thread.id),
-      );
-      setConversations((current) =>
-        current.filter((item) => item.id !== thread.id),
-      );
-      setSelectedConversationId((current) =>
-        current === String(thread.id) ? null : current,
-      );
-      setCompletedConversationIds((current) => {
-        const next = new Set(current);
-        next.delete(String(thread.id));
-        return next;
-      });
-      setRunningConversationIds((current) => {
-        const next = new Set(current);
-        next.delete(String(thread.id));
-        return next;
-      });
-      toast.success('对话已删除');
-    } catch (deleteError) {
-      toast.error(
-        deleteError instanceof Error ? deleteError.message : '对话删除失败',
-      );
-    }
   };
 
   const activateRepositorySkill = (
@@ -2657,7 +2587,6 @@ function SkillFirstWorkspaceContent() {
         onSelectDraft={(item) => void openSession(item)}
         onSelectGenerated={(item) => void openSession(item)}
         onRenameDraft={renameSession}
-        onDeleteDraft={deleteSession}
         onSelectSkill={openRecentDebugSkill}
         onSkillAction={handleSkillMenuAction}
         onConversationSelect={(id) =>
@@ -2667,7 +2596,6 @@ function SkillFirstWorkspaceContent() {
           handleNewConversation(expandedDebugSkillKey ?? activeSkillKey)
         }
         onConversationRename={renameConversation}
-        onConversationDelete={deleteConversation}
         agentConversations={agentConversations}
         selectedAgentConversationKey={selectedAgentConversationKey}
         onSelectAgentConversation={(item) => {

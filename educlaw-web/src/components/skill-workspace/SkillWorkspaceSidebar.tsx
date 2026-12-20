@@ -425,7 +425,6 @@ export function SkillWorkspaceSidebar({
                   onConversationSelect={onConversationSelect!}
                   onNewConversation={onNewConversation!}
                   onRename={onConversationRename!}
-                  onDelete={onConversationDelete!}
                   />
                 </div>
               ) : null}

@@ -849,9 +849,9 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
-  padding: 10px clamp(18px, 3.2vw, 44px);
-  border-bottom: 1px solid var(--workspace-border);
+  gap: 12px;
+  padding: 11px clamp(16px, 2.6vw, 32px);
+  border-bottom: 1px solid color-mix(in srgb, var(--workspace-border) 82%, transparent);
   background: var(--workspace-canvas);
 }
 .agent-chat-topbar .agent-back-link {
@@ -870,8 +870,11 @@
   display: flex;
   flex: 1;
   min-width: 0;
+  align-items: center;
+  justify-content: center;
   flex-direction: column;
   gap: 1px;
+  text-align: center;
 }
 .agent-chat-topbar-title strong {
   overflow: hidden;
@@ -926,7 +929,7 @@
   min-height: 0;
 }
 .agent-chat-stage .skill-flat-conversation {
-  padding-inline: clamp(18px, 3.2vw, 44px);
+  padding-inline: clamp(14px, 3vw, 32px);
 }
 @media (max-width: 767px) {
   .agent-chat-topbar {

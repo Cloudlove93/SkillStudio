@@ -517,34 +517,46 @@ export function SkillOptimizeWorkspace({
 
       <div className="skill-test-composer">
         <textarea
+          rows={2}
+          aria-label="输入优化要求"
           value={state.draft}
           disabled={initializing}
           onChange={(event) =>
             dispatch({ type: 'draft', value: event.target.value })
           }
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
+            if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
               event.preventDefault();
               void send();
             }
           }}
           placeholder="说说希望改进的效果，或回复“采纳”…"
         />
-        <button
-          type="button"
-          aria-label="发送优化要求"
-          title="发送优化要求"
-          onClick={() => void send()}
-          disabled={
-            !state.draft.trim() || state.busy || state.saving || initializing
-          }
-        >
-          {state.busy ? (
-            <Loader2 size={15} className="spin" />
-          ) : (
-            <ArrowUp size={15} />
-          )}
-        </button>
+        <div className="skill-composer-helper-row">
+          <div className="skill-composer-helper-left" />
+          <div className="skill-composer-helper-right">
+            <button
+              type="button"
+              className="skill-composer-send"
+              aria-label="发送优化要求"
+              title="发送优化要求"
+              onClick={() => void send()}
+              disabled={
+                !state.draft.trim() || state.busy || state.saving || initializing
+              }
+            >
+              {state.busy ? (
+                <Loader2 size={16} className="spin" aria-hidden="true" />
+              ) : (
+                <ArrowUp size={17} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

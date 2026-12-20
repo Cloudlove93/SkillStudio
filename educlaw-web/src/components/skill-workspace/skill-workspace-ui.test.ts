@@ -219,11 +219,13 @@ describe('Skill-first workspace UI contract', () => {
     const optimize = read('./SkillOptimizeWorkspace.tsx');
     const css = workspaceCss();
 
-    expect(run).toContain(
-      "purpose === 'test' ? '试一试当前 Skill' : '开始使用这个 Skill'",
-    );
+    expect(run).toContain("'试一试当前 Skill'");
+    expect(run).toContain("'开始使用这个 Skill'");
     expect(run).toContain('用真实任务检查回答是否符合你的预期。');
     expect(run).toContain('输入一个教学任务，看看它如何完成。');
+    expect(run).toContain('直接说说你的教学任务，我来帮你完成。');
+    expect(run).toContain('你好，我是');
+    expect(run).not.toContain('清空对话');
     expect(run).not.toContain('能力边界');
     expect(run).not.toContain('STARTER_TASKS');
     expect(arena).toContain('<h2>版本对比</h2>');

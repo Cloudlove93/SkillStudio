@@ -8,7 +8,6 @@ import {
   Home,
   Scale,
   LogOut,
-  MessageCircle,
   MessagesSquare,
   MessageSquareText,
   MoreHorizontal,
@@ -70,7 +69,6 @@ type Props = {
     session: GuidedCreationSession,
     displayName: string,
   ) => Promise<void>;
-  onDeleteDraft: (session: GuidedCreationSession) => Promise<void>;
   onSelectSkill: (skill: RepositorySkill) => void | Promise<void>;
   onSkillAction: (skill: RepositorySkill, action: SkillMenuAction) => void;
   onConversationSelect?: (id: string) => void;
@@ -79,7 +77,6 @@ type Props = {
     thread: ArenaThread,
     title: string,
   ) => Promise<void> | void;
-  onConversationDelete?: (thread: ArenaThread) => Promise<void> | void;
   agentConversations?: AgentConversationSidebarItem[];
   selectedAgentConversationKey?: string | null;
   onSelectAgentConversation?: (item: AgentConversationSidebarItem) => void;
@@ -107,7 +104,6 @@ function draftMeta(session: GuidedCreationSession) {
 export function InnoSkillSidebar(props: Props) {
   const [keySettingsOpen, setKeySettingsOpen] = useState(false);
   const [draftDialog, setDraftDialog] = useState<{
-    mode: 'rename' | 'delete';
     session: GuidedCreationSession;
   } | null>(null);
   const [draftName, setDraftName] = useState('');
@@ -182,8 +178,7 @@ export function InnoSkillSidebar(props: Props) {
     expandedDebugSkillKey &&
     props.onConversationSelect &&
     props.onNewConversation &&
-    props.onConversationRename &&
-    props.onConversationDelete,
+    props.onConversationRename,
   );
 
   return (
@@ -288,19 +283,10 @@ export function InnoSkillSidebar(props: Props) {
                       type="button"
                       onClick={() => {
                         setDraftName(getSessionName(draft));
-                        setDraftDialog({ mode: 'rename', session: draft });
+                        setDraftDialog({ session: draft });
                       }}
                     >
                       重命名
-                    </button>
-                    <button
-                      type="button"
-                      className="is-danger"
-                      onClick={() =>
-                        setDraftDialog({ mode: 'delete', session: draft })
-                      }
-                    >
-                      删除
                     </button>
                   </div>
                 </details>
@@ -351,7 +337,6 @@ export function InnoSkillSidebar(props: Props) {
                   </div>
                   {showConversations && expandedDebugSkillKey === skill.key ? (
                     <CurrentSkillPanel
-                      activeSkillName={panelSkillName}
                       conversations={panelConversations}
                       selectedConversationId={props.selectedConversationId}
                       conversationLoading={panelConversationLoading}
@@ -360,7 +345,6 @@ export function InnoSkillSidebar(props: Props) {
                       onConversationSelect={props.onConversationSelect!}
                       onNewConversation={props.onNewConversation!}
                       onConversationRename={props.onConversationRename!}
-                      onConversationDelete={props.onConversationDelete!}
                     />
                   ) : null}
                 </div>
@@ -370,7 +354,6 @@ export function InnoSkillSidebar(props: Props) {
                 (skill) => skill.key === expandedDebugSkillKey,
               ) ? (
                 <CurrentSkillPanel
-                  activeSkillName={panelSkillName}
                   conversations={panelConversations}
                   selectedConversationId={props.selectedConversationId}
                   conversationLoading={panelConversationLoading}
@@ -379,7 +362,6 @@ export function InnoSkillSidebar(props: Props) {
                   onConversationSelect={props.onConversationSelect!}
                   onNewConversation={props.onNewConversation!}
                   onConversationRename={props.onConversationRename!}
-                  onConversationDelete={props.onConversationDelete!}
                 />
               ) : null}
             </div>
@@ -493,12 +475,10 @@ export function InnoSkillSidebar(props: Props) {
               if (busy) return;
               setBusy(true);
               try {
-                if (draftDialog.mode === 'rename')
-                  await props.onRenameDraft(
-                    draftDialog.session,
-                    draftName.trim(),
-                  );
-                else await props.onDeleteDraft(draftDialog.session);
+                await props.onRenameDraft(
+                  draftDialog.session,
+                  draftName.trim(),
+                );
                 setDraftDialog(null);
               } finally {
                 setBusy(false);
@@ -506,22 +486,14 @@ export function InnoSkillSidebar(props: Props) {
             }}
           >
             <header className="skill-dialog-header">
-              <h2>
-                {draftDialog.mode === 'rename'
-                  ? '重命名草稿'
-                  : '删除这份草稿？'}
-              </h2>
+              <h2>重命名草稿</h2>
             </header>
             <div className="skill-dialog-body">
-              {draftDialog.mode === 'rename' ? (
-                <input
-                  autoFocus
-                  value={draftName}
-                  onChange={(event) => setDraftName(event.target.value)}
-                />
-              ) : (
-                <p>草稿及对应共创记录将被删除。</p>
-              )}
+              <input
+                autoFocus
+                value={draftName}
+                onChange={(event) => setDraftName(event.target.value)}
+              />
             </div>
             <footer>
               <button type="button" onClick={() => setDraftDialog(null)}>
@@ -529,16 +501,10 @@ export function InnoSkillSidebar(props: Props) {
               </button>
               <button
                 type="submit"
-                className={
-                  draftDialog.mode === 'delete'
-                    ? 'is-destructive'
-                    : 'is-primary'
-                }
-                disabled={
-                  busy || (draftDialog.mode === 'rename' && !draftName.trim())
-                }
+                className="is-primary"
+                disabled={busy || !draftName.trim()}
               >
-                {draftDialog.mode === 'rename' ? '保存' : '确认删除'}
+                保存
               </button>
             </footer>
           </form>
@@ -575,7 +541,6 @@ function NavButton({
 }
 
 function CurrentSkillPanel({
-  activeSkillName,
   conversations,
   selectedConversationId,
   conversationLoading,
@@ -584,9 +549,7 @@ function CurrentSkillPanel({
   onConversationSelect,
   onNewConversation,
   onConversationRename,
-  onConversationDelete,
 }: {
-  activeSkillName?: string | null;
   conversations?: ArenaThread[];
   selectedConversationId?: string | null;
   conversationLoading?: boolean;
@@ -598,15 +561,9 @@ function CurrentSkillPanel({
     thread: ArenaThread,
     title: string,
   ) => Promise<void> | void;
-  onConversationDelete: (thread: ArenaThread) => Promise<void> | void;
 }) {
   return (
     <div className="isk-sidebar-current-skill">
-      <span>当前 Skill</span>
-      <strong>
-        <MessageCircle size={14} aria-hidden="true" />
-        {activeSkillName}
-      </strong>
       <SkillConversationList
         conversations={conversations ?? []}
         selectedConversationId={selectedConversationId ?? null}
@@ -616,7 +573,6 @@ function CurrentSkillPanel({
         onConversationSelect={onConversationSelect}
         onNewConversation={onNewConversation}
         onRename={onConversationRename}
-        onDelete={onConversationDelete}
       />
     </div>
   );

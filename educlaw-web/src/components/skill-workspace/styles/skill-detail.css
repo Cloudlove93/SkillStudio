@@ -308,46 +308,86 @@
 }
 .skill-test-composer {
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  border: 1px solid var(--input);
-  border-radius: 12px;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
   background: var(--card);
-  padding: 8px;
-  box-shadow: var(--shadow-sm);
+  padding: 10px 10px 8px 14px;
+  box-shadow:
+    0 10px 30px color-mix(in srgb, var(--foreground) 7%, transparent),
+    0 1px 2px color-mix(in srgb, var(--foreground) 4%, transparent);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.skill-test-composer:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+  box-shadow:
+    0 0 0 4px var(--ring),
+    0 10px 30px color-mix(in srgb, var(--foreground) 8%, transparent);
 }
 .skill-test-composer textarea {
-  min-height: 50px;
-  flex: 1;
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  max-height: 180px;
   resize: none;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--foreground);
-  padding: 6px;
+  padding: 6px 4px 4px 0;
   font: inherit;
-  font-size: var(--workspace-text-xs);
+  font-size: 14px;
+  line-height: 1.6;
+  field-sizing: content;
 }
-.skill-test-composer button {
-  display: grid;
-  width: 30px;
-  height: 30px;
+.skill-test-composer textarea::placeholder {
+  color: color-mix(in srgb, var(--muted-foreground) 82%, transparent);
+}
+.skill-test-composer .skill-composer-send,
+.skill-test-composer .skill-composer-stop {
+  display: inline-grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
   place-items: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: 50%;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms ease,
+    box-shadow 140ms ease;
+}
+.skill-test-composer .skill-composer-send {
   background: var(--primary-active);
   color: var(--primary-foreground);
-  cursor: pointer;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 30%, transparent);
 }
-.skill-test-composer button:hover {
-  background: var(--primary-active);
+.skill-test-composer .skill-composer-send:hover:enabled {
+  background: var(--primary-hover, var(--primary-active));
 }
-.skill-test-composer button:disabled {
-  /* 空输入时也保持箭头清晰可见：用浅主色底 + 主色箭头，而不是灰到看不见。 */
-  background: color-mix(in srgb, var(--primary) 14%, var(--card));
-  color: color-mix(in srgb, var(--primary) 80%, transparent);
+.skill-test-composer .skill-composer-send:active:enabled {
+  transform: scale(0.96);
+}
+.skill-test-composer .skill-composer-send:disabled {
+  /* 空输入时也保持箭头清晰可见：浅主色底 + 主色箭头。 */
+  background: color-mix(in srgb, var(--primary) 13%, var(--card));
+  color: color-mix(in srgb, var(--primary) 72%, transparent);
   box-shadow: none;
   opacity: 1;
+  cursor: default;
+}
+.skill-test-composer .skill-composer-stop {
+  background: color-mix(in srgb, var(--muted) 82%, var(--card));
+  color: var(--foreground);
+}
+.skill-test-composer .skill-composer-stop:hover {
+  background: var(--destructive-soft);
+  color: var(--destructive);
 }
 .skill-test-composer .skill-composer-mode-button {
   position: relative;
@@ -368,58 +408,10 @@
   color: var(--primary);
 }
 .skill-run-workspace .skill-test-composer {
-  width: calc(100% - 36px);
-  align-items: stretch;
+  width: 100%;
   align-self: center;
-  gap: 0;
-  flex-direction: column;
-  margin-bottom: 10px;
-  padding: 5px 7px;
-}
-.skill-run-workspace .skill-composer-input-row {
-  align-items: center;
-}
-.skill-run-workspace .skill-composer-input-row textarea {
-  height: 34px;
-  min-height: 34px;
-  padding: 6px;
-  line-height: 1.45;
-}
-.skill-run-workspace .skill-composer-input-row > button {
-  margin: 0 1px 0 0;
-}
-.skill-composer-input-row {
-  display: flex;
-  min-width: 0;
-  align-items: flex-end;
-  gap: 8px;
-}
-.skill-composer-input-row textarea {
-  min-width: 0;
-}
-.skill-composer-input-row > button {
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  margin: 0 1px 2px 0;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    transform 120ms ease;
-}
-.skill-composer-input-row > button:hover:enabled {
-  background: var(--primary-active);
-}
-.skill-composer-input-row > button:active:enabled {
-  transform: translateY(1px);
-}
-.skill-composer-input-row > .skill-composer-stop {
-  background: var(--muted);
-  color: var(--foreground);
-}
-.skill-composer-input-row > .skill-composer-stop:hover {
-  background: var(--destructive-soft);
-  color: var(--destructive);
+  margin: 4px auto 10px;
+  padding: 10px 10px 8px 14px;
 }
 .skill-composer-helper-row {
   display: flex;
@@ -428,7 +420,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 3px 2px 1px;
+  min-height: 38px;
+  padding: 0 0 0 2px;
 }
 .skill-thinking-control {
   display: flex;
@@ -446,10 +439,10 @@
   justify-content: center;
   gap: 5px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted-foreground);
-  padding: 0 8px;
+  padding: 0 10px;
   font-size: var(--workspace-text-xs);
   font-weight: 500;
   white-space: nowrap;
@@ -788,23 +781,23 @@
 }
 .skill-flat-conversation {
   display: flex;
-  width: min(900px, 100%);
+  width: min(840px, 100%);
   height: 100%;
   min-height: 0;
   margin: 0 auto;
   flex-direction: column;
-  padding: 0 38px 22px;
+  padding: 0 32px 18px;
 }
 .skill-flat-messages {
   display: flex;
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: 22px;
+  gap: 24px;
   overflow-y: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  padding: 34px 0 26px;
+  padding: 32px 0 22px;
 }
 .skill-flat-messages::-webkit-scrollbar {
   display: none;
@@ -819,19 +812,29 @@
   text-align: center;
   color: var(--muted-foreground);
 }
-.skill-flat-empty > svg {
+.skill-flat-empty-icon {
+  display: inline-grid;
+  width: 52px;
+  height: 52px;
   flex: 0 0 auto;
+  place-items: center;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  color: var(--primary);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--primary) 16%, transparent);
 }
 .skill-flat-empty h2 {
-  margin: 11px 0 5px;
+  margin: 14px 0 6px;
   color: var(--foreground);
-  font-size: 16px;
+  font-size: 18px;
+  font-weight: 620;
 }
 .skill-flat-empty p {
-  max-width: 360px;
+  max-width: 380px;
   margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.65;
 }
 .skill-run-workspace .skill-assistant-message {
   white-space: normal;
@@ -1817,9 +1820,9 @@
   }
 
   .skill-composer-helper-row {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 4px;
+    align-items: center;
+    flex-direction: row;
+    gap: 6px;
   }
 
   .skill-thinking-control {
@@ -2176,39 +2179,11 @@
   min-width: 0;
   align-items: center;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 8px;
 }
-
-.skill-test-composer .skill-clear-chat-button {
-  display: inline-flex;
-  width: auto;
-  min-height: 30px;
-  height: auto;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease;
-}
-
-.skill-test-composer .skill-clear-chat-button:hover {
-  background: var(--destructive-soft);
-  border-color: transparent;
-  color: var(--workspace-danger, #c24141);
-}
-
-.skill-test-composer .skill-clear-chat-button:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+.skill-composer-helper-right {
+  margin-left: auto;
+  justify-content: flex-end;
 }
 
 .skill-composer-char-count {

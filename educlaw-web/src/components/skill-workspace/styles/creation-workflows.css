@@ -868,13 +868,13 @@
 
 .skill-user-message {
   align-self: flex-end;
-  max-width: min(76%, 590px);
-  border-radius: 16px 16px 4px 16px;
+  max-width: min(80%, 560px);
+  border-radius: 20px 20px 6px 20px;
   background: var(--primary-soft);
   color: var(--secondary-foreground);
-  padding: 10px 14px;
+  padding: 10px 15px;
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.65;
   white-space: pre-wrap;
 }
 .skill-message-materials {
@@ -884,29 +884,29 @@
 }
 .skill-assistant-block {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 11px;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
   align-self: flex-start;
-  width: min(92%, 680px);
+  width: 100%;
 }
 .skill-assistant-avatar {
   display: grid;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   place-items: center;
-  border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border));
-  border-radius: 9px;
-  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--primary) 16%, var(--border));
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--primary) 9%, var(--card));
   color: var(--primary);
 }
 .skill-assistant-message {
   color: var(--foreground);
-  font-size: 14px;
-  line-height: 1.65;
+  font-size: 15px;
+  line-height: 1.75;
 }
 .skill-assistant-message .prose {
-  font-size: 14px;
-  line-height: 1.65;
+  font-size: 15px;
+  line-height: 1.75;
 }
 .skill-assistant-message .prose p {
   margin: 0.3em 0;
@@ -1137,57 +1137,67 @@
   cursor: pointer;
 }
 .skill-composer {
-  border: 1px solid var(--input);
-  border-radius: 15px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
   background: var(--card);
-  box-shadow: var(--shadow-md);
+  box-shadow:
+    0 10px 30px color-mix(in srgb, var(--foreground) 7%, transparent),
+    0 1px 2px color-mix(in srgb, var(--foreground) 4%, transparent);
   transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease;
+    border-color 160ms ease,
+    box-shadow 160ms ease;
 }
 .skill-composer:focus-within {
-  border-color: color-mix(in srgb, var(--primary) 34%, var(--border));
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
   box-shadow:
     0 0 0 4px var(--ring),
-    var(--shadow-md);
+    0 10px 30px color-mix(in srgb, var(--foreground) 8%, transparent);
 }
 .skill-composer textarea {
   display: block;
   width: 100%;
-  min-height: 68px;
+  min-height: 56px;
   max-height: 180px;
   resize: none;
   border: 0;
   outline: 0;
   background: transparent;
-  padding: 13px 14px 7px;
+  padding: 14px 16px 6px;
   color: var(--foreground);
   font: inherit;
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.6;
+  field-sizing: content;
+}
+.skill-composer textarea::placeholder {
+  color: color-mix(in srgb, var(--muted-foreground) 82%, transparent);
 }
 .skill-composer-actions {
   display: flex;
-  height: 38px;
+  height: 46px;
   align-items: center;
   gap: 8px;
-  padding: 0 8px;
+  padding: 0 8px 2px 10px;
 }
 .skill-composer-actions > span {
   flex: 1;
   color: var(--muted-foreground);
   font-size: var(--workspace-text-xs);
 }
-/* 附件按钮留在左侧，整理总结与发送箭头靠右，避免箭头孤零零跑到左边。 */
+/* 附件按钮留在左侧，整理总结与发送箭头靠右。 */
 .skill-composer-actions > .skill-material-icon-button {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
   margin-right: auto;
+  border-radius: 50%;
 }
 .skill-summarize-button {
   flex: 0 0 auto;
-  height: 30px;
-  padding: 0 11px;
+  height: 32px;
+  padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--primary) 9%, var(--card, #ffffff));
   color: var(--primary);
   font-size: var(--workspace-text-xs, 12px);
@@ -1276,23 +1286,31 @@
 }
 .skill-send-button {
   display: inline-grid;
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
   place-items: center;
   border: 0;
-  border-radius: 10px;
+  border-radius: 50%;
   background: var(--primary-active);
   color: var(--primary-foreground);
   cursor: pointer;
-  box-shadow: 0 7px 16px color-mix(in srgb, var(--primary) 24%, transparent);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 30%, transparent);
+  transition:
+    background-color 140ms ease,
+    transform 120ms ease,
+    box-shadow 140ms ease;
 }
 .skill-send-button:hover:enabled {
-  background: var(--primary-active);
+  background: var(--primary-hover, var(--primary-active));
+}
+.skill-send-button:active:enabled {
+  transform: scale(0.96);
 }
 .skill-send-button:disabled {
   /* 空输入时也保持箭头清晰可见。 */
-  background: color-mix(in srgb, var(--primary) 14%, var(--card));
-  color: color-mix(in srgb, var(--primary) 80%, transparent);
+  background: color-mix(in srgb, var(--primary) 13%, var(--card));
+  color: color-mix(in srgb, var(--primary) 72%, transparent);
   box-shadow: none;
   cursor: default;
 }
