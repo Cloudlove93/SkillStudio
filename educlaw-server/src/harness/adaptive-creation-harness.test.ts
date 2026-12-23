@@ -213,4 +213,48 @@ describe('adaptive creation manuscript proposals', () => {
     );
     expect(result.skillMd).toBe(source.replace(conflicting, fixed));
   });
+
+  it('forces tool_choice and automatically retries once when the model replies with plain text', async () => {
+    streamFn.mockClear();
+    const payloads: Record<string, unknown>[] = [];
+    streamFn
+      .mockImplementationOnce((model, _context, options) => {
+        void Promise.resolve(options?.onPayload?.({ model: model.id }, model)).then((p) => {
+          if (p && typeof p === 'object') payloads.push(p as Record<string, unknown>);
+        });
+        const stream = createAssistantMessageEventStream();
+        const message = fauxAssistantMessage('你好，请问你想做什么教学 Skill？', {
+          stopReason: 'stop',
+        });
+        stream.push({ type: 'done', reason: 'stop', message });
+        return stream;
+      })
+      .mockImplementationOnce(() =>
+        draftToolReply('submit_candidates', {
+          objective: '',
+          cognition: {
+            observations: [],
+            question: {
+              dimension: 'educational_goal',
+              impact: 'deliverable',
+              text: '你想先解决哪一类课堂任务？',
+            },
+            answer: null,
+          },
+          candidates: [],
+        }),
+      );
+
+    const result = await adaptiveCreationHarness.analyse(
+      [{ id: 'e1', kind: 'teacher', name: 'teacher', content: '你好' }],
+      new AbortController().signal,
+    );
+
+    expect(streamFn).toHaveBeenCalledTimes(2);
+    expect(result.cognition?.question?.text).toBe('你想先解决哪一类课堂任务？');
+    expect(payloads[0]).toMatchObject({
+      thinking: { type: 'disabled' },
+      tool_choice: { type: 'function', function: { name: 'submit_candidates' } },
+    });
+  });
 });

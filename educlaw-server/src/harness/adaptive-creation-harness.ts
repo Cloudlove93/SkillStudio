@@ -1,6 +1,7 @@
 import { Agent, type AgentTool } from '@earendil-works/pi-agent-core';
 import { Type, type Static, type TSchema } from '@earendil-works/pi-ai';
 import { config } from '../config.js';
+import { getLogger } from '../lib/request-context.js';
 import type { PackageSkill, SkillFileChange } from '@educlaw/shared';
 import {
   AdaptiveCreationError,
@@ -336,10 +337,15 @@ async function requestProposal<Schema extends TSchema>(input: {
       ],
     },
     streamFn: runtime.streamFn,
-    // DeepSeek Flash defaults to thinking. Scope the documented switch to creation.
+    // DeepSeek Flash defaults to thinking. Scope the documented switch to creation,
+    // and force tool invocation so OpenAI-compatible models (e.g. Qwen/ECNU) do not
+    // reply with plain text instead of calling the structured submission tool.
     onPayload: (payload) => ({
       ...(payload as Record<string, unknown>),
       thinking: { type: 'disabled' },
+      tool_choice: input.readers?.length
+        ? 'required'
+        : { type: 'function', function: { name: input.toolName } },
     }),
     toolExecution: 'sequential',
     beforeToolCall: async () =>
@@ -355,9 +361,16 @@ async function requestProposal<Schema extends TSchema>(input: {
     await agent.prompt(JSON.stringify(input.payload));
     await agent.waitForIdle();
     signal.throwIfAborted();
+    if (submitted === undefined) {
+      await agent.prompt(
+        `请仅调用 ${input.toolName} 工具提交完整且符合参数格式的结果，不要只输出纯文本。`,
+      );
+      await agent.waitForIdle();
+      signal.throwIfAborted();
+    }
     if (submitted === undefined) throw new Error('No proposal submitted');
     return submitted;
-  } catch {
+  } catch (error) {
     if (input.signal?.aborted) {
       throw new AdaptiveCreationError(
         'ADAPTIVE_PREVIEW_CANCELLED',
@@ -372,6 +385,18 @@ async function requestProposal<Schema extends TSchema>(input: {
         504,
       );
     }
+    getLogger({ component: 'adaptive-creation-harness' }).warn({
+      event: 'adaptive_creation.proposal_failed',
+      toolName: input.toolName,
+      model: resolved.model,
+      source: resolved.source,
+      errorName: error instanceof Error ? error.name : typeof error,
+      errorMessage: error instanceof Error ? error.message.slice(0, 200) : '',
+      agentError:
+        typeof agent.state.errorMessage === 'string'
+          ? agent.state.errorMessage.slice(0, 200)
+          : undefined,
+    });
     throw new AdaptiveCreationError(
       'ADAPTIVE_MODEL_OUTPUT',
       '模型未返回完整创建结果，可以重新尝试。',
