@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   parseAdaptiveWordHtml,
   readAdaptiveMaterial,
@@ -53,57 +53,10 @@ describe('Word evidence from Mammoth', () => {
   });
 });
 
-describe('PDF evidence upload', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('sends the original PDF with the user token and preserves its returned page and table locations', async () => {
-    const file = new File(['%PDF-1.7'], '课堂反馈.PDF');
-    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-      Response.json({
-        evidence: [
-          { location: '第 10 页 · 表 2 · 第 2 行', content: '列 3：-0.5 分' },
-        ],
-      }),
-    );
-    vi.stubGlobal('fetch', fetch);
-
-    await expect(readAdaptiveMaterial(file, 'user-token')).resolves.toEqual({
-      name: '课堂反馈.PDF',
-      evidence: [
-        {
-          name: '课堂反馈.PDF',
-          location: '第 10 页 · 表 2 · 第 2 行',
-          content: '列 3：-0.5 分',
-        },
-      ],
-    });
-    expect(fetch).toHaveBeenCalledWith(
-      '/api/adaptive-materials/pdf',
-      expect.objectContaining({
-        method: 'POST',
-        body: file,
-        headers: expect.any(Headers),
-      }),
-    );
-    const [, init] = fetch.mock.calls[0];
-    expect(new Headers(init?.headers).get('Authorization')).toBe(
-      'Bearer user-token',
-    );
-    expect(new Headers(init?.headers).get('Content-Type')).toBe(
-      'application/pdf',
-    );
-  });
-
-  it('shows the parser failure so the user can replace or retry the material', async () => {
-    vi.stubGlobal('fetch', async () =>
-      Response.json(
-        { error: '这份 PDF 需要密码，请提供解锁后的文件。' },
-        { status: 422 },
-      ),
-    );
-
+describe('unsupported file formats', () => {
+  it('rejects PDF files after PDF recognition removal', async () => {
     await expect(
-      readAdaptiveMaterial(new File(['%PDF-1.7'], 'locked.pdf'), 'user-token'),
-    ).rejects.toThrow('这份 PDF 需要密码，请提供解锁后的文件。');
+      readAdaptiveMaterial(new File(['%PDF-1.7'], '课堂反馈.pdf')),
+    ).rejects.toThrow('这个文件格式尚未接入。');
   });
 });

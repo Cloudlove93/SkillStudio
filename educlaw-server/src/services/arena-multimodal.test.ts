@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentPackageSnapshot } from '@educlaw/shared';
+import { config } from '../config.js';
 import * as llmService from './llm-service.js';
-import { providerModel } from './personal-key.js';
 import {
   computeMultimodalArenaSnapshotHash,
   MULTIMODAL_ARENA_CONFIG_VERSION,
@@ -70,7 +70,7 @@ describe('multimodal draft Arena', () => {
 
     expect(result.configVersion).toBe(MULTIMODAL_ARENA_CONFIG_VERSION);
     expect(result.candidateRevisionNo).toBe(17);
-    expect(result.models).toEqual({ baseline: providerModel, enhanced: providerModel });
+    expect(result.models).toEqual({ baseline: config.llmModel, enhanced: config.llmModel });
     expect(result.cases).toHaveLength(3);
     expect(result.cases.map((item) => item.caseId)).toEqual([
       'novel-scenario-transfer',
@@ -83,8 +83,8 @@ describe('multimodal draft Arena', () => {
     expect(result.resultHash).toMatch(/^[a-f0-9]{64}$/);
     expect(generateText).toHaveBeenCalledTimes(6);
     expect(generateJson).toHaveBeenCalledTimes(3);
-    expect(generateText.mock.calls.every(([request]) => request.model === providerModel)).toBe(true);
-    expect(generateJson.mock.calls.every(([request]) => request.model === providerModel)).toBe(true);
+    expect(generateText.mock.calls.every(([request]) => request.model === config.llmModel)).toBe(true);
+    expect(generateJson.mock.calls.every(([request]) => request.model === config.llmModel)).toBe(true);
   });
 
   it('propagates unauthorized requests when both sides use the same personal model', async () => {

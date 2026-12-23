@@ -19,7 +19,7 @@ import type {
   HarnessRunRequest,
   HarnessRunStatus,
 } from "./contracts.js";
-import { providerModel, providerBaseUrl, requirePersonalKey } from "../services/personal-key.js";
+import { resolveLlmCredentials } from "../services/personal-key.js";
 import {
   createPiProviderRuntime,
   PiProviderConfigurationError,
@@ -780,10 +780,13 @@ async function runWithDependencies(
 
 const defaultDependencies: PiCoreAdapterDependencies = {
   createAgent: (options) => new Agent(options),
-  createProviderRuntime: async (request) => createPiProviderRuntime(
-    { ...request, modelId: providerModel },
-    { apiKey: await requirePersonalKey(), baseUrl: providerBaseUrl },
-  ),
+  createProviderRuntime: async (request) => {
+    const resolved = await resolveLlmCredentials();
+    return createPiProviderRuntime(
+      { ...request, modelId: resolved.model },
+      { apiKey: resolved.apiKey, baseUrl: resolved.baseUrl },
+    );
+  },
   getLogger,
   now: Date.now,
 };

@@ -59,7 +59,7 @@ const requestId = () =>
   globalThis.crypto?.randomUUID?.() ??
   `guided-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const materialTypes =
-  '.pdf,.zip,.txt,.md,.docx,.csv,.json,.yaml,.yml,.js,.ts,.py,.html,.css';
+  '.zip,.txt,.md,.docx,.csv,.json,.yaml,.yml,.js,.ts,.py,.html,.css';
 
 function teacherMessages(evidence: readonly AdaptiveEvidence[]) {
   const uploads = new Set<string>();

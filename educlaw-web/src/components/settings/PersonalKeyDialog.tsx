@@ -8,13 +8,17 @@ const endpoint = '/api/settings/api-key';
 
 export function PersonalKeyDialog({ onClose }: { onClose: () => void }) {
   const [configured, setConfigured] = useState<boolean | null>(null);
+  const [serverDefaultAvailable, setServerDefaultAvailable] = useState(false);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    apiFetchJson<{ configured: boolean }>(endpoint, { signal: controller.signal })
-      .then(result => setConfigured(result.configured))
+    apiFetchJson<{ configured: boolean; serverDefaultAvailable?: boolean }>(endpoint, { signal: controller.signal })
+      .then(result => {
+        setConfigured(result.configured);
+        setServerDefaultAvailable(Boolean(result.serverDefaultAvailable));
+      })
       .catch(() => { if (!controller.signal.aborted) setError('读取设置失败，请重新打开设置。'); });
     return () => controller.abort();
   }, []);
@@ -47,7 +51,15 @@ export function PersonalKeyDialog({ onClose }: { onClose: () => void }) {
           <div className="grid gap-2">
             <div className="flex items-center justify-between">
               <label className="text-sm font-medium" htmlFor="personal-api-key">API Key</label>
-              <span role="status" className="text-xs text-muted-foreground">{configured === null ? '' : configured ? '已配置' : '未配置'}</span>
+              <span role="status" className="text-xs text-muted-foreground">
+                {configured === null
+                  ? ''
+                  : configured
+                    ? '已配置'
+                    : serverDefaultAvailable
+                      ? '默认模型已就绪（可填个人 Key 覆盖）'
+                      : '未配置'}
+              </span>
             </div>
             <Input id="personal-api-key" type="password" autoComplete="new-password" spellCheck={false}
               maxLength={2048} disabled={busy} value={key} onChange={event => setKey(event.target.value)}

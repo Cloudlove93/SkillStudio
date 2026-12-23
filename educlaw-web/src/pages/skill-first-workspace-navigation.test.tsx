@@ -426,7 +426,7 @@ it('continues adaptive creation in the guided conversation and leaves adoption t
       container.querySelector<HTMLInputElement>(
         '.skill-creation-home input[type="file"]',
       )?.accept,
-    ).toContain('.pdf');
+    ).toContain('.zip');
   });
   const home = container.querySelector('.skill-creation-home')!;
   expect(home.querySelector('h1')?.textContent).toContain('想把哪段教学经验');
@@ -439,7 +439,8 @@ it('continues adaptive creation in the guided conversation and leaves adoption t
     text: async () => '漏写单位先提醒',
   });
   const upload = home.querySelector<HTMLInputElement>('input[type="file"]')!;
-  expect(upload.accept).toContain('.pdf');
+  expect(upload.accept).toContain('.zip');
+  expect(upload.accept).not.toContain('.pdf');
   Object.defineProperty(upload, 'files', { value: [file] });
   await act(async () =>
     upload.dispatchEvent(new Event('change', { bubbles: true })),

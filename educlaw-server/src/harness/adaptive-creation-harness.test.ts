@@ -13,6 +13,12 @@ vi.mock('../services/personal-key.js', () => ({
   providerModel: 'test-model',
   providerBaseUrl: 'https://provider.invalid',
   requirePersonalKey: async () => 'test-key',
+  resolveLlmCredentials: async () => ({
+    apiKey: 'test-key',
+    baseUrl: 'https://provider.invalid',
+    model: 'test-model',
+    source: 'personal' as const,
+  }),
 }));
 
 vi.mock('./pi-provider-runtime.js', async (importOriginal) => {

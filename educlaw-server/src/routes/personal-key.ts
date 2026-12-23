@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import type { AuthedRequest } from '../types.js';
 import { savePersonalKey } from '../services/personal-key.js';
@@ -8,7 +9,10 @@ const router: import('express').Router = Router();
 router.route('/settings/api-key').all(requireAuth)
   .get(async (req: AuthedRequest, res) => {
     const status = await query('select 1 from personal_deepseek_keys where user_id=$1', [req.userId]);
-    res.set('Cache-Control', 'no-store').json({ configured: Boolean(status.rowCount) });
+    res.set('Cache-Control', 'no-store').json({
+      configured: Boolean(status.rowCount),
+      serverDefaultAvailable: Boolean(config.llmApiKey.trim()),
+    });
   })
   .put(async (req: AuthedRequest, res) => {
     const key = req.body?.key;

@@ -33,6 +33,7 @@ function createServiceHarness() {
     query,
     withTransaction,
     now: () => now,
+    multimodalPipelineRunnerEnabled: true,
   });
 
   return { service, query, withTransaction };
@@ -461,6 +462,27 @@ describe('multimodal guided creation service', () => {
       code: 'MULTIMODAL_SESSION_CREATE_FAILED',
       statusCode: 409,
     });
+  });
+
+  it('rejects session creation when the multimodal pipeline runner is disabled', async () => {
+    const query = vi.fn();
+    const service = createMultimodalGuidedCreationService({
+      query,
+      withTransaction: vi.fn(),
+      multimodalPipelineRunnerEnabled: false,
+    });
+
+    await expect(
+      service.createSession({
+        authUserId: 'user-1',
+        idempotencyKey: 'media-create-key-disabled',
+        displayName: '多模态技能包',
+      }),
+    ).rejects.toMatchObject({
+      code: 'MULTIMODAL_PIPELINE_DISABLED',
+      statusCode: 503,
+    });
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('lists only visible multimodal sessions for the authenticated user', async () => {

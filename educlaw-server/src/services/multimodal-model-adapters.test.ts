@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { providerModel } from './personal-key.js';
+import { config } from '../config.js';
 import {
   createMultimodalSessionService,
   MultimodalSessionServiceError,
@@ -334,12 +334,12 @@ describe('multimodal model adapters', () => {
           expect.objectContaining({ evidenceIds: ['ev-transcript'] }),
         ],
       },
-      model: providerModel,
+      model: config.llmModel,
       promptVersion: MULTIMODAL_PROMPT_VERSIONS.adler,
       generatorVersion: MULTIMODAL_GENERATOR_VERSION,
     });
     expect(candidate).toMatchObject({
-      model: providerModel,
+      model: config.llmModel,
       promptVersion: MULTIMODAL_PROMPT_VERSIONS.candidates.frameworks,
     });
     expect(validation).toMatchObject({
@@ -352,7 +352,7 @@ describe('multimodal model adapters', () => {
       skills: [
         expect.objectContaining({
           candidateId: 'framework-c1',
-          model: providerModel,
+          model: config.llmModel,
           promptVersion: MULTIMODAL_PROMPT_VERSIONS.ria,
           generatorVersion: MULTIMODAL_GENERATOR_VERSION,
         }),
@@ -368,7 +368,7 @@ describe('multimodal model adapters', () => {
       expect(call[1]).toBe(0);
       expect(call[2]).toBe(true);
       expect(call[0]).toMatchObject({
-        model: providerModel,
+        model: config.llmModel,
         temperature: 0,
         maxTokens: MULTIMODAL_MODEL_MAX_TOKENS_DEFAULT,
         hidePromptContentInLogs: true,

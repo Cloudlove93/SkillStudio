@@ -69,6 +69,15 @@ async function loadService(configOverrides: Partial<typeof baseConfig> = {}) {
       if (configOverrides.llmApiKey === "") throw new Error("请先在个人设置中配置 API Key");
       return "test-api-key";
     },
+    resolveLlmCredentials: async () => {
+      if (configOverrides.llmApiKey === "") throw new Error("请先在个人设置中配置 API Key");
+      return {
+        apiKey: "test-api-key",
+        baseUrl: "https://api.deepseek.com",
+        model: "deepseek-flash",
+        source: "personal" as const,
+      };
+    },
   }));
   vi.doMock("../config.js", () => ({
     config: {
@@ -94,6 +103,15 @@ async function loadServiceWithLogger(
     requirePersonalKey: async () => {
       if (configOverrides.llmApiKey === "") throw new Error("请先在个人设置中配置 API Key");
       return "test-api-key";
+    },
+    resolveLlmCredentials: async () => {
+      if (configOverrides.llmApiKey === "") throw new Error("请先在个人设置中配置 API Key");
+      return {
+        apiKey: "test-api-key",
+        baseUrl: "https://api.deepseek.com",
+        model: "deepseek-flash",
+        source: "personal" as const,
+      };
     },
   }));
   vi.doMock("../config.js", () => ({
@@ -656,7 +674,7 @@ describe('llm-service', () => {
 
   it('pins the baseline and enhanced models even when callers request another model', async () => {
     const service = await loadService();
-    expect(service.resolveBaselineModel('chosen-model')).toBe('deepseek-flash');
-    expect(service.resolveEnhancedModel('another-model')).toBe('deepseek-flash');
+    expect(service.resolveBaselineModel('chosen-model')).toBe(baseConfig.llmModel);
+    expect(service.resolveEnhancedModel('another-model')).toBe(baseConfig.llmModel);
   });
 });

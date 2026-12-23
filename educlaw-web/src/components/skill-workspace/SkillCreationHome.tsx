@@ -471,7 +471,7 @@ export function SkillCreationHome({
               hidden
               multiple
               type="file"
-              accept={`${adaptive ? '.pdf,.zip,' : ''}.txt,.md,.docx,.csv,.json,.yaml,.yml,.js,.ts,.py,.html,.css,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document`}
+              accept={`${adaptive ? '.zip,' : ''}.txt,.md,.docx,.csv,.json,.yaml,.yml,.js,.ts,.py,.html,.css,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document`}
               onChange={(event) => {
                 if (event.target.files) acceptFiles(event.target.files);
                 event.target.value = '';
@@ -506,7 +506,7 @@ export function SkillCreationHome({
                       </b>
                       <small>
                         {adaptive
-                          ? '添加 PDF、Word、文本材料或 ZIP 底稿'
+                          ? '添加 Word、文本材料或 ZIP 底稿'
                           : '提取方法与步骤，生成候选草案后确认'}
                       </small>
                     </span>

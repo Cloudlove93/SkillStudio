@@ -14,7 +14,17 @@ async function loadService() {
   vi.doMock("../config.js", () => ({
     config: testConfig,
   }));
-  vi.doMock("../services/personal-key.js", () => ({ providerBaseUrl: testConfig.llmBaseUrl, providerModel: "deepseek-flash", requirePersonalKey: async () => testConfig.llmApiKey }));
+  vi.doMock("../services/personal-key.js", () => ({
+    providerBaseUrl: testConfig.llmBaseUrl,
+    providerModel: "deepseek-flash",
+    requirePersonalKey: async () => testConfig.llmApiKey,
+    resolveLlmCredentials: async () => ({
+      apiKey: testConfig.llmApiKey,
+      baseUrl: testConfig.llmBaseUrl,
+      model: "deepseek-flash",
+      source: "personal" as const,
+    }),
+  }));
   return import("../services/llm-service.js");
 }
 

@@ -124,9 +124,11 @@ export const config = {
   appOrigin: process.env.APP_ORIGIN || "http://localhost:4173",
   appOrigins: readList("APP_ORIGIN", ["http://localhost:4173"]),
   uploadLimitBytes: readNumber("UPLOAD_LIMIT_MB", 25) * 1024 * 1024,
-  llmBaseUrl: "https://api.deepseek.com",
+  llmBaseUrl: (process.env.LLM_BASE_URL?.trim() || "https://api.deepseek.com")
+    .replace(/\/chat\/completions\/?$/i, "")
+    .replace(/\/+$/, ""),
   llmApiKey,
-  llmModel: "deepseek-flash",
+  llmModel: process.env.LLM_MODEL?.trim() || "deepseek-flash",
   generationAgentEnabled: readBoolean("GENERATION_AGENT_ENABLED", true),
   llmNetworkRetries: readNumber("LLM_NETWORK_RETRIES", 2),
   piHarnessSkillRunEnabled: readBoolean("PI_HARNESS_SKILL_RUN_ENABLED", true),

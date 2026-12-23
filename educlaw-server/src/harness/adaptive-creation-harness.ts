@@ -12,11 +12,7 @@ import {
   assertSkillFrameworkPreserved,
   skillFileDiffs,
 } from '../services/skill-file-optimization.js';
-import {
-  providerBaseUrl,
-  providerModel,
-  requirePersonalKey,
-} from '../services/personal-key.js';
+import { resolveLlmCredentials } from '../services/personal-key.js';
 import {
   GUIDED_EDUCATION_DIMENSIONS,
   GUIDED_EDUCATION_LABELS,
@@ -303,7 +299,7 @@ async function requestProposal<Schema extends TSchema>(input: {
   const signal = input.signal
     ? AbortSignal.any([input.signal, timeout])
     : timeout;
-  const apiKey = await requirePersonalKey().catch(() => {
+  const resolved = await resolveLlmCredentials().catch(() => {
     throw new AdaptiveCreationError(
       'ADAPTIVE_MODEL_KEY_REQUIRED',
       '请先在个人设置配置 DeepSeek API Key。',
@@ -311,8 +307,8 @@ async function requestProposal<Schema extends TSchema>(input: {
     );
   });
   const runtime = createPiProviderRuntime(
-    { modelId: providerModel, thinkingLevel: 'off' },
-    { apiKey, baseUrl: providerBaseUrl },
+    { modelId: resolved.model, thinkingLevel: 'off' },
+    { apiKey: resolved.apiKey, baseUrl: resolved.baseUrl },
   );
   let submitted: Static<Schema> | undefined;
   const agent = new Agent({

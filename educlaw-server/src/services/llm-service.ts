@@ -1,5 +1,9 @@
-﻿import { providerBaseUrl, providerModel, requirePersonalKey } from './personal-key.js';
+﻿import { resolveLlmCredentials, providerModel } from './personal-key.js';
 import { config } from "../config.js";
+
+function defaultModel() {
+  return config.llmModel || providerModel;
+}
 import { supportsModelExplicitThinking } from "../lib/llm-model-capabilities.js";
 import { safeError, truncateForLog } from "../lib/logger.js";
 import { getLogger } from "../lib/request-context.js";
@@ -117,6 +121,7 @@ function logLlmRequestStart(
   stream: boolean,
   maxTokens?: number,
   hidePromptContentInLogs = false,
+  baseUrl = config.llmBaseUrl,
 ) {
   llmLogger().info({
     event: "llm.request.start",
@@ -127,7 +132,7 @@ function logLlmRequestStart(
     timeoutMs: config.llmTimeoutMs,
     messageCount: messages.length,
     totalChars: messages.reduce((sum, message) => sum + message.content.length, 0),
-    baseUrl: providerBaseUrl,
+    baseUrl,
     messages: messages.map((message, index) => ({
       index,
       role: message.role,
@@ -253,7 +258,7 @@ async function fetchWithNetworkRetry(
 
 export function supportsExplicitThinking(model?: string): boolean {
   void model;
-  return supportsModelExplicitThinking(providerModel);
+  return supportsModelExplicitThinking(defaultModel());
 }
 
 function buildChatCompletionBody(
@@ -290,11 +295,10 @@ function buildChatCompletionBody(
 async function createChatResponse(
   input: ChatRequestInput,
   stream: boolean,
-): Promise<Response> {
-  const apiKey = await requirePersonalKey();
+): Promise<{ response: Response; model: string }> {
+  const { apiKey, baseUrl, model } = await resolveLlmCredentials();
 
   const messages = buildMessages(input);
-  const model = providerModel;
   logLlmRequestStart(
     'prompt',
     messages,
@@ -302,10 +306,11 @@ async function createChatResponse(
     stream,
     input.maxTokens,
     input.hidePromptContentInLogs,
+    baseUrl,
   );
 
   const response = await fetchWithNetworkRetry(
-    `${providerBaseUrl}/chat/completions`,
+    `${baseUrl}/chat/completions`,
     {
       method: 'POST',
       headers: {
@@ -339,7 +344,7 @@ async function createChatResponse(
     throw new Error(`LLM request failed: ${response.status}`);
   }
 
-  return response;
+  return { response, model };
 }
 
 async function createChatResponseMessages(
@@ -348,14 +353,21 @@ async function createChatResponseMessages(
   temperature?: number,
   stream = false,
   options: Pick<ChatRequestInput, 'maxTokens' | 'hidePromptContentInLogs' | 'signal'> = {},
-): Promise<Response> {
-  const apiKey = await requirePersonalKey();
-
-  const resolvedModel = providerModel;
-  logLlmRequestStart('messages', messages, resolvedModel, stream, options.maxTokens, options.hidePromptContentInLogs);
+): Promise<{ response: Response; model: string }> {
+  void model;
+  const { apiKey, baseUrl, model: resolvedModel } = await resolveLlmCredentials();
+  logLlmRequestStart(
+    'messages',
+    messages,
+    resolvedModel,
+    stream,
+    options.maxTokens,
+    options.hidePromptContentInLogs,
+    baseUrl,
+  );
 
   const response = await fetchWithNetworkRetry(
-    `${providerBaseUrl}/chat/completions`,
+    `${baseUrl}/chat/completions`,
     {
       method: 'POST',
       headers: {
@@ -377,7 +389,7 @@ async function createChatResponseMessages(
     throw new Error(`LLM request failed: ${response.status}`);
   }
 
-  return response;
+  return { response, model: resolvedModel };
 }
 
 async function readChatParts(response: Response, model = config.llmModel): Promise<{
@@ -434,21 +446,21 @@ export async function generateText(input: ChatRequestInput) {
 }
 
 async function generateTextResult(input: ChatRequestInput, requireComplete = false) {
-  const response = await createChatResponse(input, false);
-  const text = await readChatText(response, providerModel, requireComplete);
-  logLlmTextResult("prompt", providerModel, text, input.hidePromptContentInLogs);
+  const { response, model } = await createChatResponse(input, false);
+  const text = await readChatText(response, model, requireComplete);
+  logLlmTextResult("prompt", model, text, input.hidePromptContentInLogs);
   return text;
 }
 
 export async function* streamTextParts(
   input: ChatRequestInput,
 ): AsyncGenerator<LlmStreamPart> {
-  const response = await createChatResponse(input, true);
+  const { response, model } = await createChatResponse(input, true);
   const contentType = response.headers.get("content-type") || "";
   const output: string[] = [];
 
   if (!contentType.includes("text/event-stream") || !response.body) {
-    const result = await readChatParts(response, providerModel);
+    const result = await readChatParts(response, model);
     if (!result.content && result.finishReason === "length") {
       throw new LlmOutputTruncatedError();
     }
@@ -461,7 +473,7 @@ export async function* streamTextParts(
     }
     logLlmTextResult(
       "prompt-stream-fallback",
-      providerModel,
+      model,
       output.join(""),
       input.hidePromptContentInLogs,
     );
@@ -514,7 +526,7 @@ export async function* streamTextParts(
 
   logLlmTextResult(
     "prompt-stream",
-    providerModel,
+    model,
     output.join(""),
     input.hidePromptContentInLogs,
   );
@@ -527,24 +539,24 @@ export async function* streamText(input: ChatRequestInput): AsyncGenerator<strin
 }
 
 export async function generateChat(messages: ChatMessage[], model?: string, temperature?: number, options: Pick<ChatRequestInput, 'maxTokens' | 'hidePromptContentInLogs' | 'signal'> = {}): Promise<string> {
-  const response = await createChatResponseMessages(messages, model, temperature, false, options);
-  const text = await readChatText(response, providerModel);
-  logLlmTextResult("messages", providerModel, text, options.hidePromptContentInLogs);
+  const { response, model: resolvedModel } = await createChatResponseMessages(messages, model, temperature, false, options);
+  const text = await readChatText(response, resolvedModel);
+  logLlmTextResult("messages", resolvedModel, text, options.hidePromptContentInLogs);
   return text;
 }
 
 export async function* streamChat(messages: ChatMessage[], model?: string, temperature?: number): AsyncGenerator<string> {
-  const response = await createChatResponseMessages(messages, model, temperature, true);
+  const { response, model: resolvedModel } = await createChatResponseMessages(messages, model, temperature, true);
   const contentType = response.headers.get("content-type") || "";
   const output: string[] = [];
 
   if (!contentType.includes("text/event-stream") || !response.body) {
-    const text = await readChatText(response, providerModel);
+    const text = await readChatText(response, resolvedModel);
     if (text) {
       output.push(text);
       yield text;
     }
-    logLlmTextResult("messages-stream-fallback", providerModel, output.join(""));
+    logLlmTextResult("messages-stream-fallback", resolvedModel, output.join(""));
     return;
   }
 
@@ -581,7 +593,7 @@ export async function* streamChat(messages: ChatMessage[], model?: string, tempe
     }
   }
 
-  logLlmTextResult("messages-stream", providerModel, output.join(""));
+  logLlmTextResult("messages-stream", resolvedModel, output.join(""));
 }
 
 export async function generateJson<T>(
@@ -599,7 +611,7 @@ export async function generateJson<T>(
       } catch (parseError) {
         llmLogger().warn({
           event: 'llm.response.invalid_json',
-          model: providerModel,
+          model: defaultModel(),
           attempt: attempt + 1,
           error: jsonInput.hidePromptContentInLogs
             ? 'JSON_SYNTAX_INVALID'
@@ -636,7 +648,7 @@ export async function generateJson<T>(
 export async function generateMultimodalJson<T>(
   input: MultimodalJsonRequestInput,
 ): Promise<T> {
-  const apiKey = await requirePersonalKey();
+  const { apiKey, baseUrl, model } = await resolveLlmCredentials();
   if (input.images.length < 1 || input.images.length > 16) {
     throw new Error('Multimodal image count is invalid');
   }
@@ -645,7 +657,6 @@ export async function generateMultimodalJson<T>(
       throw new Error('Multimodal image URL is invalid');
     }
   }
-  const model = providerModel;
   const userText = [
     input.userPrompt,
     "",
@@ -681,7 +692,7 @@ export async function generateMultimodalJson<T>(
     timeoutMs: config.llmTimeoutMs,
     messageCount: messages.length,
     imageCount: input.images.length,
-    baseUrl: providerBaseUrl,
+    baseUrl,
     messages: '[redacted]',
   });
 
@@ -702,7 +713,7 @@ export async function generateMultimodalJson<T>(
   }
 
   const response = await fetchWithNetworkRetry(
-    `${providerBaseUrl}/chat/completions`,
+    `${baseUrl}/chat/completions`,
     {
       method: 'POST',
       headers: {
@@ -731,12 +742,12 @@ export async function generateMultimodalJson<T>(
 
 export function resolveBaselineModel(preferred?: string) {
   void preferred;
-  return providerModel;
+  return defaultModel();
 }
 
 export function resolveEnhancedModel(preferred?: string) {
   void preferred;
-  return providerModel;
+  return defaultModel();
 }
 
 async function repairJsonOutput<T>(

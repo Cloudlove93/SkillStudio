@@ -156,7 +156,7 @@ describe("config", () => {
     expect(config.llmTimeoutMs).toBe(1500);
     expect(config.appOrigins).toEqual(["http://localhost:5173", "https://example.test"]);
     expect(config.uploadLimitBytes).toBe(3 * 1024 * 1024);
-    expect(config.llmBaseUrl).toBe("https://api.deepseek.com");
+    expect(config.llmBaseUrl).toBe("https://llm.example.test/v1");
     expect(config.llmNetworkRetries).toBe(5);
     expect(config.piHarnessRunTimeoutMs).toBe(600_000);
     expect(config.multimodalAdlerModel).toBe("adler-model");
@@ -235,7 +235,7 @@ describe("config", () => {
       ].join("\n"),
     });
 
-    expect(config.llmModel).toBe("deepseek-flash");
+    expect(config.llmModel).toBe("from-dot-env-local");
     expect(config.databaseUrl).toBe("postgres://from-dot-env-local");
   });
 

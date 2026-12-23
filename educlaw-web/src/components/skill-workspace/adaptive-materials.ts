@@ -1,5 +1,4 @@
 import type { AdaptiveMaterial } from '@educlaw/shared';
-import { apiFetchJson } from '../../api/client';
 
 interface AdaptiveUpload {
   name: string;
@@ -84,29 +83,14 @@ export function parseAdaptiveWordHtml(
 
 export async function readAdaptiveMaterial(
   file: File,
-  token?: string,
-  signal?: AbortSignal,
+  _token?: string,
+  _signal?: AbortSignal,
 ): Promise<AdaptiveUpload> {
+  void _token;
+  void _signal;
   const name = file.name;
   let evidence: AdaptiveMaterial[];
-  if (/\.pdf$/i.test(name)) {
-    const pdf = await apiFetchJson<{
-      evidence: Omit<AdaptiveMaterial, 'name'>[];
-    }>('/api/adaptive-materials/pdf', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/pdf',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: file,
-      signal,
-    });
-    evidence = pdf.evidence.map(({ content, location }) => ({
-      name,
-      content,
-      location,
-    }));
-  } else if (/\.docx$/i.test(name)) {
+  if (/\.docx$/i.test(name)) {
     const mammoth = await import('mammoth');
     const { value } = await mammoth.convertToHtml(
       { arrayBuffer: await file.arrayBuffer() },

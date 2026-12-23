@@ -345,6 +345,7 @@ interface ServiceDependencies {
   multimodalUploadMaxBytes?: number;
   multimodalSinglePutMaxBytes?: number;
   multimodalMultipartPartBytes?: number;
+  multimodalPipelineRunnerEnabled?: boolean;
 }
 
 function fail(
@@ -1609,6 +1610,9 @@ export function createMultimodalGuidedCreationService(
     deps.multimodalSinglePutMaxBytes ?? config.multimodalSinglePutMaxBytes;
   const multimodalMultipartPartBytes =
     deps.multimodalMultipartPartBytes ?? config.multimodalMultipartPartBytes;
+  const multimodalPipelineRunnerEnabled =
+    deps.multimodalPipelineRunnerEnabled ??
+    config.multimodalPipelineRunnerEnabled;
   const createMediaJobInTransactionFn: NonNullable<
     ServiceDependencies['createMediaJobInTransaction']
   > =
@@ -1636,7 +1640,7 @@ export function createMultimodalGuidedCreationService(
       idempotencyKey: string;
       displayName: string;
     }): Promise<MultimodalSessionDetail> {
-      if (!config.multimodalPipelineRunnerEnabled) {
+      if (!multimodalPipelineRunnerEnabled) {
         fail(
           'MULTIMODAL_PIPELINE_DISABLED',
           '多模态管线未启用，暂时无法创建媒体会话',
