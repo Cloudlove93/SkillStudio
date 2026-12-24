@@ -7,3 +7,7 @@
 - 评审反馈汇总（来自 GitHub Issues）
 
 按日期命名，例如 `2026-10-05-week1-retrospection.md`。
+
+## 已有复盘文档
+
+- [2026-12-24 项目复盘总结](./2026-12-24-project-retrospection.md)

@@ -114,8 +114,8 @@
 
 ## 7. 依据与关联材料
 
-- 课件第 92 页规定第 5 周交付，第 94—98 页说明相关方、沟通方式、反馈、升级及计划更新，第 99 页给出提交表格和生命周期组织方式。[ISWEP.pdf](/Users/josephqy/Downloads/ISWEP.pdf)
-- 四工程分工、Owner、接口边界、建议集成顺序和待确认事项来自工作簿的五个子表。状态判断同时参考后续验收记录。[四项工程分工](/Users/josephqy/CODE/SkillStudio/docs/EduSkill-Agent-Skill-四项工程分工.xlsx)
-- 需求沟通采用已提交的功能需求、质量要求与用户故事。[功能需求](/Users/josephqy/CODE/SkillStudio/docs/requirements/functional_spec.md) · [非功能需求](/Users/josephqy/CODE/SkillStudio/docs/requirements/nonfunctional_spec.md) · [用户故事](/Users/josephqy/CODE/SkillStudio/docs/requirements/user_stories.md)
-- P1 于 2026-11-09 记录开发及模拟服务浏览器验证成果，四人评审和真实依赖联合验收仍待补充。P2 于 2026-11-06 记录真实 PostgreSQL/HTTP 验收，模型与外部统一登录的验证范围另有说明。[P1 验收记录](/Users/josephqy/CODE/SkillStudio/docs/acceptance/2026-11-09-p1-asset-center.md) · [P2 验收记录](/Users/josephqy/CODE/SkillStudio/docs/acceptance/2026-11-06-p2-workspace-chat.md)
-- 工作流设计与资产中心规范用于接口评审，风险预警采用配套风险计划。[工作流设计](/Users/josephqy/CODE/SkillStudio/docs/plans/2026-11-04-workflow-mvp-design.md) · [资产中心规范](/Users/josephqy/CODE/SkillStudio/docs/software/asset-center.md) · [风险管理计划](/Users/josephqy/CODE/SkillStudio/docs/mgmt/risk_mgmt_plan.md)
+- 课件第 92 页规定第 5 周交付，第 94—98 页说明相关方、沟通方式、反馈、升级及计划更新，第 99 页给出提交表格和生命周期组织方式。[ISWEP.pdf](https://bettermorn.github.io/IntelligentSWEPractice/ISWEP.pdf)
+- 四工程分工、Owner、接口边界、建议集成顺序和待确认事项来自工作簿的五个子表。状态判断同时参考后续验收记录。[四项工程分工](../EduSkill-Agent-Skill-四项工程分工.xlsx)
+- 需求沟通采用已提交的功能需求、质量要求与用户故事。[功能需求](../requirements/functional_spec.md) · [非功能需求](../requirements/nonfunctional_spec.md) · [用户故事](../requirements/user_stories.md)
+- P1 于 2026-11-09 记录开发及模拟服务浏览器验证成果，四人评审和真实依赖联合验收仍待补充。P2 于 2026-11-06 记录真实 PostgreSQL/HTTP 验收，模型与外部统一登录的验证范围另有说明。P1 验收记录（2026-11-09，未入当前主干） · [P2 验收记录](../acceptance/2026-11-06-p2-workspace-chat.md)
+- 工作流设计与资产中心规范用于接口评审，风险预警采用配套风险计划。[工作流设计](../plans/2026-11-04-workflow-mvp-design.md) · 资产中心规范（未入当前主干） · [风险管理计划](./risk_mgmt_plan.md)

@@ -141,9 +141,9 @@
 
 ## 8. 依据与关联材料
 
-- 课件第 100—111 页定义威胁、机会、已发生问题和整体项目风险，并给出原因—事件—影响的描述方法。第 112 页给出识别维度，第 113 页给出风险计划表格。[ISWEP.pdf](/Users/josephqy/Downloads/ISWEP.pdf)
-- 四工程依赖及生成双轨、跨包同名 Skill、单进程运行、灰度和 CAS 风险来自工作簿的“接口与协作边界”“风险与待确认”等子表。[四项工程分工](/Users/josephqy/CODE/SkillStudio/docs/EduSkill-Agent-Skill-四项工程分工.xlsx)
-- 身份边界、凭据保护、版本一致性、并发幂等、AI 输出审阅和部署验证对应既有 NFR-01、02、06—08、18—21。[非功能需求](/Users/josephqy/CODE/SkillStudio/docs/requirements/nonfunctional_spec.md)
-- P1、P2 已有成果、测试范围和遗留项依据原日期的验收记录。[P1 验收记录](/Users/josephqy/CODE/SkillStudio/docs/acceptance/2026-11-09-p1-asset-center.md) · [P2 验收记录](/Users/josephqy/CODE/SkillStudio/docs/acceptance/2026-11-06-p2-workspace-chat.md)
-- 工作流风险结合 MVP 范围、快照存储及运行约定识别，自动化现状依据工作流目录检查。[工作流设计](/Users/josephqy/CODE/SkillStudio/docs/plans/2026-11-04-workflow-mvp-design.md) · [CI 目录说明](/Users/josephqy/CODE/SkillStudio/.github/workflows/README.md)
-- 风险反馈、阻塞升级和记录采用配套沟通计划。[沟通管理计划](/Users/josephqy/CODE/SkillStudio/docs/mgmt/communication_mgmt_plan.md)
+- 课件第 100—111 页定义威胁、机会、已发生问题和整体项目风险，并给出原因—事件—影响的描述方法。第 112 页给出识别维度，第 113 页给出风险计划表格。[ISWEP.pdf](https://bettermorn.github.io/IntelligentSWEPractice/ISWEP.pdf)
+- 四工程依赖及生成双轨、跨包同名 Skill、单进程运行、灰度和 CAS 风险来自工作簿的“接口与协作边界”“风险与待确认”等子表。[四项工程分工](../EduSkill-Agent-Skill-四项工程分工.xlsx)
+- 身份边界、凭据保护、版本一致性、并发幂等、AI 输出审阅和部署验证对应既有 NFR-01、02、06—08、18—21。[非功能需求](../requirements/nonfunctional_spec.md)
+- P1、P2 已有成果、测试范围和遗留项依据原日期的验收记录。P1 验收记录（2026-11-09，未入当前主干） · [P2 验收记录](../acceptance/2026-11-06-p2-workspace-chat.md)
+- 工作流风险结合 MVP 范围、快照存储及运行约定识别，自动化现状依据工作流目录检查。[工作流设计](../plans/2026-11-04-workflow-mvp-design.md) · [CI 目录说明](../../.github/workflows/README.md)
+- 风险反馈、阻塞升级和记录采用配套沟通计划。[沟通管理计划](./communication_mgmt_plan.md)
