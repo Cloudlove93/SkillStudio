@@ -1,0 +1,83 @@
+﻿ ✓ src/services/generation-chain.postgres.test.ts > commits Agent and Skill together, rolls back failures, and deduplicates unchanged copies by provenance 137ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > GET /agent-workspaces requires gateway authentication before dispatch 580ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > POST /agent-workspaces requires gateway authentication before dispatch 125ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > POST /agent-workspaces/provision requires gateway authentication before dispatch 62ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > GET /agent-workspaces/12 requires gateway authentication before dispatch 64ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > PUT /agent-workspaces/12 requires gateway authentication before dispatch 66ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > GET /agent-workspaces/12/conversations requires gateway authentication before dispatch 55ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > POST /agent-workspaces/12/conversations requires gateway authentication before dispatch 50ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > GET /agent-workspaces dispatches using gateway owner and returns service JSON 47ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > POST /agent-workspaces dispatches using gateway owner and returns service JSON 46ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > POST /agent-workspaces/provision dispatches using gateway owner and returns service JSON 37ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > GET /agent-workspaces/12 dispatches using gateway owner and returns service JSON 45ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > PUT /agent-workspaces/12 dispatches using gateway owner and returns service JSON 35ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > GET /agent-workspaces/12/conversations dispatches using gateway owner and returns service JSON 30ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > POST /agent-workspaces/12/conversations dispatches using gateway owner and returns service JSON 32ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > preserves service status 404 and code AGENT_NOT_FOUND 33ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > preserves service status 422 and code SKILL_UNAVAILABLE 36ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > preserves service status 409 and code AGENT_CONFLICT 30ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > preserves service status 409 and code IDEMPOTENCY_CONFLICT 39ms
+ ✓ src/routes/agent-workspaces.test.ts > Agent workspace gateway routes > returns a generic 500 without exposing database internals 29ms
+ ✓ src/services/package-service.generate.test.ts > explicit generation names > replays a document generation without model calls and rejects reuse for different content 370ms
+ ✓ src/services/package-service.generate.test.ts > explicit generation names > rejects 21 skills before any write and preserves the selected generation model 30ms
+ ✓ src/services/package-service.generate.test.ts > explicit generation names > uses the complete title clause and never truncates the following task as a name 23ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > rejects meaningless single-Skill document content before model calls or persistence 27ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > fails visibly when parsed metadata is incomplete and no task title is available 24ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > preserves an explicit Skill name when metadata generation fails 29ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > builds a one-Skill snapshot without persisting it 28ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > leaves rubric empty when no source rubric is provided 23ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > starts skill generation in parallel after the agent is generated 86ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > autofills missing skill sections before validation 20ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > caps generated package names to a compact length 19ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > keeps a usable uploaded rubric without forcing repair 25ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > accepts an incomplete but scorable uploaded rubric for report generation 22ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > does not ask the model to generate rubric when no source rubric exists 20ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > extracts a rubric from docx raw text without AI repair 23ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > keeps a standalone weighted rubric document without forcing template rewrite 29ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > extracts an embedded legacy rubric block instead of the whole document 25ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > keeps a concise weighted 5-section rubric directly when it is already usable 23ms
+ ✓ src/services/package-service.generate.test.ts > generatePackage > keeps a usable 5-section rubric directly without folding in later support sections 25ms
+ ✓ src/services/agent-workspace-service.test.ts > Package-backed Agents > persists Agents as packages and isolates every owned operation 63ms
+ ✓ src/services/agent-workspace-service.test.ts > Package-backed Agents > requires CAS and writes a new package version on update 19ms
+ ✓ src/services/agent-workspace-service.test.ts > Package-backed Agents > rejects duplicate and malformed skill bindings before database access 16ms
+ ✓ src/services/agent-workspace-service.test.ts > Package-backed Agents > rejects missing versions on save without leaving a package behind 16ms
+ ✓ src/services/agent-workspace-service.test.ts > Package-backed Agents > rejects inaccessible versions on save without leaving a package behind 12ms
+ ✓ src/services/agent-workspace-service.test.ts > Package-backed Agents > rejects discarded versions on save without leaving a package behind 13ms
+ ✓ src/services/agent-workspace-service.test.ts > Package-backed Agents > rejects removed versions on save without leaving a package behind 15ms
+ ✓ src/services/agent-workspace-service.test.ts > Package-backed Agents > rejects empty versions on save without leaving a package behind 14ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > releases the transaction connection before reading an idempotent replay 17ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > freezes the effective default model and excludes disabled bindings 14ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > rejects an enabled discarded binding before creating a conversation 13ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > rejects an enabled removed binding before creating a conversation 13ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > rejects an enabled empty binding before creating a conversation 11ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > rejects an enabled missing-link binding before creating a conversation 14ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > pins the package snapshot and replays idempotent requests 15ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > requires at least one mounted skill and scopes conversations to each Agent 15ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > rejects invalid conversation input 0 before database access 12ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > rejects invalid conversation input 1 before database access 13ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > rejects invalid conversation input 2 before database access 11ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent conversations on packages > rejects invalid conversation input 3 before database access 11ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent provisioning > converts a legacy package in place once without creating another Skill 13ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent provisioning > returns the generated package behind a completed session 14ms
+ ✓ src/services/agent-workspace-service.test.ts > Agent provisioning > resolves the owning package from a skill and refuses foreign or unfinished sources 15ms
+ ✓ src/services/agent-workspace-service.test.ts > keeps independent same-name Skills and rejects colliding Skill identifiers 24ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > reuses the same session and completed turn when Start is replayed 22ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > creates and updates one structured draft without creating a conversation turn 3ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > persists structured input even when the extractor omits it and does not ask for it again 13ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > keeps the conversation moving with a local question when the model fails 6ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > requires user participation in each co-creation step before advancing 4ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > renames only an owned visible session 2ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > soft deletes a completed session without deleting its generated Skill 3ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > reclaims a stale message after a process interruption 3ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > does not expose a session to another authenticated user 2ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > returns the existing Skill when a completed confirmation is replayed 2ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > returns both generated resources and stable source IDs when confirmation is replayed 4ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > preserves conversation finalization behavior and rolls back result IDs when saving fails 4ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation persistence and retry > preserves structured finalization behavior and rolls back result IDs when saving fails 2ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation mode isolation > scopes read paths to guided sessions 1ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation mode isolation > returns a truthful legacy asset record when no creation session exists 1ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation mode isolation > opens a legacy asset record without inventing a creation conversation 3ms
+ ✓ src/services/guided-creation-service.persistence.test.ts > guided creation mode isolation > scopes write paths to guided sessions 1ms
+ Test Files  5 passed (5)
+      Tests  80 passed (80)
+   Duration  11.92s (transform 1.29s, setup 0ms, import 1.98s, tests 7.21s, environment 1ms)

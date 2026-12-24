@@ -1,0 +1,39 @@
+﻿ ✓ src/services/skill-version-service.repository.test.ts > repository Skill listing > loads owned active Skills with package metadata in one paginated query 222ms
+ ✓ src/services/skill-version-service.test.ts > manual Skill version editing > creates a new version from historical content and preserves supporting files (false) 215ms
+ ✓ src/services/skill-version-service.test.ts > manual Skill version editing > creates a new version from historical content and preserves supporting files (true) 15ms
+ ✓ src/services/skill-version-service.test.ts > manual Skill version editing > fails before creating a version when the package head changed 8ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > returns the current package head independently of Skill creation history 7ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > stores a user-facing Skill name without creating a new version 7ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > rejects empty and overlong Skill display names before querying 8ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > does not reveal or rename a Skill outside the authenticated owner 8ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > returns the persisted display name without replacing Skill content 8ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > rejects unsafe skill dir names before syncing version history 7ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > reuses existing skill versions when only package-level content changes 7ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > blocks discarding the skill version used by the current package version 7ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > returns the first rollback result for repeated idempotent requests 8ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > rejects reusing the same idempotency key with different request data 7ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > returns a version conflict before writing new rollback versions when the package has moved 6ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > writes a new current snapshot that excludes only selected Skills 9ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > rejects the whole delete batch before writes when any Skill is not owned 9ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > treats an already removed owned Skill as a successful retry 6ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > does not advance a removed-only package in a mixed idempotent retry 8ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > de-duplicates ids and rejects more than 100 unique ids before opening a transaction 7ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > deletes across packages and writes an empty snapshot for each last Skill 9ms
+ ✓ src/services/skill-version-service.test.ts > skill version service > rejects the transaction when the current package pointer changes 7ms
+ ✓ src/services/skill-version-service.test.ts > copied Skill provenance > accepts only owned or previously stored lineage (valid=true) 7ms
+ ✓ src/services/skill-version-service.test.ts > copied Skill provenance > accepts only owned or previously stored lineage (valid=false) 6ms
+ ✓ src/routes/skills.test.ts > GET /api/skills/:skillId/versions/:versionId/export > requires authentication before reading a Skill version 577ms
+ ✓ src/routes/skills.test.ts > GET /api/skills/:skillId/versions/:versionId/export > exports an owned fixed Skill version as a ZIP attachment 38ms
+ ✓ src/routes/skills.test.ts > GET /api/skills/:skillId/versions/:versionId/export > rejects malformed identifiers and an injected owner identity 32ms
+ ✓ src/routes/skills.test.ts > GET /api/skills/:skillId/versions/:versionId/export > does not leak an unowned version 23ms
+ ✓ src/routes/skills.test.ts > GET /api/skills/repository > lists an authenticated repository page with an opaque cursor 23ms
+ ✓ src/routes/skills.test.ts > GET /api/skills/repository > rejects malformed, repeated, and unknown query parameters 34ms
+ ✓ src/routes/skills.test.ts > POST /api/skills/batch-delete > uses the authenticated identity and returns deleted Skill ids 43ms
+ ✓ src/routes/skills.test.ts > POST /api/skills/batch-delete > rejects unknown fields instead of trusting a body identity 20ms
+ ✓ src/routes/skills.test.ts > POST /api/skills/batch-delete > rejects empty, invalid, and oversized Skill id arrays 27ms
+ ✓ src/routes/skills.test.ts > POST /api/skills/batch-delete > applies the 100 item limit after de-duplicating Skill ids 18ms
+ ✓ src/routes/skills.test.ts > POST /api/skills/batch-delete > maps an owned-resource lookup failure without leaking internals 18ms
+ ✓ src/routes/skills.test.ts > POST /api/skills/batch-delete > maps transient database concurrency failures to a retryable conflict 18ms
+ Test Files  3 passed (3)
+      Tests  36 passed (36)
+   Duration  2.41s (transform 967ms, setup 0ms, import 1.44s, tests 1.49s, environment 1ms)

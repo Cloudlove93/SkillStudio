@@ -1,0 +1,21 @@
+﻿ ✓ src/components/skill-workspace/skill-version-state.test.ts > Skill version presentation state > sorts newest first and hides discarded versions by default 4ms
+ ✓ src/components/skill-workspace/skill-version-state.test.ts > Skill version presentation state > includes discarded versions when requested 1ms
+ ✓ src/components/skill-workspace/skill-version-state.test.ts > Skill version presentation state > protects the current version from discard and rollback 1ms
+ ✓ src/components/skill-workspace/skill-version-state.test.ts > Skill version presentation state > allows rollback for history but only active history can be discarded 1ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > lets every version become the fixed comparison base 123ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > switches the comparison target without changing the selected base 66ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > disables comparison when only one valid version exists 19ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > returns directly to the Skill repository without relying on browser history 33ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > auto-opens the actual current version without guessing from the largest number 105ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > does not auto-open a preview for the ordinary version management entry 31ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > shows a clear state instead of an empty dialog when no current version exists 31ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > rolls back against the package head, not the Skill creation package 61ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > offers pagination even if all loaded versions are hidden as discarded 15ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > retries an uncertain rollback with the same request identity 73ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > provides an explicit refresh after a failed list request 7ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > does not publish a late rollback completion into another Skill after unmount 51ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > opens the fixed SKILL.md snapshot and saves edits as a new version 143ms
+ ✓ src/components/skill-workspace/version-management.test.tsx > keeps the edited draft visible when creating a new version fails 125ms
+ Test Files  2 passed (2)
+      Tests  18 passed (18)
+   Duration  6.46s (transform 855ms, setup 0ms, import 2.97s, tests 897ms, environment 2.10s)

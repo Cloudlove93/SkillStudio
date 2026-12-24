@@ -52,6 +52,14 @@ GENERATION_CHAIN_POSTGRES_TESTS=1 node_modules/.bin/vitest run src/services/gene
 6. 打开旧 skill-only 会话并转换两次，核对 Skill 数量及历史版本不被复制。
 7. 从结果页进入指定 Agent，使用挂载 Skill 完成一次真实教学任务对话，保存响应与执行 Skill 版本证据。
 
+## 2026-12-24 补测记录
+
+在提交 `f5e205c` 上，E3-07 部分通过。原记录中的本机 PostgreSQL 连接限制已通过独立的 PostgreSQL 17.12 实例解决。
+
+- [后端回归](acceptance/evidence/retest-20261224/gen-tests.txt)共 5 个文件、80 项通过。已启用 `GENERATION_CHAIN_POSTGRES_TESTS=1`。其中真实数据库用例检查写入故障回滚、Agent 与 Skill 关联、同源相同内容折叠和内容分化后单独显示。文档生成请求重放和冲突的单元测试使用替身。
+- [本机 HTTP 与数据库检查](acceptance/evidence/retest-20261224/extra.json)中，跨用户读取返回 404，挂载和转换返回 422，挂载 21 个技能返回 422。连续两次转换缺少模型配置的包，包、技能和技能版本数量均未增加。跨 Agent 复制保留原始包和技能标识。
+- [真实模型检查](acceptance/evidence/retest-20261224/model.json)中，引导会话到达待确认状态，确认时返回 `SKILL_GENERATION_FAILED`，该测试账号没有新增包。直接检查配置的服务时返回 HTTP 429、`BudgetLimitExceeded`。额度恢复后仍需验证真实模型生成、重复确认、文档生成重放、结果页恢复和挂载技能的教学对话。上述回归结果不能替代这些步骤。
+
 ## 分支状态
 
 本次合并冲突的工作文件已采用 origin/main 内容作为实现基线，再叠加 P3 改动。当前环境不能写 Git index，自动审批服务报 provider 配置错误，合并提交尚未完成；工作文件内容与 Git 的未解决索引状态须区分。最终需要在本地终端暂存全部本次改动并完成 merge commit。

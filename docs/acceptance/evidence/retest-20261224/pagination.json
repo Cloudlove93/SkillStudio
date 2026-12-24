@@ -1,0 +1,95 @@
+{
+  "date": "2026-12-24T03:50:42.760Z",
+  "baseline": "f5e205c",
+  "count": 101,
+  "checks": {
+    "IT-01": {
+      "status": "pass",
+      "details": {
+        "0": 422
+      }
+    },
+    "IT-02": {
+      "status": "pass",
+      "details": {
+        "counts": [
+          1
+        ],
+        "unique": 1,
+        "foreignIDs": 0,
+        "hasNext": true
+      }
+    },
+    "IT-03": {
+      "status": "pass",
+      "details": {
+        "counts": [
+          2
+        ],
+        "unique": 2,
+        "foreignIDs": 0,
+        "hasNext": true
+      }
+    },
+    "IT-04": {
+      "status": "pass",
+      "details": {
+        "counts": [
+          25,
+          25,
+          25,
+          25,
+          1
+        ],
+        "unique": 101,
+        "foreignIDs": 0,
+        "hasNext": false
+      }
+    },
+    "IT-05": {
+      "status": "pass",
+      "details": {
+        "counts": [
+          99
+        ],
+        "unique": 99,
+        "foreignIDs": 0,
+        "hasNext": true
+      }
+    },
+    "IT-06": {
+      "status": "pass",
+      "details": {
+        "counts": [
+          100,
+          1
+        ],
+        "unique": 101,
+        "foreignIDs": 0,
+        "hasNext": false
+      }
+    },
+    "IT-07": {
+      "status": "pass",
+      "details": {
+        "101": 422
+      }
+    },
+    "IT-08": {
+      "status": "pass",
+      "details": {
+        "2.5": 422,
+        "abc": 422,
+        "empty": 422,
+        "01": 422
+      }
+    },
+    "IT-09": {
+      "status": "pass",
+      "details": {
+        "sameOrder": true,
+        "count": 100
+      }
+    }
+  }
+}

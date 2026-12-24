@@ -60,3 +60,15 @@
 pnpm --filter educlaw-server exec vitest run src/routes/skills.test.ts src/services/skill-version-service.repository.test.ts src/services/skill-version-service.test.ts
 pnpm --filter educlaw-web exec vitest run src/components/skill-workspace/skill-version-state.test.ts src/components/skill-workspace/version-management.test.tsx
 ```
+
+## 2026-12-24 补测
+
+代码基线为 `f5e205c`。本次在 Windows 使用 Node.js 24.22.1、PostgreSQL 17.12 和 Chrome 159。临时测试服务仅监听本机，注入测试身份，使用实际业务路由、独立数据库和本次构建的前端。外部统一登录不在验证范围内。
+
+| 场景 | 结果 | 证据 |
+| --- | --- | --- |
+| IT-01 至 IT-09 | 9 项通过。页长 25 得到 25、25、25、25、1，页长 100 得到 100、1。101 个 ID 与预置清单一致，未混入 B 的记录。6 种非法参数均返回 422。 | [逐项响应检查](../../docs/acceptance/evidence/retest-20261224/pagination.json) |
+| E2E-VER-01 | 通过。在当前界面从技能库进入主页，打开“版本”，预览 v1、编辑保存 v2、对比并回退。刷新后重新进入仓库，当前为 v3，v1 与 v3 逐字一致，只有 v2 含新增规则。 | [浏览器读取的三份源码](../../docs/acceptance/evidence/retest-20261224/browser.json) · [版本差异](../../docs/acceptance/evidence/retest-20261224/03-compare.png) · [刷新后列表](../../docs/acceptance/evidence/retest-20261224/04-after-refresh.png) |
+| 原有自动化回归 | 以上命令涉及的后端 3 个文件 36 项通过，前端 2 个文件 18 项通过。 | [后端](../../docs/acceptance/evidence/retest-20261224/server.txt) · [前端](../../docs/acceptance/evidence/retest-20261224/web.txt) |
+
+首次准备的 v1 正文过短且缺少必需章节，保存时正确返回 422。按用例前置条件补齐有效的 SKILL.md 后，使用新的隔离数据库从头执行。版本正文另与数据库中的三条快照逐一核对。

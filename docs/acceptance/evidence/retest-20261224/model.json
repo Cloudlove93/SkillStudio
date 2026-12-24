@@ -1,0 +1,16 @@
+﻿{
+    "date":  "2026-12-24T03:48:16.957Z",
+    "model":  "qwen3.8-max",
+    "draft":  {
+                  "id":  "1",
+                  "status":  "ready_for_confirmation"
+              },
+    "confirm":  "SKILL_GENERATION_FAILED",
+    "status":  "blocked",
+    "savedPackages":  0,
+    "baseline":  "f5e205c",
+    "providerCheck":  {
+                          "code":  "BudgetLimitExceeded",
+                          "http":  429
+                      }
+}

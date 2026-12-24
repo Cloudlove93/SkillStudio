@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-24T03:51:29.225Z",
+  "baseline": "f5e205c",
+  "read": 404,
+  "mount": 422,
+  "convert": 422,
+  "limit21": 422,
+  "legacy": {
+    "before": {
+      "packages": 103,
+      "skills": 103,
+      "versions": 105
+    },
+    "after": {
+      "packages": 103,
+      "skills": 103,
+      "versions": 105
+    },
+    "repeat": 2
+  },
+  "copy": {
+    "origin_skill_id": "1",
+    "origin_package_id": "1"
+  },
+  "databaseMatchesBrowser": true
+}
